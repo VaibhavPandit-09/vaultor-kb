@@ -158,4 +158,4 @@ Android: [0.1.0-alpha.1](android/releases/0.1.0-alpha.1.md) · [0.1.0-alpha.2](a
 
 - [Mac 0.21.0 release](desktop/releases/v0.21.0.md): native APFS linked folders, actual Mac publication evidence and exact-tag Windows/complete-platform handoff.
 
-Vaultor Next acceptance includes the [migration tracker](plans/VAULTOR-NEXT.md), [functional parity register](plans/VAULTOR-NEXT-PARITY.csv), [UI reconciliation audit](plans/VAULTOR-NEXT-UI-AUDIT.md), and [direct-upgrade qualification](plans/VAULTOR-NEXT-M26-C.md). Published Electron release documentation remains separate.
+Vaultor Next acceptance includes the [migration tracker](plans/VAULTOR-NEXT.md), [functional parity register](plans/VAULTOR-NEXT-PARITY.csv), [UI reconciliation audit](plans/VAULTOR-NEXT-UI-AUDIT.md), [quality dossier](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md), and [direct-upgrade qualification](plans/VAULTOR-NEXT-M26-C.md). Published Electron release documentation remains separate.

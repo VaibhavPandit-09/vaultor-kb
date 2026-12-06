@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Track Vaultor Next quality and release evidence
+
+The [quality dossier](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md) tracks data safety, design consistency, physical-display motion, interaction accessibility and exact-installer qualification. It distinguishes prior fixture evidence from unverified native and release gates. No product behavior, architecture or user Help changed.
+
 ### 2026-12-06 — Wait for workspace startup in the pane-drop regression
 
 The desktop pane-drop fixture now starts after session restoration and waits for the visible target before releasing the pointer without another hover. It still verifies the actual pane opens. Three isolated runs passed without changing drag behavior, thresholds or catalogue. User Help is unchanged.
