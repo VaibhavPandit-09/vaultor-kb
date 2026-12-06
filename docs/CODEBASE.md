@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Show rejected collection changes in their dialog
+
+Vaultor Next’s desktop collection form now presents rejected create and edit commands inside the dialog and retains the entered name and parent for correction. The operation’s existing save barrier, collection rules and storage contracts are unchanged. The regression reproduced an invisible duplicate-name refusal and verifies successful correction. The focused interactions and collection-browser checks, TypeScript and Help passed. Next Help explains correction; the catalogue is unchanged.
+
 ### 2026-12-06 — Keep search reset inside the current destination
 
 Vaultor Next separates controls the user can reset from the active result destination. Escape and the clear button now share the same reset, preserving the view and including saved-content matching even before typing. Search routes, the default Library cursor policy, and catalogue scope are unchanged. Next Help and desktop regressions cover the behavior.

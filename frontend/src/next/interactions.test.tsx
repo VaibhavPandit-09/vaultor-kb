@@ -45,6 +45,28 @@ it('does not intercept Save while composing or using AltGraph',async()=>{
 it('restores the initial Library destination when navigating Back from a browser',async()=>{
  const browse={screen:'collections',collection:null,criteria:{query:'',content:false,order:'created'}};setup(undefined,{version:1,documents:[],activePane:0,ratio:50,browse,sidebar:true,companion:'shortcuts',history:{entries:[{kind:'library'},{kind:'browse',browse}],index:1}});await screen.findByRole('heading',{name:'Collections',level:1});fireEvent.click(screen.getByRole('button',{name:'Back'}));await screen.findByRole('heading',{name:'Library',level:1});expect(document.querySelector('[data-browser=collections]')).toBeNull();
 });
+it('shows a rejected collection name in the dialog and lets the user correct it',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='createCollection'&&r.name==='Research')throw Error('Collection name already exists');
+  if(r.kind==='createCollection')return {id:'new-collection',name:r.name};
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('tab',{name:'Collections'}));
+ fireEvent.click(await screen.findByRole('button',{name:'New collection'}));
+ const dialog=screen.getByRole('dialog',{name:'Create collection'});
+ const name=within(dialog).getByRole('textbox',{name:'Collection name'}) as HTMLInputElement;
+ fireEvent.change(name,{target:{value:'Research'}});
+ fireEvent.click(within(dialog).getByRole('button',{name:'Create'}));
+ expect((await within(dialog).findByRole('alert')).textContent).toContain('Collection name already exists');
+ expect(name.value).toBe('Research');
+ fireEvent.change(name,{target:{value:'Research notes'}});
+ expect(within(dialog).queryByRole('alert')).toBeNull();
+ fireEvent.click(within(dialog).getByRole('button',{name:'Create'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Create collection'})).toBeNull());
+ expect(invoke.mock.calls.filter(([r])=>r.kind==='createCollection').map(([r])=>r.name)).toEqual(['Research','Research notes']);
+});
 it('keeps the current note when a physical modifier key precedes a shortcut',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});
  for(const key of ['Control','Alt','Shift','Meta']){await act(async()=>{fireEvent.keyDown(window,{key,ctrlKey:key==='Control',altKey:key==='Alt',shiftKey:key==='Shift',metaKey:key==='Meta'});});expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);expect(document.querySelector('[data-browser=collections]')).toBeNull();}
