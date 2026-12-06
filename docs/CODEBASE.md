@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Isolate desktop resize gestures
+
+Sidebar and pane separators now finish or cancel a drag only for the pointer that started it. Sidebar preview applies to the enclosing shell and rolls back on window blur. Pane reading anchors, keyboard sizing, travel bounds and stored widths are unchanged. Next Help covers cancellation. Focused pointer regressions exercise competing events and interrupted drags; the catalogue remains unchanged.
+
 ### 2026-12-06 — Recover from a note’s save indicator
 
 The Vaultor Next note action now reopens its comparison without running the flush that conflicted. Ordinary per-note retries still settle attachment writes before publishing that note, without forcing unrelated edits to publish. Workspace navigation and quit keep the existing flush barrier. Next Help documents reopening the comparison; storage and catalogue are unchanged.
