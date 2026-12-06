@@ -518,7 +518,10 @@ export default function NextApp() {
   const resourceMenu=useStableEvent((id:string,event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,forced?:{ids:string[];file?:boolean;pinned?:boolean})=>{
     if(busy||queryBusy)return;
     const inEditor=panes.includes(id);const next=forced??(inEditor?{ids:[id]}:contextSelection(selection.state,order,id));if(!inEditor&&!forced)selection.context(id);
-    const source=inEditor||forced?event.currentTarget:[...document.querySelectorAll<HTMLButtonElement>('[data-row-open]')].find(row=>row.dataset.rowOpen===id);
+    let source:HTMLElement|undefined;
+    if(inEditor||forced||event.type==='click')source=event.currentTarget;
+    else if('key' in event&&event.target instanceof HTMLElement)source=event.target;
+    else source=[...document.querySelectorAll<HTMLButtonElement>('[data-row-open]')].find(row=>row.dataset.rowOpen===id);
     const actions:ContextAction[]=[];
     const hasLinked=next.ids.some(resource=>resource.startsWith('linked:'));
     if(!inEditor&&!forced&&criteria.view==='trash'){showMenu(`${next.ids.length} trashed resources`,event,[{label:'Restore resources',run:()=>lifecycleChange(next.ids,'restore')},{label:'Permanently delete…',run:()=>lifecycleChange(next.ids,'purge')},{label:'Select this page',run:selection.all}],source);return;}

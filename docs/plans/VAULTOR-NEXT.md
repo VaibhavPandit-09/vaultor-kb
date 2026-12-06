@@ -2,6 +2,10 @@
 
 Reviewed 2026-11-21. Authoritative experimental replacement tracker. Published Windows/macOS 0.27.0 remain Electron/Java. M24-C uses a separate local Android candidate. The branch remains experimental.
 
+## Owner test-data release scope
+
+The owner has confirmed that Vaultor is currently for testing and will tell us when practical use begins. Backward compatibility and migration for the owner's existing app-owned test workspace and settings are outside current release acceptance. This decision grants no permission to delete or reset data. Consent requirements, protection for linked originals and exported backups, reliability for new data, and production signing and updater trust remain release requirements. Existing milestones and planned OCR work continue under their current scope. See the [quality dossier](VAULTOR-NEXT-QUALITY-DOSSIER.md) and [future roadmap](future-roadmap.md).
+
 ## Target and implemented milestones
 
 M17 continues the scoped candidate with active title/action grouping, original note tag controls, inline collection pins, single Tags heading and IME command ownership. [M17 qualification](VAULTOR-NEXT-M17.md) records workspace/Redo, populated comparison and controlled performance evidence; full engineering/user acceptance remains open.

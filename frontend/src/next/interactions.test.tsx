@@ -240,6 +240,21 @@ it('uses modifier/checkbox selection, preserves groups for context menus and res
  fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(screen.queryByText('2 selected · this page only')).toBeNull());
  fireEvent.click(screen.getByRole('checkbox',{name:'Select Note 1'}));expect(screen.getByText('1 selected · this page only')).toBeTruthy();
 });
+it('returns focus to the control that opened Library resource actions',async()=>{
+ setup();await screen.findByRole('button',{name:'Note 1'});
+ const actions=screen.getByRole('button',{name:'Actions for Note 1'});
+ const checkbox=screen.getByRole('checkbox',{name:'Select Note 1'});
+ for(const trigger of [actions,checkbox]){
+  trigger.focus();
+  if(trigger===actions)fireEvent.click(trigger);
+  else fireEvent.keyDown(trigger,{key:'F10',shiftKey:true});
+  const menu=await screen.findByRole('menu');
+  expect(menu.contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+ }
+});
 it('returns keyboard focus to the Library row when scrolling dismisses its menu',async()=>{
  setup();const row=await screen.findByRole('button',{name:'Note 1'});
  row.focus();fireEvent.keyDown(row,{key:'F10',shiftKey:true});

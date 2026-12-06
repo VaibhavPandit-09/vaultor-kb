@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Return Next Library menu focus to the opener
+
+Library resource actions capture the clicked Actions or Organize control or the keyboard event target. Right-click on the row continues to use the title button, the row's roving focus target. The shared context menu uses that anchor for placement and focus return. The **Selecting and organizing a page** topic in Next Help documents the behavior. The existing `next-foundation` catalogue entry covers keyboard selection and context actions. The roadmap and quality dossier record the owner’s current test-data release scope. Cloud Linux verification passed four focused menu checks, all 142 tests via `npm test -- src/next`, scoped ESLint, and `npm --prefix frontend run next:build` including TypeScript and both UI bundles. Help source validation, all 17 validator tests, and validation of the article bundled in `frontend/dist-next` passed. Native Windows input and Explorer drag-and-drop remain unverified.
+
 ### 2026-12-06 — Repair the Next two-note recovery fixture
 
 The desktop interaction fixture waits for workspace-session restoration before looking for the second title inside the pane area. Both notes loaded on the source revision, but the document-wide role query timed out before the pane-entry frame ran. The fixture models Tauri event registration and the empty Activity task array. Recovery still verifies the exact discard proof, survival of the other draft and absence of an extra commit. This is a test-only change with no effect on product behavior, architecture, Help or the catalogue. Cloud Linux verification passed three focused interaction cases, all 141 tests via `npm test -- src/next`, `tsc -b` and scoped ESLint in `frontend`. The test runner validated Help metadata and links for 43 features and 16 articles.
