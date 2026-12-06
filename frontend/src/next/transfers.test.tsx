@@ -70,3 +70,55 @@ it('keeps the reviewed import tied to the collection that opened the picker',asy
  fireEvent.click(screen.getByRole('button',{name:'Continue'}));
  await waitFor(()=>expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:{op:'import',token:'first-review',separate:false}}));
 });
+
+it('preserves file decisions when a second Explorer drop arrives during review',async()=>{
+ const first=['C:\\fixture\\first.md'];
+ const second=['C:\\fixture\\second.md'];
+ mock.invoke.mockImplementation(async(_name:string,{request}:{request:{op:string;paths?:string[]}})=>{
+   if(request.op==='tasks')return [];
+   if(request.op==='preview'){
+     const name=request.paths?.[0]===first[0]?'first.md':'second.md';
+     return {token:name,files:1,directories:0,bytes:12,duplicates:0,issues:[],items:[{index:0,name,bytes:12,duplicate:false,canConvert:true}]};
+   }
+   return {id:'task'};
+ });
+ const barrier=vi.fn(async(action:()=>Promise<void>)=>action());
+ render(<EscapeManagerProvider><TransferControls collection={null} collections={[]} barrier={barrier} switchWorkspace={vi.fn()} committed={vi.fn()}/></EscapeManagerProvider>);
+
+ act(()=>showTransfer({op:'folder',paths:first}));
+ fireEvent.change(await screen.findByRole('combobox',{name:'Import choice for first.md'}),{target:{value:'original'}});
+ await act(async()=>showTransfer({op:'folder',paths:second}));
+
+ expect(screen.getByRole('status').textContent).toMatch(/drop the new files or folders again/);
+ expect((screen.getByRole('combobox',{name:'Import choice for first.md'}) as HTMLSelectElement).value).toBe('original');
+ fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+ await waitFor(()=>expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:{op:'importReviewed',token:'first.md',separate:false,decisions:{0:'original'}}}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+
+ act(()=>showTransfer({op:'folder',paths:second}));
+ await screen.findByRole('combobox',{name:'Import choice for second.md'});
+ expect(barrier).toHaveBeenCalledTimes(2);
+});
+
+it('admits a new transfer after draft protection refuses the first request or the user cancels',async()=>{
+ mock.invoke.mockImplementation(async(_name:string,{request}:{request:{op:string}})=>{
+   if(request.op==='tasks')return [];
+   if(request.op==='preview')return {token:'review',files:1,directories:0,bytes:12,duplicates:0,issues:[],items:[]};
+ });
+ const barrier=vi.fn(async(action:()=>Promise<void>)=>action()).mockResolvedValueOnce(undefined);
+ const editorImport=vi.fn();
+ render(<EscapeManagerProvider><TransferControls collection={null} collections={[]} barrier={barrier} switchWorkspace={vi.fn()} committed={vi.fn()}/></EscapeManagerProvider>);
+
+ await act(async()=>showTransfer({op:'files',editorImport}));
+ expect(editorImport).toHaveBeenCalledTimes(1);
+ expect(screen.queryByRole('dialog')).toBeNull();
+ expect(mock.open).not.toHaveBeenCalled();
+
+ act(()=>showTransfer({op:'folder',paths:['fixture.md']}));
+ await screen.findByText(/1 files/);
+ fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+ expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:{op:'dismissPreview',token:'review'}});
+ act(()=>showTransfer({op:'archive'}));
+ await screen.findByRole('dialog',{name:'Export workspace'});
+ expect(barrier).toHaveBeenCalledTimes(3);
+});

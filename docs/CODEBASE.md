@@ -525,6 +525,12 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Preserve an active Next transfer review
+
+The desktop admits one transfer review from the save barrier through confirmation or dismissal. An additional Explorer drop leaves the active token and file choices in place and prompts the user to drop again. This changes desktop review admission only. Storage, archive formats and trust are unaffected. Next Help's **Managed imports and exports** topic documents the repeat drop. The existing `next-foundation` catalogue entry already covers managed file and folder import with review.
+
+Cloud Linux verification in `frontend`: `npm test -- src/next/transfers.test.tsx` passed eight tests, scoped ESLint passed, and `npm run next:build` passed TypeScript project checking and both production bundles. `npm test -- src/next` passed 140 of 141 tests. The two-conflicted-note interaction timed out waiting for the second note title before exercising recovery. The isolated case failed at the same assertion on the source commit `50aebdd`. From the repository root, `npm run help:validate`, `npm run help:test` (17 tests), and `node scripts/validate-help.mjs --next-dist frontend/dist-next` passed. Native Windows input, original-file I/O and physical displays were outside these checks.
+
 ### 2026-12-06 — Bind Next import review to its original collection
 
 Managed file and folder import capture the chosen collection before waiting on the save barrier or picker. The preview request and review label stay tied to that destination if navigation updates, and the native review token still authorizes the final action. Next Help documents how to change the target; transfer formats, storage and catalogue are unchanged.
