@@ -517,8 +517,9 @@ async function verifyLinkedSaveRestart() {
   assert.equal(normalize(restoredWorkspace.path),normalize(sibling));
   assert.deepEqual(await source({op:'sources'}),[],'Restored references must not gain linked-source authority');
   const archived=await source({op:'archived',workspace:restoredWorkspace.path,after:null});
-  assert.deepEqual(archived.items.map(({id,path,revision})=>({id,path,revision})),
-    [{id:published.id,path,revision:published.revision}]);
+  assert.deepEqual(archived.items.map(({id,label,path})=>({id,label,path})),
+    [{id:published.id,label:'Linked Markdown',path}]);
+  assert.equal(archived.next,null);
   assert.deepEqual(await readFile(file),firstBytes);
   await openWorkspace(currentPath);
   await assertCurrent();
