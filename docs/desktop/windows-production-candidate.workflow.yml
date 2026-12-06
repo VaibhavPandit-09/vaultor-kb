@@ -33,6 +33,11 @@ jobs:
       CANDIDATE_VERSION: '0.29.0'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+
       - name: Verify disposable runner and provision a pinned verifier
         run: |
           $ErrorActionPreference = 'Stop'
@@ -62,6 +67,15 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           path: candidate-source
+          persist-credentials: false
+
+      - name: Check out the reviewed activation tooling
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: candidate-evidence
+          sparse-checkout: docs/desktop/windows-candidate-evidence.mjs
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Verify source, version and signer pin before building
@@ -108,6 +122,9 @@ jobs:
           if (Test-Path -LiteralPath "$installer.sig") { throw 'Unexpected pre-existing signature' }
           $digest = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           "installer_sha256=$digest" >> $env:GITHUB_OUTPUT
+          $image = 'next/src-tauri/target/release/vaultor-next.exe'
+          $imageHash = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
+          "image_sha256=$imageHash" >> $env:GITHUB_OUTPUT
 
       - name: Sign the recorded installer with the locked Tauri CLI
         working-directory: candidate-source
@@ -136,6 +153,7 @@ jobs:
         working-directory: candidate-source
         env:
           INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
+          IMAGE_SHA256: ${{ steps.package.outputs.image_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($name in @('TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
@@ -153,9 +171,27 @@ jobs:
           $installer = "Vaultor-Next-$env:CANDIDATE_VERSION-windows-x64-setup.exe"
           Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
-          node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
+          node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA *> $null
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
 
+          $installed = Join-Path $env:LOCALAPPDATA 'Vaultor Next/vaultor-next.exe'
+          $uninstall = Join-Path $env:LOCALAPPDATA 'Vaultor Next/uninstall.exe'
+          $probeInstaller = Join-Path $fixture 'first.exe'
+          if ((Get-FileHash -LiteralPath $probeInstaller -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA256 -or
+              (Test-Path -LiteralPath $installed)) { throw 'Exact-pin reinstall preconditions failed' }
+          try {
+            $process = Start-Process -FilePath $probeInstaller -ArgumentList '/S' -PassThru
+            if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Exact-pin reinstall timed out' }
+            if ($process.ExitCode -ne 0) { throw 'Exact-pin reinstall failed' }
+            $evidence = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256 $env:IMAGE_SHA256 . $installed (Join-Path $staged $installer)
+            if ($LASTEXITCODE -ne 0) { throw 'Installed pin evidence failed' }
+          } finally {
+            if (Test-Path -LiteralPath $uninstall) {
+              $cleanup = Start-Process -FilePath $uninstall -ArgumentList '/S' -PassThru
+              if (!$cleanup.WaitForExit(180000)) { $cleanup.Kill(); throw 'Exact-pin uninstall timed out' }
+              if ($cleanup.ExitCode -ne 0) { throw 'Exact-pin uninstall failed' }
+            }
+          }
           $finalReceipt = node next/scripts/verify-windows-candidate.mjs $staged $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256
           if ($LASTEXITCODE -ne 0 -or $finalReceipt -cne $receipt) { throw 'Staged candidate changed during qualification' }
-          Write-Output $finalReceipt
+          Write-Output $evidence
