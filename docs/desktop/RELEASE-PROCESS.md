@@ -51,6 +51,8 @@ Keep the staged installer, detached signature, manifest, source record, checksum
 
 #### Versioned Windows changelog
 
+See the [Windows fresh-identity notes draft](releases/windows-next-fresh-identity-draft.md) for the manual install notice and candidate review gaps.
+
 Every Windows release must have a plain-English changelog tied to its version and exact release source. Show it in the Windows updater before the user chooses to install, and publish the same versioned notes on GitHub. Explain what changed, how it affects everyday use, and any user action or material limitation. The signing-identity transition must say clearly that the first release needs a manual clean reinstall, link the installation steps, and explain how to preserve profiles, linked originals, and independent backups. Include that notice on GitHub and in any applicable updater notice without offering automatic installation across signing identities.
 
 Use the GitHub release body as the canonical updater text and write it as plain English with simple line breaks. The app displays the body as text when the release tag and both asset paths match the staged version. The installer signature covers the installer bytes. The current updater identifies its view as target-only and points to the fixed GitHub Releases history for the installed-to-target range. Keep intervening entries and required-action notices under their version headings in that history. Verify the pre-install view for a direct update, skipped-version update and missing-notes fallback on the exact Windows asset before publication.
