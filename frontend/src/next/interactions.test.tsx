@@ -379,7 +379,9 @@ it('resource pointer drops use a threshold, bulk membership and Escape cancellat
 
 it('resolves a newly revealed pane target on pointer release instead of using a stale hover',async()=>{
  const previous=window.PointerEvent;window.PointerEvent=MouseEvent as typeof PointerEvent;const capture=HTMLElement.prototype.setPointerCapture;HTMLElement.prototype.setPointerCapture=()=>{};const has=HTMLElement.prototype.hasPointerCapture;HTMLElement.prototype.hasPointerCapture=()=>false;const hit=document.elementFromPoint;try{
- setup();const row=await screen.findByRole('button',{name:'Note 1'});document.elementFromPoint=()=>document.body;fireEvent.pointerDown(row,{button:0,clientX:400,clientY:240});fireEvent.pointerMove(row,{buttons:1,clientX:600,clientY:65});const target=document.querySelector<HTMLElement>('[data-pane-drop="0"]')!;expect(target).toBeTruthy();document.elementFromPoint=()=>target;fireEvent.pointerUp(row,{clientX:600,clientY:65});await screen.findByRole('textbox',{name:'Editor body'});expect(document.querySelector('[data-note-id="1"]')).toBeTruthy();expect(document.querySelector('.next-drop-destinations')).toBeNull();
+ setup();const row=await screen.findByRole('button',{name:'Note 1'});
+ await waitFor(()=>expect(row.closest('.next-shell')?.getAttribute('data-session-ready')).toBe('true'));
+ document.elementFromPoint=()=>document.body;fireEvent.pointerDown(row,{button:0,clientX:400,clientY:240});fireEvent.pointerMove(row,{buttons:1,clientX:600,clientY:65});const target=await screen.findByText(/Open in pane 1 · available/);document.elementFromPoint=()=>target;fireEvent.pointerUp(row,{clientX:600,clientY:65});await screen.findByRole('textbox',{name:'Editor body'});expect(document.querySelector('[data-note-id="1"]')).toBeTruthy();expect(document.querySelector('.next-drop-destinations')).toBeNull();
  }finally{window.PointerEvent=previous;HTMLElement.prototype.setPointerCapture=capture;HTMLElement.prototype.hasPointerCapture=has;document.elementFromPoint=hit;}
 });
 

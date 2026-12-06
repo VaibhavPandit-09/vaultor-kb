@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Wait for workspace startup in the pane-drop regression
+
+The desktop pane-drop fixture now starts after session restoration and waits for the visible target before releasing the pointer without another hover. It still verifies the actual pane opens. Three isolated runs passed without changing drag behavior, thresholds or catalogue. User Help is unchanged.
+
 ### 2026-12-06 — Cancel obsolete PDF find results
 
 Vaultor Next clears prior PDF matches and cancels the active text stream when the search field is changed or emptied. Late results cannot change the visible page; submitting the same unedited query still moves to the next match. Preview identity, text bounds, and catalogue are unchanged. Next Help covers when to submit a new search. Six focused preview and media tests, TypeScript and Help validation passed.
