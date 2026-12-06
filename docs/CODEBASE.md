@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Publish the protected linked-note sequence
+
+The linked editor sends the sequence acknowledged by the draft journal when an explicit Save publishes. An edit arriving after that acknowledgment stays in memory and is protected against the returned source revision. It remains pending for a subsequent explicit Save. Next Help and its catalogue cover the pending edit. Local tests use mocked desktop commands and disposable content.
+
 ### 2026-12-06 — Bind exact Windows qualification to candidate identity
 
 The exact-installer harness requires independently approved installer SHA-256, release version and source commit. It compares the staged provenance and bytes before installation, then verifies the expected installed version and the approved source's Help content version. The disposable workflow retains its fixed fixture identity and loopback path. Local identity tests cover missing or mismatched inputs and a newer synthetic candidate. Help behavior is unchanged.

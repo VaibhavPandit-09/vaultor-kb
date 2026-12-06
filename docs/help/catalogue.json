@@ -2113,6 +2113,7 @@
         "Organize multiple notes using context menus and searchable destinations",
         "Search saved note titles and content and filter by collection or ordering",
         "Register external folders and explicitly save source-preserving Markdown",
+        "Keep a newer linked Markdown edit as a draft when Save is already in progress",
         "Organize linked Markdown in collections, tags and pins",
         "Refresh external Markdown search, reconcile renamed files and inspect backlinks",
         "Search saved file text and combine tags",

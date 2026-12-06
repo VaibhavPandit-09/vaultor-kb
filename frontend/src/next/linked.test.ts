@@ -25,3 +25,32 @@ it('restores one document owner and exposes pending publication without automati
 });
 
 it('releases inactive clean source bodies and keeps protected unsaved source work',async()=>{const s=new LinkedEditingSession(()=>{}),doc=document();s.adopt(doc);s.adopt({...doc,id:'clean'});s.edit(doc.id,()=>body('Draft'));await s.protect(doc.id);s.releaseInactive([]);expect(s.get('clean')).toBeUndefined();expect(s.get(doc.id)).toBeDefined();expect(s.status(doc.id)).toContain('explicit Save');});
+
+it('publishes only the journaled sequence when an edit lands just after Save protection',async()=>{
+ const session=new LinkedEditingSession(()=>{}),doc=document();
+ session.adopt(doc);
+ session.edit(doc.id,()=>body('B'));
+ const protect=session.protect.bind(session);
+ const spy=vi.spyOn(session,'protect').mockImplementationOnce(async(id,fromSave)=>{
+  await protect(id,fromSave);
+  queueMicrotask(()=>session.edit(id,()=>body('C')));
+ });
+ let durableSequence=0;
+ invoke.mockImplementation(async({request})=>{
+  if(request.op==='protect'){durableSequence=request.sequence;return {};}
+  if(request.op==='save'){
+   if(request.sequence!==durableSequence)throw Error('Draft sequence was not protected');
+   return {...doc,revision:'b',base:'B\n',content:body('B')};
+  }
+  throw Error('Unexpected linked command');
+ });
+ await expect(session.save(doc.id)).resolves.toMatchObject({revision:'b',content:body('B')});
+ expect(session.snapshot(doc.id)).toEqual(body('C'));
+ expect(session.dirty(doc.id)).toBe(true);
+ await vi.advanceTimersByTimeAsync(1);
+ expect(invoke).toHaveBeenLastCalledWith({kind:'linked',request:expect.objectContaining({
+  op:'protect',sequence:2,revision:'b',content:body('C'),
+ })});
+ expect(invoke.mock.calls.filter(([r])=>r.request.op==='save')).toHaveLength(1);
+ spy.mockRestore();
+});
