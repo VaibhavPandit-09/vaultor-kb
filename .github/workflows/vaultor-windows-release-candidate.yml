@@ -1,0 +1,245 @@
+name: "Windows x64 candidate — protected build and ciphertext retention"
+
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-release-candidate.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vaultor-windows-release-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    # One attempt on the first push immediately after the exact approved candidate.
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == '38b81e5fee668e707f2dc9dfef524b67410724f3' &&
+      github.run_attempt == 1
+    environment: Vaultor_windows_release
+    runs-on: windows-2022
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SOURCE_SHA: ${{ github.event.before }}
+      CANDIDATE_VERSION: '0.29.0'
+      APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
+      TRANSPORT_RECIPIENT: 'age1hqakd47vrewmkf5nfqxkrkv2nxt3wcaj65rw62t0mjdynwrceucs20phyk'
+      RETENTION_DESTINATION: 'VaibhavPandit-09/vaultor-kb:actions-ciphertext-only'
+    steps:
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+
+      - name: Verify disposable runner and provision a pinned verifier
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+              $env:SOURCE_SHA -cnotmatch '^[a-f0-9]{40}$' -or
+              $env:CANDIDATE_VERSION -cnotmatch '^\d+\.\d+\.\d+$' -or
+              $env:APPROVED_SIGNER_SHA256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Approved execution, source, version and signer are required'
+          }
+          if (Test-Path -LiteralPath candidate-source) { throw 'Expected a fresh workspace' }
+          if ($env:TRANSPORT_RECIPIENT -cnotmatch '^age1[0-9a-z]{58}$' -or
+              $env:RETENTION_DESTINATION -cne 'VaibhavPandit-09/vaultor-kb:actions-ciphertext-only') {
+            throw 'Expected an approved ciphertext destination and public recipient'
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'vaultor-minisign-0.12.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'vaultor-candidate-tools'
+          Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+              '37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479') {
+            throw 'Minisign distribution hash mismatch'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $tools
+          $bin = Join-Path $tools 'minisign-win64/x86_64'
+          if (!(Test-Path -LiteralPath (Join-Path $bin 'minisign.exe') -PathType Leaf)) {
+            throw 'Pinned Minisign executable missing'
+          }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $ageZip = Join-Path $env:RUNNER_TEMP 'vaultor-age-1.3.1.zip'
+          Invoke-WebRequest -Uri 'https://github.com/FiloSottile/age/releases/download/v1.3.1/age-v1.3.1-windows-amd64.zip' -OutFile $ageZip
+          if ((Get-FileHash -LiteralPath $ageZip -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+              'c56e8ce22f7e80cb85ad946cc82d198767b056366201d3e1a2b93d865be38154') {
+            throw 'age distribution hash mismatch'
+          }
+          Expand-Archive -LiteralPath $ageZip -DestinationPath $tools
+          $ageBin = Join-Path $tools 'age'
+          if (!(Test-Path -LiteralPath (Join-Path $ageBin 'age.exe') -PathType Leaf)) {
+            throw 'Pinned age executable missing'
+          }
+          $ageBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Check out approved source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: candidate-source
+          persist-credentials: false
+
+      - name: Check out the reviewed activation tooling
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: candidate-evidence
+          sparse-checkout: |
+            docs/desktop/windows-candidate-evidence.mjs
+            docs/desktop/retain-windows-candidate.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Verify source, version and signer pin before building
+        working-directory: candidate-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node next/scripts/stage-windows-release.mjs --check-source $env:SOURCE_SHA $env:CANDIDATE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Source/version preflight failed' }
+          $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json
+          $key = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($config.plugins.updater.pubkey))
+          $lines = $key.TrimEnd() -split '\r?\n'
+          if ($lines.Count -ne 2 -or !$lines[0].StartsWith('untrusted comment:')) { throw 'Invalid public pin' }
+          $packet = [Convert]::FromBase64String($lines[1])
+          if ($packet.Length -ne 42 -or [Text.Encoding]::ASCII.GetString($packet, 0, 2) -cne 'Ed') {
+            throw 'Invalid public key packet'
+          }
+          $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($packet)).ToLowerInvariant()
+          if ($fingerprint -cne $env:APPROVED_SIGNER_SHA256) { throw 'Signer pin differs from approval' }
+          if ((Test-Path Env:CARGO_TARGET_DIR) -or (Test-Path Env:CARGO_BUILD_TARGET_DIR) -or
+              (Test-Path 'next/src-tauri/target')) { throw 'Expected fresh default build output' }
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE -ne 0) { throw 'Next dependency install failed' }
+
+      - name: Package NSIS with the production pin and no signing input
+        id: package
+        working-directory: candidate-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Signing inputs reached packaging' }
+          $overlay = 'next/src-tauri/windows-candidate-unsigned.json'
+          if (Test-Path -LiteralPath $overlay) { throw 'Packaging overlay already exists' }
+          try {
+            $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
+            $config.bundle.createUpdaterArtifacts = $false
+            $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8
+            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json
+          } finally {
+            Remove-Item -LiteralPath $overlay
+          }
+          $installer = "next/src-tauri/target/release/bundle/nsis/Vaultor Next_$($env:CANDIDATE_VERSION)_x64-setup.exe"
+          if (Test-Path -LiteralPath "$installer.sig") { throw 'Unexpected pre-existing signature' }
+          $digest = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "installer_sha256=$digest" >> $env:GITHUB_OUTPUT
+          $image = 'next/src-tauri/target/release/vaultor-next.exe'
+          $imageHash = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
+          "image_sha256=$imageHash" >> $env:GITHUB_OUTPUT
+
+      - name: Sign the recorded installer with the locked Tauri CLI
+        working-directory: candidate-source
+        env:
+          INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $installer = "next/src-tauri/target/release/bundle/nsis/Vaultor Next_$($env:CANDIDATE_VERSION)_x64-setup.exe"
+            if ($env:INSTALLER_SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+                (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA256 -or
+                (Test-Path -LiteralPath "$installer.sig")) { throw 'Packaged installer identity changed' }
+            if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
+                [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+              throw 'Both protected signing inputs are required'
+            }
+            node next/node_modules/@tauri-apps/cli/tauri.js signer sign --app-version $env:CANDIDATE_VERSION $installer *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Detached signing failed' }
+          } finally {
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY,Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+          }
+
+      - name: Verify, qualify and encrypt the exact signed bytes on this runner
+        id: qualified-ciphertext
+        working-directory: candidate-source
+        env:
+          INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
+          IMAGE_SHA256: ${{ steps.package.outputs.image_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
+                               'VAULTOR_QUALIFICATION_UPDATE_PORT','VAULTOR_VERIFY_PUBLIC_FEED')) {
+            if (Test-Path "Env:$name") { throw 'Unexpected signing or updater input in qualification' }
+          }
+          node next/scripts/stage-windows-release.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate staging failed' }
+          $staged = "next/src-tauri/target/release/windows-assets/$env:CANDIDATE_VERSION"
+          $receipt = node next/scripts/verify-windows-candidate.mjs $staged $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate signature or digest verification failed' }
+
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-exact-installer'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $installer = "Vaultor-Next-$env:CANDIDATE_VERSION-windows-x64-setup.exe"
+          Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
+          Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
+          node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA *> $null
+          if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
+
+          $installed = Join-Path $env:LOCALAPPDATA 'Vaultor Next/vaultor-next.exe'
+          $uninstall = Join-Path $env:LOCALAPPDATA 'Vaultor Next/uninstall.exe'
+          $probeInstaller = Join-Path $fixture 'first.exe'
+          if ((Get-FileHash -LiteralPath $probeInstaller -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA256 -or
+              (Test-Path -LiteralPath $installed)) { throw 'Exact-pin reinstall preconditions failed' }
+          try {
+            $process = Start-Process -FilePath $probeInstaller -ArgumentList '/S' -PassThru
+            if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Exact-pin reinstall timed out' }
+            if ($process.ExitCode -ne 0) { throw 'Exact-pin reinstall failed' }
+            $evidence = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256 $env:IMAGE_SHA256 . $installed (Join-Path $staged $installer)
+            if ($LASTEXITCODE -ne 0) { throw 'Installed pin evidence failed' }
+          } finally {
+            if (Test-Path -LiteralPath $uninstall) {
+              $cleanup = Start-Process -FilePath $uninstall -ArgumentList '/S' -PassThru
+              if (!$cleanup.WaitForExit(180000)) { $cleanup.Kill(); throw 'Exact-pin uninstall timed out' }
+              if ($cleanup.ExitCode -ne 0) { throw 'Exact-pin uninstall failed' }
+            }
+          }
+          $finalReceipt = node next/scripts/verify-windows-candidate.mjs $staged $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256
+          if ($LASTEXITCODE -ne 0 -or $finalReceipt -cne $receipt) { throw 'Staged candidate changed during qualification' }
+          $receiptPath = Join-Path $staged 'candidate-evidence.json'
+          $evidence | Set-Content -LiteralPath $receiptPath -Encoding utf8NoBOM
+          $signaturePath = Join-Path $staged "$installer.sig"
+          $signatureHash = (Get-FileHash -LiteralPath $signaturePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $policy = Join-Path $env:RUNNER_TEMP 'vaultor-retention-approval.json'
+          @{
+            destination = $env:RETENTION_DESTINATION
+            recipient = $env:TRANSPORT_RECIPIENT
+            sourceCommit = $env:SOURCE_SHA
+            version = $env:CANDIDATE_VERSION
+            installerSHA256 = $env:INSTALLER_SHA256
+            signatureSHA256 = $signatureHash
+            signerSHA256 = $env:APPROVED_SIGNER_SHA256
+          } | ConvertTo-Json -Compress | Set-Content -LiteralPath $policy -Encoding utf8NoBOM
+          $ciphertext = Join-Path $env:RUNNER_TEMP 'vaultor-next-0.29.0-windows-x64-qualified.tar.age'
+          node ../candidate-evidence/docs/desktop/retain-windows-candidate.mjs $staged $policy $ciphertext
+          if ($LASTEXITCODE -ne 0) { throw 'Qualified ciphertext packaging failed' }
+          Write-Output $evidence
+
+      - name: Retain only the qualified ciphertext
+        if: success() && steps.qualified-ciphertext.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vaultor-next-0.29.0-windows-x64-qualified-ciphertext
+          path: ${{ runner.temp }}/vaultor-next-0.29.0-windows-x64-qualified.tar.age
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: false
+          include-hidden-files: false
