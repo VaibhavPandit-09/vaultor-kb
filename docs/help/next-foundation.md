@@ -8,7 +8,7 @@ The installed Next application's **Settings → Application and Storage** offers
 
 Only one Vaultor Next version can use the same local profile at a time. Before opening another version, save any linked-file edits and close Next normally. If startup fails, a Windows dialog displays the error. Close the running version and try again. Keep workspace and profile lock files in place.
 
-The first launch creates a separate local Vaultor Next workspace. Open workspace accepts an empty folder or a supported experimental workspace. M1 and published Electron databases are not migrated; choose a new empty folder if an older workspace is refused. Unrelated nonempty folders and workspaces already open in another process are refused. Import and transfers also offers Create local workspace: choose a parent and a new folder name. Finish or cancel Activity tasks before switching. Linked folders are separate from this workspace.
+The first launch creates a separate local Vaultor Next workspace. Open workspace accepts an empty folder or a supported experimental workspace. M1 and published Electron databases are not migrated; choose a new empty folder if an older workspace is refused. Unrelated nonempty folders and workspaces already open in another process are refused. Import and transfers also offers Create local workspace: choose a parent and a new folder name. If Vaultor refuses the switch or destination, the review keeps your folder name and shows the error. Correct the issue and try again, or cancel to return to your current workspace. Finish or cancel Activity tasks before switching. Linked folders are separate from this workspace.
 
 ## Desktop window and menus
 

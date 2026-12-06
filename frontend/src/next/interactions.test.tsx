@@ -327,6 +327,38 @@ it('offers a reset when saved-content matching is the only changed search option
  expect(screen.getByRole('searchbox',{name:'Search items'})).toHaveProperty('placeholder','Search titles…');
  expect(screen.queryByRole('button',{name:'Clear search and filters'})).toBeNull();
 });
+it('keeps workspace creation open for correction when the destination is refused',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ const picker=vi.mocked((await import('@tauri-apps/plugin-dialog')).open);
+ picker.mockResolvedValueOnce('C:\\fixture').mockResolvedValueOnce('C:\\fixture');
+ const destination='C:\\fixture\\New workspace';
+ let created=false;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='new'){
+   if(r.path===destination)throw Error('Destination already exists');
+   created=true;
+   return {path:r.path,settings:{theme:'light'},collections:[]};
+  }
+  if(created&&r.kind==='snapshot')return {path:'C:\\fixture\\Separate workspace',settings:{theme:'light'},collections:[]};
+  if(created&&r.kind==='list')return {items:rows(20),total:3,next:null};
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Import and transfers'}));
+ fireEvent.click(await screen.findByRole('menuitem',{name:'Create local workspace…'}));
+ const dialog=await screen.findByRole('dialog',{name:'Create local workspace'});
+ const name=within(dialog).getByRole('textbox',{name:'New output folder name'});
+ const create=within(dialog).getByRole('button',{name:'Create workspace'});
+ fireEvent.click(create);
+ expect((await within(dialog).findByRole('alert')).textContent).toContain('Destination already exists');
+ expect(name).toHaveProperty('value','New workspace');
+ expect(invoke).toHaveBeenCalledWith({kind:'new',path:destination});
+ expect(created).toBe(false);
+ fireEvent.change(name,{target:{value:'Separate workspace'}});
+ fireEvent.click(create);
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Create local workspace'})).toBeNull());
+ expect(await screen.findByRole('button',{name:'Note 20'})).toBeTruthy();
+});
 it('keeps unprotected edits in the old workspace and commits them before a successful switch',async()=>{
  setup();
  const original=invoke.getMockImplementation()!;

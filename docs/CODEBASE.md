@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Preserve Next workspace creation review after refusal
+
+The creation review stays open with its proposed folder name if draft protection, operation admission or the workspace switch refuses. The shared workspace operation runner lets this review display the error locally. It closes only after a successful switch or explicit cancellation. The **Workspaces** topic in Next Help documents correction and retry. The existing `next-foundation` catalogue entry covers local workspace management. The quality dossier records the hosted signing environment blocker. On Cloud Linux, two focused interaction cases, scoped ESLint, TypeScript and both UI builds passed. Help source, 17 validator tests and the embedded Next article passed validation. The full Next suite passed all 143 tests on its standalone rerun after a Collections test timed out during the concurrent build. The commit skips push-triggered CI to avoid running the disposable signing job.
+
 ### 2026-12-06 — Return Next Library menu focus to the opener
 
 Library resource actions capture the clicked Actions or Organize control or the keyboard event target. Right-click on the row continues to use the title button, the row's roving focus target. The shared context menu uses that anchor for placement and focus return. The **Selecting and organizing a page** topic in Next Help documents the behavior. The existing `next-foundation` catalogue entry covers keyboard selection and context actions. The roadmap and quality dossier record the owner’s current test-data release scope. Cloud Linux verification passed four focused menu checks, all 142 tests via `npm test -- src/next`, scoped ESLint, and `npm --prefix frontend run next:build` including TypeScript and both UI bundles. Help source validation, all 17 validator tests, and validation of the article bundled in `frontend/dist-next` passed. Native Windows input and Explorer drag-and-drop remain unverified.
