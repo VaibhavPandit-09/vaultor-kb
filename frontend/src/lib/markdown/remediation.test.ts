@@ -87,6 +87,8 @@ it('R1 interior of a multi-codepoint entity remains a precise refusal with draft
   const r=f.engine.apply(f.editor.getJSON()); expect(r.accepted).toBe(false); expect(f.engine.source).toBe(source); expect(f.editor.getHTML()).toContain('<strong>'); f.editor.destroy();
 });
 const workflowEvidence: object[]=[];
+// The full codebase guide is a large replay corpus, not a 5s performance gate.
+const guideCorpusTimeoutMs=15_000;
 for(const path of ['docs/CODEBASE.md','docs/workspace/SESSIONS.md','docs/workspace/NAVIGATION.md','docs/security/HOST-ACCESS.md','docs/design/UI_PHILOSOPHY.md']) it('R5 visual-operation corpus workflow, no fallback: '+path, async()=>{
   const {readFileSync,writeFileSync,mkdirSync}=await import('node:fs'), {resolve}=await import('node:path'), {createHash}=await import('node:crypto');
   const source=readFileSync(resolve('..',path),'utf8'), e=new MarkdownEngine(new TextEncoder().encode(source),LIMITS.interactiveBytes), base=structuredClone(e.projection.doc);
@@ -107,7 +109,7 @@ for(const path of ['docs/CODEBASE.md','docs/workspace/SESSIONS.md','docs/workspa
   for(const [label,change] of edits){const doc=structuredClone(base);change(doc);const result=e.apply(doc);operations.push({label,accepted:result.accepted,reason:result.reason,patchMs:result.patchMs,validationMs:result.validationMs});expect(result.accepted,label+': '+result.reason).toBe(true);expect(e.apply(base).accepted).toBe(true);expect(e.source).toBe(source);}
   workflowEvidence.push({path,sha256:createHash('sha256').update(source).digest('hex'),bytes:Buffer.byteLength(source),operations});
   if(process.env.VAULTOR_RECORD_MARKDOWN_REMEDIATION==='1'){const dir=resolve('../experiments/linked-markdown/g1/remediation/evidence');mkdirSync(dir,{recursive:true});writeFileSync(resolve(dir,'workflow.json'),JSON.stringify({method:'10 scripted common operations and exact inverse restoration on each of five actual docs; not telemetry or physical user study',documents:workflowEvidence},null,2)+'\n');}
-});
+},path==='docs/CODEBASE.md'?guideCorpusTimeoutMs:undefined);
 it('R5 representative encoded-formatting/aligned-table diff and byte ledger',async()=>{
   const source='---\ntitle: keep\n---\n\nText &amp; and **bold _nested_** with `same` and ``same``.\n\n| a | b |\n| :--- | ---: |\n| c | d |\n\n<!-- untouched -->\n', f=fixture(source), ledger:object[]=[];
   f.editor.chain().setTextSelection({from:f.locate('Text'),to:f.locate('Text')+4}).toggleBold().run();ledger.push(f.sync());
