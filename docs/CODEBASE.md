@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Bind exact Windows qualification to candidate identity
+
+The exact-installer harness requires independently approved installer SHA-256, release version and source commit. It compares the staged provenance and bytes before installation, then verifies the expected installed version and the approved source's Help content version. The disposable workflow retains its fixed fixture identity and loopback path. Local identity tests cover missing or mismatched inputs and a newer synthetic candidate. Help behavior is unchanged.
+
 ### 2026-12-06 — Route pane navigation past the divider
 
 Plain arrow keys and Home/End resize a focused Next pane divider. Modified keys reach the workspace shortcut handler, so pane navigation changes focus without changing widths. Existing Help and catalogue instructions still apply. The focused Linux DOM tests cover navigation and resizing; see the quality dossier for remaining Windows input checks.

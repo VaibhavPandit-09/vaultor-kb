@@ -6,12 +6,24 @@ import {createServer as createHttpServer} from 'node:http';
 import {get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use a disposable hosted runner only');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.equal(process.platform, 'win32');
-const [predecessor, input, expectedInstallerHash] = process.argv.slice(2);
+const {predecessor, dir, installerHash:expectedInstallerHash, version:expectedVersion, sourceCommit}
+  = await qualificationIdentity(process.argv.slice(2));
+let expectedHelpVersion;
+if (expectedInstallerHash) {
+  assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT, 'Exact installer checks must not use the disposable update feed');
+  const repo = fileURLToPath(new URL('../..', import.meta.url));
+  const catalogue = execFileSync('git', ['show', sourceCommit+':docs/help/catalogue.json'], {cwd:repo, encoding:'utf8'});
+  expectedHelpVersion = JSON.parse(catalogue).contentVersion;
+  assert.equal(typeof expectedHelpVersion, 'string');
+  assert(expectedHelpVersion.trim(), 'Expected source has no Help content version');
+}
 const verifyRefusals = process.env.VAULTOR_QUALIFY_LEGACY_FAILURES === 'true';
 assert(!verifyRefusals || (predecessor === '0.27.0' && expectedInstallerHash));
 const predecessors = {
@@ -20,7 +32,6 @@ const predecessors = {
   '0.27.0': '72500247d0ac5e0d0b78f81069f17d432a3da2fe72c333bad9e2e6a4dcfc7d55',
 };
 assert(predecessor === 'fresh' || Object.hasOwn(predecessors, predecessor));
-const dir = resolve(input);
 const legacy = join(process.env.LOCALAPPDATA, 'Programs', 'Vaultor');
 const install = join(process.env.LOCALAPPDATA, 'Vaultor Next');
 const legacyProfile = join(process.env.APPDATA, 'Vaultor');
@@ -28,10 +39,6 @@ const profile = join(process.env.APPDATA, 'com.vaultor.next');
 const workspacePath = join(profile, 'Workspace');
 const exists = path => access(path).then(() => true, () => false);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-if (expectedInstallerHash) {
-  assert.match(expectedInstallerHash, /^[a-f0-9]{64}$/);
-  assert.equal(sha(await readFile(join(dir, 'first.exe'))), expectedInstallerHash);
-}
 function registrationAndShortcuts() {
   const raw = execFileSync('pwsh', ['-NoProfile', '-Command', `
     $roots = [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('DesktopDirectory')
@@ -335,7 +342,7 @@ assert(await exists(exe));
 assert.equal(await readFile(linked,'utf8'),externalBytes);
 assert.equal(sha(await readFile(backup)),sha(independentBytes));
 const initialShell = registrationAndShortcuts();
-assert.equal(initialShell.version, '0.28.0');
+assert.equal(initialShell.version, expectedVersion);
 assert.equal(initialShell.uninstall, '"'+join(install,'uninstall.exe')+'"');
 assert(initialShell.links.some(link => link.name === 'Vaultor Next' && link.target.toLowerCase() === exe.toLowerCase()));
 assert(!initialShell.links.some(link => link.target.toLowerCase() === join(legacy,'Vaultor.exe').toLowerCase()));
@@ -386,7 +393,7 @@ const snapshot = await eventually(() => request({kind:'snapshot'}), 'fresh Rust 
 const normalize = path => path.replace(/^\\\\\?\\/,'').toLowerCase();
 assert.equal(normalize(snapshot.path), normalize(workspacePath));
 assert.equal((await request({kind:'list',collection:null})).items.length,0);
-assert.deepEqual(await app.invoke('next_update_info'),['0.28.0',true]);
+assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 console.log('Started the installed Next fixture with a fresh production-layout workspace.');
 
 const collection = await request({kind:'createCollection',name:'Retain this collection',parentId:null});
@@ -439,9 +446,9 @@ if (expectedInstallerHash) {
   assert(matches.items.some(row => row.id === note.id));
   await app.evaluate("document.querySelector('button[title=Settings]').click()");
   await app.evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Application and Storage').click()");
-  await eventually(() => app.evaluate("document.body.innerText.includes('Vaultor Next 0.28.0') && [...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='Check for updates')"), 'installed version and update controls');
+  await eventually(() => app.evaluate(`document.body.innerText.split('\\n').some(line=>line.trim()===${JSON.stringify('Vaultor Next '+expectedVersion)}) && [...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='Check for updates')`), 'installed version and update controls');
   await app.evaluate("document.querySelector('button[aria-label=\"Help with settings\"]').click()");
-  await eventually(() => app.evaluate("document.body.innerText.includes('Settings and keyboard commands') && document.body.innerText.includes('Help 0.28.0')"), 'installed Help');
+  await eventually(() => app.evaluate(`document.body.innerText.includes('Settings and keyboard commands') && document.querySelector('.help-platform')?.textContent.trim()===${JSON.stringify('Windows · Help '+expectedHelpVersion)}`), 'installed Help');
   const exportNote = await request({kind:'createNote',title:'Installed rich PDF fixture',collection:collection.id});
   const richContent = {type:'doc',content:[
     {type:'heading',attrs:{level:2},content:[{type:'text',text:'Installed heading'}]},
@@ -486,7 +493,7 @@ if (expectedInstallerHash) {
   await run(join(dir,'first.exe'), ['/S']);
   app = await attach(exe);
   await eventually(() => request({kind:'snapshot'}), 'reinstalled Next workspace');
-  assert.deepEqual(await app.invoke('next_update_info'),['0.28.0',true]);
+  assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
   assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
   assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
   assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
@@ -496,7 +503,7 @@ if (expectedInstallerHash) {
   await uninstallNext();
   assert.equal(await readFile(linked,'utf8'),externalBytes);
   assert.equal(sha(await readFile(backup)),sha(independentBytes));
-  console.log(JSON.stringify({predecessor, installerSHA256:expectedInstallerHash, exactColdReadback:true, repeatedInstallPreservedData:true, ordinaryUninstallPreservedWorkspace:true}));
+  console.log(JSON.stringify({predecessor, version:expectedVersion, sourceCommit, installerSHA256:expectedInstallerHash, exactColdReadback:true, repeatedInstallPreservedData:true, ordinaryUninstallPreservedWorkspace:true}));
   process.exit(0);
 }
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
@@ -540,7 +547,7 @@ const withNotes = await eventually(async () => {
 assert(!withNotes.containsMarkup);
 assert(withNotes.paragraphs.includes(history));
 assert(!withNotes.paragraphs.includes('Release notes for this version are unavailable here.'));
-assert.deepEqual(await app.invoke('next_update_info'), ['0.28.0',true]);
+assert.deepEqual(await app.invoke('next_update_info'), [expectedVersion,true]);
 assert(installedPids().includes(app.child.pid));
 console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
 console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
