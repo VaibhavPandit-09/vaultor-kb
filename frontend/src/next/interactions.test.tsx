@@ -262,6 +262,16 @@ it('returns focus to the control that opened Library resource actions',async()=>
   expect(document.activeElement).toBe(trigger);
  }
 });
+it('restores the focused Library checkbox after right-click and Escape',async()=>{
+ setup();
+ const checkbox=await screen.findByRole('checkbox',{name:'Select Note 1'});
+ checkbox.focus();
+ fireEvent.contextMenu(checkbox,{clientX:100,clientY:100});
+ expect((await screen.findByRole('menu')).contains(document.activeElement)).toBe(true);
+ fireEvent.keyDown(document,{key:'Escape'});
+ expect(screen.queryByRole('menu')).toBeNull();
+ expect(document.activeElement).toBe(checkbox);
+});
 it('returns keyboard focus to the Library row when scrolling dismisses its menu',async()=>{
  setup();const row=await screen.findByRole('button',{name:'Note 1'});
  row.focus();fireEvent.keyDown(row,{key:'F10',shiftKey:true});
