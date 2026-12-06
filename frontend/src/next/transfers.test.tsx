@@ -4,6 +4,8 @@ import {afterEach,it,expect,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import TransferControls from './TransferControls';
 import NextActivity from './NextActivity';
+import {LinkedEditingSession} from './linked';
+import type {LinkedDocument} from './linkedTypes';
 import {showTransfer,type Task} from './transfers';
 const mock=vi.hoisted(()=>({invoke:vi.fn(),open:vi.fn(),save:vi.fn(),event:undefined as undefined|((event:{payload:Task[]})=>void)}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:mock.invoke}));
@@ -121,4 +123,38 @@ it('admits a new transfer after draft protection refuses the first request or th
  act(()=>showTransfer({op:'archive'}));
  await screen.findByRole('dialog',{name:'Export workspace'});
  expect(barrier).toHaveBeenCalledTimes(3);
+});
+
+
+it('cancels restore-as-new without granting consent to discard a newer linked draft',async()=>{
+ const body=(text:string)=>({type:'doc',content:[{type:'paragraph',content:[{type:'text',text}]}]});
+ const linked:LinkedDocument={id:'linked:fixture',documentId:'fixture',sourceId:'source',path:'fixture.md',
+  identity:'fixture-file',revision:'original',title:'fixture.md',base:'Original',content:body('Original'),
+  editable:true,reason:null,frontmatter:'',draft:null,current:null};
+ mock.open.mockResolvedValue('C:\\fixture\\verified.vaultor');
+ mock.invoke.mockImplementation(async(name:string,{request})=>{
+  if(name==='workspace'&&request.kind==='linked'&&request.request.op==='protect')return {sequence:request.request.sequence};
+  if(name==='transfer'&&request.op==='tasks')return [];
+  if(name==='transfer'&&request.op==='inspectArchive')return {manifestHash:'fixed',resources:1,collections:0,files:0,bytes:0,linkedDescriptors:1};
+  throw Error('Unexpected command');
+ });
+ const session=new LinkedEditingSession(()=>{});
+ session.adopt(linked);
+ session.edit(linked.id,()=>body('Reviewed draft'));
+ const review=await session.reviewSnapshot(linked.id);
+ session.edit(linked.id,()=>body('Newer draft'));
+ const switchWorkspace=vi.fn();
+ render(<EscapeManagerProvider><TransferControls collection={null} collections={[]}
+  barrier={async action=>{await session.protectAll();await action();}}
+  switchWorkspace={switchWorkspace} committed={vi.fn()}/></EscapeManagerProvider>);
+ act(()=>showTransfer({op:'restore'}));
+ await screen.findByText(/Whole workspace archive.*1 inactive linked references/);
+ fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+ expect(screen.queryByRole('dialog')).toBeNull();
+ expect(switchWorkspace).not.toHaveBeenCalled();
+ await expect(session.discard(linked.id,review.draft)).rejects.toThrow('reopen its review');
+ expect((await session.reviewSnapshot(linked.id)).content).toEqual(body('Newer draft'));
+ expect(mock.invoke.mock.calls.filter(([,args])=>args?.request?.kind==='linked').map(([,args])=>args.request.request.op))
+  .toEqual(['protect','protect']);
+ expect(mock.invoke).not.toHaveBeenCalledWith('transfer',{request:expect.objectContaining({op:'restore'})});
 });

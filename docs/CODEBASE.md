@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Bind linked draft discard to the reviewed version
+
+A linked review carries the exact protected token and sequence alongside the reviewed draft body. Discard refuses when a newer edit is present and sends only the reviewed proof to the workspace. A cancelled restore review can protect a draft but never supplies discard consent. Next Help explains how to reopen a stale review. The existing catalogue recovery task remains applicable.
+
 ### 2026-12-06 — Keep composing search input focused
 
 Library search leaves Down Arrow with the input method during composition. A normal Down Arrow still moves focus to results. The integrated search test covers both IME event markers and the existing selection and Escape behavior. Next Help was clarified. The existing catalogue search task remains applicable.

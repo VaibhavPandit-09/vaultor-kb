@@ -22,7 +22,24 @@ export class LinkedEditingSession{
  }
  async protectAll(){await Promise.all([...this.entries.keys()].map(id=>this.protect(id)));}
  async save(id:string):Promise<LinkedDocument>{const e=this.entries.get(id);if(!e)throw Error('Linked document closed');if(e.saving)return e.saving;if(!this.dirty(id))return e.doc;const saving:Promise<LinkedDocument>=(async()=>{await this.protect(id,true);const sequence=e.protected;const saved=await linkedCommand<LinkedDocument>({op:'save',id:e.doc.documentId,token:e.token,sequence});e.doc={...saved};e.committed=sequence;e.protected=sequence;e.error=undefined;e.blocked=false;if(e.sequence===sequence)e.capture=undefined;if(e.sequence!==sequence){e.protected=-1;clearTimeout(e.timer);e.timer=setTimeout(()=>void this.protect(id).catch(()=>{}),0);}return saved;})().catch(error=>{e.error=String(error);e.blocked=e.error.includes('outcome uncertain')||e.error.includes('publication needs review');throw error;}).finally(()=>{if(e.saving===saving)e.saving=undefined;this.changed(true);});e.saving=saving;this.changed();return saving;}
- async discard(id:string){const e=this.entries.get(id);if(!e)return;await this.protect(id);await linkedCommand({op:'discard',id:e.doc.documentId,token:e.token,sequence:e.sequence});this.forget(id,true);}
+ async reviewSnapshot(id:string):Promise<LinkedDocument>{
+  await this.protect(id);
+  const entry=this.entries.get(id);
+  if(!entry)throw Error('Linked document closed');
+  if(entry.protected!==entry.sequence)throw Error('Draft changed; reopen its review');
+  const draft=this.dirty(id)?{token:entry.token,sequence:entry.protected}:null;
+  return {...entry.doc,draft};
+ }
+ async discard(id:string,reviewed:LinkedDocument['draft']){
+  const entry=this.entries.get(id);
+  const stale=()=>this.entries.get(id)!==entry||!!entry&&(
+   reviewed?entry.token!==reviewed.token||entry.sequence!==reviewed.sequence||entry.protected!==reviewed.sequence:entry.committed!==entry.sequence
+  );
+  if(stale())throw Error('Draft changed; reopen its review');
+  if(reviewed)await linkedCommand({op:'discard',id:entry?.doc.documentId??id.slice(7),token:reviewed.token,sequence:reviewed.sequence});
+  if(stale())throw Error('Draft changed; reopen its review');
+  this.forget(id,true);
+ }
  forget(id:string,discarded=false){const e=this.entries.get(id);if(!e)return;if(!discarded&&this.dirty(id)&&e.protected!==e.sequence)throw Error('Linked changes must reach the journal before closing');clearTimeout(e.timer);clearTimeout(e.deadline);this.entries.delete(id);}
  snapshot(id:string){const e=this.entries.get(id);return e?.capture?.()??e?.doc.content;}
 }

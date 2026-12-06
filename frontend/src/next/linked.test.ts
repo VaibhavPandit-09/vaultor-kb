@@ -54,3 +54,37 @@ it('publishes only the journaled sequence when an edit lands just after Save pro
  expect(invoke.mock.calls.filter(([r])=>r.request.op==='save')).toHaveLength(1);
  spy.mockRestore();
 });
+
+it('refuses to discard a newer linked edit using the proof from an older review',async()=>{
+ const session=new LinkedEditingSession(()=>{}),note=document();
+ session.adopt(note);
+ session.edit(note.id,()=>body('Reviewed draft'));
+ const review=await session.reviewSnapshot(note.id);
+ expect(review.content).toEqual(body('Reviewed draft'));
+ session.edit(note.id,()=>body('Newer draft'));
+ await expect(session.discard(note.id,review.draft)).rejects.toThrow('Draft changed; reopen its review');
+ expect(invoke.mock.calls.some(([r])=>r.request.op==='discard')).toBe(false);
+ expect(session.snapshot(note.id)).toEqual(body('Newer draft'));
+ expect(session.dirty(note.id)).toBe(true);
+});
+
+it('keeps a draft when review closes and discards only its exact reviewed proof on confirmation',async()=>{
+ const session=new LinkedEditingSession(()=>{}),note=document();
+ session.adopt(note);
+ session.edit(note.id,()=>body('Reviewed draft'));
+ const firstReview=await session.reviewSnapshot(note.id);
+ const reopened=await session.reviewSnapshot(note.id);
+ expect(reopened.draft).toEqual(firstReview.draft);
+ expect(invoke.mock.calls.map(([r])=>r.request.op)).toEqual(['protect']);
+ await session.discard(note.id,reopened.draft);
+ expect(invoke).toHaveBeenLastCalledWith({kind:'linked',request:{op:'discard',id:'file',...reopened.draft}});
+ expect(session.get(note.id)).toBeUndefined();
+});
+
+it('uses the recovered proof without adopting a stale draft when the store refuses',async()=>{
+ const session=new LinkedEditingSession(()=>{});
+ invoke.mockRejectedValueOnce(Error('Draft changed; reopen its review'));
+ await expect(session.discard('linked:file',{token:'reviewed',sequence:3})).rejects.toThrow('reopen its review');
+ expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'discard',id:'file',token:'reviewed',sequence:3}});
+ expect(session.get('linked:file')).toBeUndefined();
+});

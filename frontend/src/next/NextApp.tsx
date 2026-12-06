@@ -337,14 +337,14 @@ export default function NextApp() {
     }
   });
   const reviewLinked=(id:string)=>void run(async()=>{
-    await external.protect(id);const doc=external.get(id)!;const content=external.snapshot(id)??doc.content;
+    const doc=await external.reviewSnapshot(id);
     const inspected=await linkedCommand<LinkedInspection>({op:'inspect',id:doc.documentId});
-    setLinkedReview({doc:{...doc,content,draft:external.dirty(id)?{token:'protected',sequence:1}:null},inspection:inspected,recovering:false,beside:false});
+    setLinkedReview({doc,inspection:inspected,recovering:false,beside:false});
   });
   const discardLinked=()=>void run(async()=>{
     if(!linkedReview)return;const {doc}=linkedReview;
-    if(!external.get(doc.id))external.adopt(doc);
-    if(external.dirty(doc.id))await external.discard(doc.id);else external.forget(doc.id);const latest=await linkedCommand<LinkedDocument>({op:'openId',id:doc.documentId});
+    await external.discard(doc.id,doc.draft);
+    const latest=await linkedCommand<LinkedDocument>({op:'openId',id:doc.documentId});
     if(latest.editable)documents.acceptSaved(doc.id,latest.content);external.adopt(latest);setPanes(old=>old.map(id=>id===doc.id?latest.id:id));if(!panes.includes(doc.id))setPanes([latest.id]);setLinkedReview(undefined);await linkedRecoveryRefresh.current();
   });
   const reloadLinked=(id:string)=>void run(async()=>{
