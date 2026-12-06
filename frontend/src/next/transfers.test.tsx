@@ -158,3 +158,60 @@ it('cancels restore-as-new without granting consent to discard a newer linked dr
   .toEqual(['protect','protect']);
  expect(mock.invoke).not.toHaveBeenCalledWith('transfer',{request:expect.objectContaining({op:'restore'})});
 });
+
+it('hands off a restored workspace from Activity, then returns to the original after a cancelled merge review',async()=>{
+ const existing='C:\\fixture\\existing',restored='C:\\fixture\\Restored workspace',archive='C:\\fixture\\verified.vaultor';
+ mock.open.mockResolvedValueOnce(archive).mockResolvedValueOnce('C:\\fixture')
+  .mockResolvedValueOnce(archive).mockResolvedValueOnce('C:\\fixture').mockResolvedValueOnce(archive);
+ mock.invoke.mockImplementation(async(name:string,{request})=>{
+  if(name!=='transfer')throw Error('Unexpected workspace write');
+  if(request.op==='tasks')return [];
+  if(request.op==='inspectArchive')return {manifestHash:'reviewed-digest',resources:1,collections:1,files:1,bytes:12,linkedDescriptors:1};
+  if(request.op==='restore')return {id:'restore-fixture'};
+  throw Error('Unexpected transfer: '+request.op);
+ });
+ const switches:string[]=[];
+ let workspace=existing;
+ const switchWorkspace=vi.fn(async(path:string)=>{switches.push(path);workspace=path;});
+ const barrier=vi.fn(async(action:()=>Promise<void>)=>action());
+ render(<EscapeManagerProvider><TransferControls collection={null} collections={[]} barrier={barrier}
+  switchWorkspace={switchWorkspace} committed={vi.fn()}/><NextActivity/></EscapeManagerProvider>);
+ const restoreTo=async(name:string,destination:string)=>{
+  act(()=>showTransfer({op:'restore'}));
+  await screen.findByText(/1 inactive linked references/);
+  fireEvent.change(screen.getByRole('textbox',{name:'New output folder name'}),{target:{value:name}});
+  fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+  await waitFor(()=>expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:{
+   op:'restore',source:archive,destination,manifestHash:'reviewed-digest',
+  }}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ };
+ await restoreTo('existing',existing);
+ expect(workspace).toBe(existing);
+ const task:Task={id:'restore-fixture',title:'Restore workspace',kind:'workspace-import',workspace:existing,state:'completed',
+  phase:'Complete',done:1,total:1,bytes:12,totalBytes:12,started:1,finished:2,result:{path:restored},error:null,cancellable:false};
+ act(()=>mock.event?.({payload:[{...task,state:'failed',phase:'Failed',
+  result:null,error:'Restore requires a new, nonexistent workspace folder'}]}));
+ const activity=screen.getByRole('button',{name:'Activity'});
+ fireEvent.click(activity);
+ expect(await screen.findByText('Restore requires a new, nonexistent workspace folder')).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'Open restored workspace'})).toBeNull();
+ fireEvent.click(activity);
+ await restoreTo('Restored workspace',restored);
+
+ act(()=>mock.event?.({payload:[task]}));
+ fireEvent.click(activity);
+ fireEvent.click(await screen.findByRole('button',{name:'Open restored workspace'}));
+ await waitFor(()=>expect(switches).toEqual([restored]));
+ expect(activity.getAttribute('aria-expanded')).toBe('false');
+
+ act(()=>showTransfer({op:'merge'}));
+ await screen.findByText(/1 inactive linked references/);
+ fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+ expect(workspace).toBe(restored);
+ expect(mock.invoke).not.toHaveBeenCalledWith('transfer',{request:expect.objectContaining({op:'merge'})});
+ act(()=>showTransfer({op:'open',path:existing}));
+ await waitFor(()=>expect(switches).toEqual([restored,existing]));
+ expect(workspace).toBe(existing);
+ expect(barrier).toHaveBeenCalledTimes(5);
+});
