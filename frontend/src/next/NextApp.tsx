@@ -195,15 +195,22 @@ export default function NextApp() {
   const focusLinked=useCallback((source:string,path:string)=>{const buttons=[...document.querySelectorAll<HTMLButtonElement>('[data-linked-navigation]')];(buttons.find(button=>button.dataset.linkedSource===source&&button.dataset.linkedPath===path)??buttons.find(button=>button.dataset.linkedSource===source)??document.querySelector<HTMLButtonElement>('[aria-label="Link external folder"]'))?.focus({preventScroll:true});},[]);
   const paths=useMemo(()=>collectionPaths(snapshot?.collections??[]),[snapshot?.collections]);
   useLayoutEffect(()=>{if(listElement.current)listElement.current.scrollTop=scrolls.current.get(scopeKey)??0;},[page,scopeKey,panes.length]);
+  const recentRequest=useRef(0);
+  // Recent activity enriches navigation; it must not gate opening or editing a resource.
+  const updateRecent=useCallback((request:{op:'recents'}|{op:'recent';id:string;title:string;source:string|null;path:string|null})=>{
+    const sequence=++recentRequest.current;
+    void org<typeof recents>(request).then(value=>{if(sequence===recentRequest.current)setRecents(value);}).catch(()=>{});
+  },[]);
   const refresh=useCallback(async(reset=true, preserveMenu=false)=>{
     const epoch=++loadEpoch.current;setQueryBusy(false);
     const [state,list,recovery,linkedSources,linkedRecovery]=await Promise.all([command<Snapshot>({kind:'snapshot'}),requestPage(currentCollection.current,reset?null:cursorRef.current),command<DraftSummary[]>({kind:'drafts'}),linkedCommand<LinkedSource[]>({op:'sources'}),linkedCommand<LinkedDraftSummary[]>({op:'drafts'})]);
-    if(behaviorWorkspace.current!==state.path){behaviorWorkspace.current=state.path;setPreferences(old=>({...old,...Object.fromEntries(behaviorKeys.map(key=>[key,state.settings.behavior?.[key]??defaults[key]]))}));}
-    setSnapshot(state);setOrgVersion(v=>v+1);setRecents(await org({op:'recents'}));setDrafts(recovery);setSources(linkedSources);setExternalDrafts(linkedRecovery);
+    if(behaviorWorkspace.current!==state.path){behaviorWorkspace.current=state.path;setRecents([]);setPreferences(old=>({...old,...Object.fromEntries(behaviorKeys.map(key=>[key,state.settings.behavior?.[key]??defaults[key]]))}));}
+    setSnapshot(state);setOrgVersion(v=>v+1);setDrafts(recovery);setSources(linkedSources);setExternalDrafts(linkedRecovery);
+    updateRecent({op:'recents'});
     if(epoch!==loadEpoch.current)return;
     if(!preserveMenu)setMenu(null);
     setPage(list);if(reset)setTrail([null]);
-  },[requestPage]);
+  },[requestPage,updateRecent]);
   const refreshHostedOrganization=useStableEvent((path: string)=>{
     if(snapshot?.path===path)void refresh(true,true).catch(error=>setError(String(error)));
   });
@@ -285,9 +292,7 @@ export default function NextApp() {
         if(file){
           if(!filePreview)previewTrigger.current=trigger;
           setError('');setHelp(false);setFilePreview({id,title:file.title});
-          void org<typeof recents>({op:'recent',id,title:file.title,source:null,path:null}).then(value=>{
-            if(request===openRequest.current)setRecents(value);
-          }).catch(()=>{});
+          updateRecent({op:'recent',id,title:file.title,source:null,path:null});
           return;
         }
       }
@@ -301,10 +306,10 @@ export default function NextApp() {
   })();
   navigationDeps.current=()=>({max:preferencesRef.current.maxVisiblePanes,behavior:preferencesRef.current.noteOpening==='fill'||preferencesRef.current.openBeside?'fill':'replace',capacity:()=>preferencesRef.current.maxVisiblePanes,
     load:async(id:string)=>{let note=session.get(id),linked=external.get(id);if(!note&&!linked){if(id.startsWith('linked:')){const doc=await linkedCommand<LinkedDocument>({op:'openId',id:id.slice(7)});if(doc.draft){setLinkedReview({doc,inspection:doc.current??{current:{}},recovering:true,beside:false});throw Error('Review protected linked draft before navigation');}external.adopt(doc);linked=doc;}else{const opened=await media<{draft:boolean;note:Note}>({op:'open',id});if(opened.draft){await inspectDraft(id);throw Error('Review protected draft before navigation');}session.adopt(opened.note);note=opened.note;}}
-      const title=linked?.title??note!.title;setRecents(await org({op:'recent',id,title,source:linked?.sourceId??null,path:linked?.path??null}));return {id,title,type:note?.kind==='file'?'file':'note',createdAt:'',updatedAt:'',tags:[]};},
+      const title=linked?.title??note!.title;updateRecent({op:'recent',id,title,source:linked?.sourceId??null,path:linked?.path??null});return {id,title,type:note?.kind==='file'?'file':'note',createdAt:'',updatedAt:'',tags:[]};},
     save:async(id:string)=>{if(external.get(id))await external.protect(id);else await session.flush(id);},preview:r=>setFilePreview({id:r.id,title:r.title}),committed:(id:string,focus:boolean)=>{if(focus)setFocusNote(id);}});
   useEffect(()=>{const index=journeys.panes.findIndex(p=>p.paneId===journeys.activePaneId);if(index>=0){setActivePane(index);navigation.activate(journeys.panes[index].paneId);}},[journeys.panes,journeys.activePaneId,navigation]);
-  const acceptLinked=(doc:LinkedDocument,beside=false,follow=false)=>{setHelp(false);void org<typeof recents>({op:'recent',id:doc.id,title:doc.title,source:doc.sourceId,path:doc.path}).then(setRecents).catch(e=>setError(String(e)));
+  const acceptLinked=(doc:LinkedDocument,beside=false,follow=false)=>{setHelp(false);updateRecent({op:'recent',id:doc.id,title:doc.title,source:doc.sourceId,path:doc.path});
     if(!external.get(doc.id)||!external.dirty(doc.id)){if(doc.content.content?.length)documents.acceptSaved(doc.id,doc.content);external.adopt(doc);}
     if(beside&&panes.includes(doc.id))return navigation.split(doc.id);return navigation.open(doc.id,{destination:beside?'new':follow?'here':undefined,intent:follow?'link':'direct',focus:preferencesRef.current.focusEditor,throwOnFailure:true}).catch(e=>setError(String(e)));
   };

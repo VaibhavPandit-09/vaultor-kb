@@ -49,6 +49,31 @@ it('keeps the current note when a physical modifier key precedes a shortcut',asy
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});
  for(const key of ['Control','Alt','Shift','Meta']){await act(async()=>{fireEvent.keyDown(window,{key,ctrlKey:key==='Control',altKey:key==='Alt',shiftKey:key==='Shift',metaKey:key==='Meta'});});expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);expect(document.querySelector('[data-browser=collections]')).toBeNull();}
 });
+it('keeps the library and note navigation usable when recent activity storage fails',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='organization'&&['recents','recent'].includes(r.request?.op))throw Error('Recent activity unavailable');
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ const editor=await screen.findByRole('textbox',{name:'Editor body'});
+ expect(editor.getAttribute('data-locked')).toBe('false');
+ fireEvent.click(screen.getByRole('button',{name:'Return to Library'}));
+ expect(await screen.findByRole('button',{name:'Note 1'})).toBeTruthy();
+});
+it('unlocks the editor without waiting for a recent activity write',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ let release:()=>void=()=>{};
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='organization'&&r.request?.op==='recent')return new Promise(resolve=>{release=()=>resolve([]);});
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await waitFor(()=>expect(screen.getByRole('textbox',{name:'Editor body'}).getAttribute('data-locked')).toBe('false'));
+ await act(async()=>release());
+});
 it('opens Settings over the existing note without remounting its editor or changing history',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});
  const trigger=screen.getByRole('button',{name:'Settings'});trigger.focus();const back=screen.getByRole('button',{name:'Journey back'}).getAttribute('disabled');fireEvent.click(trigger);
