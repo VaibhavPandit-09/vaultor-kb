@@ -6,9 +6,10 @@ import {DialogFocusContext,useDialogFocus} from '../lib/dialogFocus';
 import {useEscapeLayer,ESCAPE_PRIORITIES} from '../lib/escape/escape';
 import {FileView} from './MediaView';
 export default function FilePreview({id,title,opacity,placement,workspace,close,reviewAction}:{id:string;title:string;opacity:number;placement:'floating'|'side';workspace?:string;close:()=>void;reviewAction?:ReactNode}){
- const root=useRef<HTMLDivElement>(null),{scope,onKeyDown}=useDialogFocus(root);
+ const root=useRef<HTMLDivElement>(null);
  const [expanded,setExpanded]=useState<boolean|null>(null);
  const mode=(expanded??placement==='floating')?'modal':'side';
+ const {scope,onKeyDown}=useDialogFocus(root,true,mode==='modal');
  useLayoutEffect(()=>{root.current?.querySelector<HTMLElement>('[data-preview-close]')?.focus({preventScroll:true});},[id]);
  useEscapeLayer({active:true,priority:ESCAPE_PRIORITIES.preview,close,restoreFocusOnEscape:false});
  return createPortal(<div ref={root} className="next-resource-preview" onKeyDown={mode==='modal'?onKeyDown:undefined}>

@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Keep the side file preview nonmodal
+
+An open Vaultor Next side preview no longer acquires the global dialog focus scope. Floating still contains focus, and moving between placements preserves the mounted viewer and Escape behavior. Help explains the two focus modes; file data, viewer contracts and catalogue are unchanged. Five focused preview and media tests, TypeScript and Help validation passed.
+
 ### 2026-12-06 — Keep the full-guide Markdown replay a correctness check
 
 The existing full-guide round-trip fixture gets a bounded 15-second test budget. Both the original guide and recent revisions crossed the default five-second harness cutoff on the same worker while passing the unchanged edit and byte-for-byte reversal assertions. Only that corpus fixture changes; the Markdown parser, interactive limits, other corpus budgets and user Help are unchanged. All 22 remediation tests, TypeScript and Help validation passed.

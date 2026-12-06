@@ -26,6 +26,26 @@ it('preserves the viewer across placement changes and gives Escape to the previe
   mounted.unmount();
 });
 
+it('contains focus only while the file preview is floating',async()=>{
+  media.mockResolvedValue({name:'notes.txt',bytes:6});
+  original.mockResolvedValue({buffer:new TextEncoder().encode('sample').buffer});
+  const geometry=vi.spyOn(HTMLElement.prototype,'getClientRects').mockReturnValue([new DOMRect(0,0,10,10)] as unknown as DOMRectList);
+  const mounted=render(<EscapeManagerProvider><button>Workspace control</button><FilePreview id="file" title="Text" placement="side" opacity={.8} close={()=>{}}/></EscapeManagerProvider>);
+  try{
+    const content=await screen.findByText('sample'),workspace=screen.getByRole('button',{name:'Workspace control'});
+    workspace.focus();
+    expect(document.activeElement===workspace).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'Expand file preview'}));
+    const floating=screen.getByRole('dialog',{name:'Text'});
+    workspace.focus();
+    expect(floating.contains(document.activeElement)).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'Move preview to the side'}));
+    expect(screen.getByRole('region',{name:'Text'}).contains(content)).toBe(true);
+    workspace.focus();
+    expect(document.activeElement===workspace).toBe(true);
+  }finally{mounted.unmount();geometry.mockRestore();}
+});
+
 it('ignores a prior file receipt after the preview changes identity',async()=>{
   let finishOld!:(result:{name:string;bytes:number})=>void;
   media.mockImplementation((request:{id:string})=>request.id==='old'
