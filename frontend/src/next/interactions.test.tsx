@@ -171,6 +171,32 @@ it('reports a refused recovery action inside its comparison without retrying on 
  expect(discardAttempts).toBe(1);
  expect(durable.title).toBe('Newer protected edit');
 });
+it('reopens a conflicted note comparison from its save indicator',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ let draft:Draft|undefined,commitAttempts=0;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='draft'){draft=r;return {sequence:r.sequence};}
+  if(r.kind==='drafts')return draft?[draft]:[];
+  if(r.kind==='readDraft')return draft;
+  if(r.kind==='read')return {...await original(r),revision:2};
+  if(r.kind==='commitDraft'){commitAttempts++;throw Error('Note revision conflict');}
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Note title 1'}));
+ const title=screen.getByRole('textbox',{name:'Note title 1'});
+ fireEvent.change(title,{target:{value:'Protected edit'}});
+ fireEvent.keyDown(title,{key:'Enter'});
+ const first=await screen.findByRole('dialog',{name:'Saved version changed'},{timeout:3000});
+ fireEvent.click(within(first).getByRole('button',{name:'Close modal'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ fireEvent.click(screen.getByRole('button',{name:'Saved version changed · review required'}));
+ const reopened=await screen.findByRole('dialog',{name:'Saved version changed'});
+ expect(within(reopened).getByText('Protected edit')).toBeTruthy();
+ expect(commitAttempts).toBe(1);
+});
 it('opens Settings over the existing note without remounting its editor or changing history',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});
  const trigger=screen.getByRole('button',{name:'Settings'});trigger.focus();const back=screen.getByRole('button',{name:'Journey back'}).getAttribute('disabled');fireEvent.click(trigger);

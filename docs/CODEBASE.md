@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Recover from a note’s save indicator
+
+The Vaultor Next note action now reopens its comparison without running the flush that conflicted. Ordinary per-note retries still settle attachment writes before publishing that note, without forcing unrelated edits to publish. Workspace navigation and quit keep the existing flush barrier. Next Help documents reopening the comparison; storage and catalogue are unchanged.
+
 ### 2026-12-06 — Show refused recovery decisions inside their review
 
 Managed recovery now shows a failed decision in the active comparison, scoped to the exact reviewed draft. It does not advance the proof or automatically retry. The existing action guards, journal transaction, and catalogue are unchanged. Next Help explains how to review again after an intervening change.
