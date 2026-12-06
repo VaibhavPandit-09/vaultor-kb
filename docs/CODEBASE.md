@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Bind Next import review to its original collection
+
+Managed file and folder import capture the chosen collection before waiting on the save barrier or picker. The preview request and review label stay tied to that destination if navigation updates, and the native review token still authorizes the final action. Next Help documents how to change the target; transfer formats, storage and catalogue are unchanged.
+
 ### 2026-12-06 — Verify the Next workspace switch save barrier
 
 A desktop interaction regression covers a refused draft write before workspace selection: the edited title stays in the old workspace, and retry writes the draft, saved note and old-workspace receipt before switching. This is command-level UI coverage, not Windows restart qualification. Product behavior, release contracts and user Help are unchanged.

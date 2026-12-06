@@ -50,3 +50,23 @@ it('merges the verified manifest only after confirmation',async()=>{
  await waitFor(()=>expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:{op:'merge',source:'C:\\fixture\\verified.vaultor',manifestHash:'fixed-digest'}}));
  expect(mock.open).toHaveBeenCalledTimes(1);
 });
+
+it('keeps the reviewed import tied to the collection that opened the picker',async()=>{
+ let choose!:(paths:string[])=>void;
+ mock.open.mockImplementation(()=>new Promise<string[]>(resolve=>{choose=resolve;}));
+ mock.invoke.mockImplementation(async(_name:string,args:{request:{op:string}})=>args.request.op==='tasks'?[]:args.request.op==='preview'?{token:'first-review',files:1,directories:0,bytes:12,duplicates:0,issues:[],items:[]}:{id:'task'});
+ const collections=[{id:'first',name:'First collection',parentId:null},{id:'second',name:'Second collection',parentId:null}];
+ const barrier=async(fn:()=>Promise<void>)=>fn(),switchWorkspace=vi.fn(),committed=vi.fn();
+ const controls=(collection:string)=><EscapeManagerProvider><TransferControls collection={collection} collections={collections} barrier={barrier} switchWorkspace={switchWorkspace} committed={committed}/></EscapeManagerProvider>;
+ const view=render(controls('first'));
+ act(()=>showTransfer({op:'files'}));
+ await waitFor(()=>expect(mock.open).toHaveBeenCalledTimes(1));
+ view.rerender(controls('second'));
+ await act(async()=>choose(['C:\\fixture\\sample.md']));
+ await screen.findByText(/1 files/);
+ expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:expect.objectContaining({op:'preview',collection:'first'})});
+ expect(screen.getByText(/Managed copies into First collection/)).toBeTruthy();
+ expect(screen.queryByText(/Managed copies into Second collection/)).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+ await waitFor(()=>expect(mock.invoke).toHaveBeenCalledWith('transfer',{request:{op:'import',token:'first-review',separate:false}}));
+});

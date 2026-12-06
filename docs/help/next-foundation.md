@@ -166,7 +166,7 @@ Ctrl+K opens the command palette by default. Commands searches actions; Resource
 
 ## Managed imports and exports
 
-Use **Import files** or **Import folder** from the sidebar. Explorer can drop a mixture of files and folders into the same review. Review the destination, sizes and discovery issues. Choose conversion, original file or skip where available. The first 100 files are shown and later entries use default choices. Nested collections reuse matching names. Source files stay untouched.
+Use **Import files** or **Import folder** from the sidebar. Explorer can drop a mixture of files and folders into the same review. Review the destination, sizes and discovery issues. The review keeps the destination you started from; cancel and start again to choose another collection. Choose conversion, original file or skip where available. The first 100 files are shown and later entries use default choices. Nested collections reuse matching names. Source files stay untouched.
 
 Markdown and text up to 256 KiB can become editable notes from UTF-8 or BOM-marked UTF-16. Import keeps the original bytes. Relative links and supported raster images can resolve to entries in the same review. Missing images remain readable placeholders. Unsupported or malformed conversions keep the original file and report the reason in Activity. Unchanged sources normally reuse the existing live resource, adding membership when a destination is selected. Choose separate copies to create another resource intentionally. A different source path or changed bytes produces a new copy.
 
