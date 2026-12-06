@@ -443,16 +443,25 @@ export default function NextApp() {
         // A different note's conflict must keep its journal, not block this review.
         if(session.status(id)==='conflict')await session.protect(id);else await session.flush(id);
       }
-      await session.park(draft.id);
-      if(choice==='park'){setPanes(old=>old.filter(id=>id!==draft.id));}
-      else{
-        let note=saved;
-        if(choice==='discard'){
-          await command({kind:'discardDraft',id:draft.id,token:draft.token,sequence:draft.sequence});
-          if(alreadyOpen){note=await command<Note>({kind:'read',id:draft.id});session.adopt(note);}
+      if(choice==='park'){
+        await session.park(draft.id);
+        setPanes(old=>old.filter(id=>id!==draft.id));
+      }else{
+        let note=saved,rebased:Draft|undefined;
+        await session.park(draft.id,async()=>{
+          if(choice==='discard'){
+            await command({kind:'discardDraft',id:draft.id,token:draft.token,sequence:draft.sequence});
+            if(alreadyOpen)note=await command<Note>({kind:'read',id:draft.id});
+          }else{
+            rebased=await command<Draft>({kind:'rebaseDraft',id:draft.id,token:draft.token,sequence:draft.sequence,revision:saved.revision});
+            note={...saved,title:rebased.title,content:rebased.content};
+          }
+        });
+        if(alreadyOpen||choice==='restore'){
+          session.adopt(note,rebased);
+          documents.acceptSaved(draft.id,note.content);
+          if(!alreadyOpen)setPanes([draft.id]);
         }
-        else{const rebased=await command<Draft>({kind:'rebaseDraft',id:draft.id,token:draft.token,sequence:draft.sequence,revision:saved.revision});note={...saved,title:rebased.title,content:rebased.content};session.adopt(note,rebased);}
-        if(alreadyOpen||choice==='restore'){documents.acceptSaved(draft.id,note.content);if(!alreadyOpen)setPanes([draft.id]);}
       }
     }catch(failure){
       setReview(current=>current?.draft===draft?{...current,error:String(failure)}:current);

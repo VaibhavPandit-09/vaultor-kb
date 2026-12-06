@@ -78,10 +78,14 @@ export class EditingSession {
     finally { e.saving = undefined; this.changed(); }
   }
   async flushAll() { await Promise.all([...this.entries.keys()].map(id => this.flush(id))); }
-  async park(id: string) {
-    const e = this.entries.get(id); if (!e) return;
-    clearTimeout(e.timer); clearTimeout(e.deadline); clearTimeout(e.saveTimer);
-    await e.saving?.catch(() => {}); await this.protect(id);
+  async park(id: string, resolveDraft?: () => Promise<void>) {
+    const e = this.entries.get(id);
+    if (e) {
+      clearTimeout(e.timer); clearTimeout(e.deadline); clearTimeout(e.saveTimer);
+      await e.saving?.catch(() => {}); await this.protect(id);
+    }
+    // Keep the mounted editor and its conflict state if the reviewed decision is refused.
+    await resolveDraft?.();
     this.entries.delete(id);
   }
   forget(id: string) {

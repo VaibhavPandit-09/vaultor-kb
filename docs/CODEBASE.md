@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Keep the editor mounted after a refused recovery decision
+
+Managed recovery first protects local edits, then waits for the exact reviewed discard or rebase to succeed before releasing the current editing session. A refusal keeps the pane and conflict controls available. Closing the comparison and reopening from the save status loads fresh evidence without retrying the prior decision. The **Saving and recovery** topic in Next Help covers this behavior. The existing `next-foundation` catalogue entry covers draft comparison and recovery. Cloud Linux verification passed three focused recovery cases, all 143 tests via `npm test -- src/next`, scoped ESLint, and `npm --prefix frontend run next:build` with TypeScript and both UI bundles. Bundled Help validation and all 17 validator tests passed. Hosted signing qualification was skipped for this push, and native Windows recovery remains unverified.
+
 ### 2026-12-06 — Preserve Next workspace creation review after refusal
 
 The creation review stays open with its proposed folder name if draft protection, operation admission or the workspace switch refuses. The shared workspace operation runner lets this review display the error locally. It closes only after a successful switch or explicit cancellation. The **Workspaces** topic in Next Help documents correction and retry. The existing `next-foundation` catalogue entry covers local workspace management. The quality dossier records the hosted signing environment blocker. On Cloud Linux, two focused interaction cases, scoped ESLint, TypeScript and both UI builds passed. Help source, 17 validator tests and the embedded Next article passed validation. The full Next suite passed all 143 tests on its standalone rerun after a Collections test timed out during the concurrent build. The commit skips push-triggered CI to avoid running the disposable signing job.

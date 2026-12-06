@@ -182,7 +182,7 @@ it('reports a refused recovery action inside its comparison without retrying on 
   return original(r);
  });
  fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
- await screen.findByRole('textbox',{name:'Editor body'});
+ const editor=await screen.findByRole('textbox',{name:'Editor body'});
  fireEvent.click(screen.getByRole('button',{name:'Note title 1'}));
  const title=screen.getByRole('textbox',{name:'Note title 1'});
  fireEvent.change(title,{target:{value:'Reviewed edit'}});
@@ -196,6 +196,13 @@ it('reports a refused recovery action inside its comparison without retrying on 
  expect(within(dialog).queryByText('Newer protected edit')).toBeNull();
  expect(discardAttempts).toBe(1);
  expect(durable.title).toBe('Newer protected edit');
+ fireEvent.click(within(dialog).getByRole('button',{name:'Close modal'}));
+ expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);
+ expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Reviewed edit');
+ fireEvent.click(screen.getByRole('button',{name:'Review versions'}));
+ const reopened=await screen.findByRole('dialog',{name:'Saved version changed'});
+ expect(within(reopened).getByText('Newer protected edit')).toBeTruthy();
+ expect(discardAttempts).toBe(1);
 });
 it('reopens a conflicted note comparison from its save indicator',async()=>{
  setup();
