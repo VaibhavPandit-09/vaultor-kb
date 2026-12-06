@@ -20,8 +20,9 @@ export default function PdfPreview({id,workspace}:{id:string;workspace?:string})
   const viewport=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
   const resetFind=()=>{setQuery('');setMatches([]);setFindStatus('');};
   const closeFind=()=>{
+    const returnFocus=findInput.current?.form?.contains(document.activeElement);
     setFinding(false);resetFind();
-    findButton.current?.focus({preventScroll:true});
+    if(returnFocus)findButton.current?.focus({preventScroll:true});
   };
   useEscapeLayer({active:finding,priority:ESCAPE_PRIORITIES.preview+1,close:closeFind,restoreFocusOnEscape:false});
   useEffect(()=>{if(finding)findInput.current?.focus();},[finding]);

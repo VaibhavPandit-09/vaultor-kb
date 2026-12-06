@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Keep editor focus when dismissing PDF Find
+
+Closing PDF Find returns to the Find toolbar button when focus is inside the search form. With a side preview open, Escape clears Find results without moving focus away from the workspace when it already owns focus. Existing query cancellation and document identity handling remain in place. Next Help describes dismissal order. The existing catalogue preview and search tasks remain applicable.
+
 ### 2026-12-06 — Bind linked draft discard to the reviewed version
 
 A linked review carries the exact protected token and sequence alongside the reviewed draft body. Discard refuses when a newer edit is present and sends only the reviewed proof to the workspace. A cancelled restore review can protect a draft but never supplies discard consent. Next Help explains how to reopen a stale review. The existing catalogue recovery task remains applicable.

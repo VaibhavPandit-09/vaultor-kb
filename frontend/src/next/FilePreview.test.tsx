@@ -130,3 +130,51 @@ it('cancels a pending PDF search when the find text is changed',async()=>{
     expect(cancel).toHaveBeenCalledOnce();
   }finally{mounted.unmount();observer.unstubAllGlobals();}
 });
+
+it('dismisses PDF Find without stealing focus back from the editor beside it',async()=>{
+ const page={
+  getViewport:()=>({width:400,height:600}),
+  render:()=>({promise:Promise.resolve(),cancel:()=>{}}),
+  cleanup:()=>{},
+  streamTextContent:()=>new ReadableStream({
+   start(controller){controller.enqueue({items:[{str:'Needle phrase',hasEOL:false}]});controller.close();},
+  }),
+ };
+ getDocument.mockReturnValue({promise:Promise.resolve({numPages:1,getPage:async()=>page}),destroy:vi.fn().mockResolvedValue(undefined)});
+ media.mockResolvedValue({name:'fixture.pdf',bytes:8});
+ original.mockResolvedValue({buffer:new TextEncoder().encode('%PDF-1.7').buffer});
+ vi.stubGlobal('ResizeObserver',class{observe(){} disconnect(){}});
+ const close=vi.fn();
+ const mounted=render(<EscapeManagerProvider><button>Editor control</button><FilePreview id="find" title="Fixture PDF" placement="side" opacity={.8} close={close}/></EscapeManagerProvider>);
+ try {
+  const find=await screen.findByRole('button',{name:'Find in PDF'});
+  await waitFor(()=>expect((find as HTMLButtonElement).disabled).toBe(false));
+  const search=async()=>{
+   fireEvent.click(find);
+   const input=await screen.findByRole('searchbox',{name:'Find PDF text'});
+   expect(document.activeElement).toBe(input);
+   fireEvent.change(input,{target:{value:'needle phrase'}});
+   fireEvent.submit(input.closest('form')!);
+   await screen.findByText('Found on 1 page.');
+   return input;
+  };
+  const input=await search();
+  fireEvent.keyDown(input,{key:'Escape'});
+  expect(document.activeElement).toBe(find);
+  expect(screen.queryByText('Found on 1 page.')).toBeNull();
+
+  await search();
+  const editor=screen.getByRole('button',{name:'Editor control'});
+  editor.focus();
+  fireEvent.keyDown(editor,{key:'Escape'});
+  expect(screen.queryByRole('searchbox',{name:'Find PDF text'})).toBeNull();
+  expect(screen.queryByText('Found on 1 page.')).toBeNull();
+  expect(document.activeElement).toBe(editor);
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.keyDown(editor,{key:'Escape'});
+  expect(close).toHaveBeenCalledOnce();
+ } finally {
+  mounted.unmount();
+  vi.unstubAllGlobals();
+ }
+});
