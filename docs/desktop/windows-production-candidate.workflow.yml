@@ -22,7 +22,7 @@ jobs:
       github.event.before == 'UNSET_APPROVED_CANDIDATE_SHA' &&
       github.run_attempt == 1
     environment: Vaultor_windows_release
-    runs-on: [self-hosted, Windows, X64, vaultor-approved-one-use]
+    runs-on: windows-2022
     timeout-minutes: 55
     defaults:
       run:
@@ -33,25 +33,29 @@ jobs:
       CANDIDATE_VERSION: '0.29.0'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
-      - name: Check protected execution and private staging prerequisites
+      - name: Verify disposable runner and provision a pinned verifier
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_ENVIRONMENT -ne 'self-hosted' -or
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
               $env:SOURCE_SHA -cnotmatch '^[a-f0-9]{40}$' -or
               $env:CANDIDATE_VERSION -cnotmatch '^\d+\.\d+\.\d+$' -or
               $env:APPROVED_SIGNER_SHA256 -cnotmatch '^[a-f0-9]{64}$') {
             throw 'Approved execution, source, version and signer are required'
           }
-          $root = $env:VAULTOR_PRIVATE_CANDIDATE_ROOT
-          if (!$root -or ![IO.Path]::IsPathFullyQualified($root) -or
-              !(Test-Path -LiteralPath $root -PathType Container)) {
-            throw 'Approved private staging is required'
+          if (Test-Path -LiteralPath candidate-source) { throw 'Expected a fresh workspace' }
+          $zip = Join-Path $env:RUNNER_TEMP 'vaultor-minisign-0.12.zip'
+          $tools = Join-Path $env:RUNNER_TEMP 'vaultor-candidate-tools'
+          Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+              '37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479') {
+            throw 'Minisign distribution hash mismatch'
           }
-          if (Test-Path -LiteralPath (Join-Path $root $env:SOURCE_SHA)) {
-            throw 'Private staging already contains this candidate'
+          Expand-Archive -LiteralPath $zip -DestinationPath $tools
+          $bin = Join-Path $tools 'minisign-win64/x86_64'
+          if (!(Test-Path -LiteralPath (Join-Path $bin 'minisign.exe') -PathType Leaf)) {
+            throw 'Pinned Minisign executable missing'
           }
-          if (Test-Path -LiteralPath candidate-source) { throw 'A fresh private workspace is required' }
-          $null = Get-Command node,npm.cmd,minisign -CommandType Application -ErrorAction Stop
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Check out approved source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -83,36 +87,75 @@ jobs:
           npm.cmd ci --prefix next
           if ($LASTEXITCODE -ne 0) { throw 'Next dependency install failed' }
 
-      - name: Build approved production configuration
+      - name: Package NSIS with the production pin and no signing input
+        id: package
+        working-directory: candidate-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Signing inputs reached packaging' }
+          $overlay = 'next/src-tauri/windows-candidate-unsigned.json'
+          if (Test-Path -LiteralPath $overlay) { throw 'Packaging overlay already exists' }
+          try {
+            $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
+            $config.bundle.createUpdaterArtifacts = $false
+            $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8
+            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json
+          } finally {
+            Remove-Item -LiteralPath $overlay
+          }
+          $installer = "next/src-tauri/target/release/bundle/nsis/Vaultor Next_$($env:CANDIDATE_VERSION)_x64-setup.exe"
+          if (Test-Path -LiteralPath "$installer.sig") { throw 'Unexpected pre-existing signature' }
+          $digest = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "installer_sha256=$digest" >> $env:GITHUB_OUTPUT
+
+      - name: Sign the recorded installer with the locked Tauri CLI
         working-directory: candidate-source
         env:
+          INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
-              [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
-            throw 'Both protected signing inputs are required'
+          try {
+            $installer = "next/src-tauri/target/release/bundle/nsis/Vaultor Next_$($env:CANDIDATE_VERSION)_x64-setup.exe"
+            if ($env:INSTALLER_SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+                (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA256 -or
+                (Test-Path -LiteralPath "$installer.sig")) { throw 'Packaged installer identity changed' }
+            if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
+                [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+              throw 'Both protected signing inputs are required'
+            }
+            node next/node_modules/@tauri-apps/cli/tauri.js signer sign --app-version $env:CANDIDATE_VERSION $installer *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Detached signing failed' }
+          } finally {
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY,Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
           }
-          node next/scripts/stage-windows-release.mjs --check-source $env:SOURCE_SHA $env:CANDIDATE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'Source/version recheck failed' }
-          ./next/scripts/build-windows.ps1
 
-      - name: Verify signature and bytes, retain only in private staging
+      - name: Verify and qualify the exact signed bytes on this runner
         working-directory: candidate-source
+        env:
+          INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
+          foreach ($name in @('TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
+                               'VAULTOR_QUALIFICATION_UPDATE_PORT','VAULTOR_VERIFY_PUBLIC_FEED')) {
+            if (Test-Path "Env:$name") { throw 'Unexpected signing or updater input in qualification' }
+          }
           node next/scripts/stage-windows-release.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'Candidate staging failed' }
           $staged = "next/src-tauri/target/release/windows-assets/$env:CANDIDATE_VERSION"
+          $receipt = node next/scripts/verify-windows-candidate.mjs $staged $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate signature or digest verification failed' }
+
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-exact-installer'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
           $installer = "Vaultor-Next-$env:CANDIDATE_VERSION-windows-x64-setup.exe"
-          $digest = (Get-FileHash -LiteralPath (Join-Path $staged $installer) -Algorithm SHA256).Hash.ToLowerInvariant()
-          $target = Join-Path $env:VAULTOR_PRIVATE_CANDIDATE_ROOT $env:SOURCE_SHA
-          New-Item -ItemType Directory -Path $target -ErrorAction Stop | Out-Null
-          foreach ($file in @($installer, "$installer.sig", 'vaultor-next-windows-update.json',
-                              'windows-release-source.json', 'SHA256SUMS-Windows.txt')) {
-            Copy-Item -LiteralPath (Join-Path $staged $file) -Destination $target
-          }
-          $receipt = node next/scripts/verify-windows-candidate.mjs $target $env:SOURCE_SHA $env:CANDIDATE_VERSION $digest $env:APPROVED_SIGNER_SHA256
-          if ($LASTEXITCODE -ne 0) { throw 'Private staged candidate verification failed' }
-          $receipt | Set-Content -LiteralPath (Join-Path $target 'candidate-verification.json') -Encoding utf8
+          Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
+          Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
+          node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
+
+          $finalReceipt = node next/scripts/verify-windows-candidate.mjs $staged $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256
+          if ($LASTEXITCODE -ne 0 -or $finalReceipt -cne $receipt) { throw 'Staged candidate changed during qualification' }
+          Write-Output $finalReceipt

@@ -31,7 +31,7 @@ Windows x64 is the routine Vaultor Next release gate. Prioritize reliable daily 
 
 #### Candidate execution handoff
 
-The [protected Windows candidate build template](WINDOWS-CANDIDATE-BUILD-TEMPLATE.md) provides a manual, reviewable build and verification sequence.
+The [protected Windows candidate build template](WINDOWS-CANDIDATE-BUILD-TEMPLATE.md) provides a manual build sequence and an inert same-runner hosted Windows draft. The hosted draft completes exact-byte qualification in the protected job and has no artifact transfer. Its retention route requires separate approval.
 
 The repository currently has a disposable workflow and a manual production build path. The workflow builds on hosted Windows with disposable keys and the qualification feed, then restores those same fixture files in its install job. It has no protected production signing job or input for handing a privately built candidate to that install job.
 
