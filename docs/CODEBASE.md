@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Show refused recovery decisions inside their review
+
+Managed recovery now shows a failed decision in the active comparison, scoped to the exact reviewed draft. It does not advance the proof or automatically retry. The existing action guards, journal transaction, and catalogue are unchanged. Next Help explains how to review again after an intervening change.
+
 ### 2026-12-06 — Resolve independent managed note conflicts separately
 
 A Vaultor Next recovery decision still flushes other ordinary notes before changing views, but protects other conflicting notes instead of trying to commit their stale revisions. Their recovery evidence and version checks stay intact. Next Help describes independent review; storage and catalogue are unchanged. The two-pane regression checks that only the chosen note's reviewed draft is discarded and the other remains available.

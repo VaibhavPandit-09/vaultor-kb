@@ -157,7 +157,7 @@ export default function NextApp() {
   const [menu,setMenu]=useState<ContextRequest|null>(null),[notice,setNotice]=useState('');
   const [listOwnsFocus,setListOwnsFocus]=useState(false),[focusNote,setFocusNote]=useState<string|null>(null);
   const [drafts,setDrafts]=useState<DraftSummary[]>([]);
-  const [review,setReview]=useState<{draft:Draft;saved:Note}>();
+  const [review,setReview]=useState<{draft:Draft;saved:Note;error?:string}>();
   const [,render]=useState(0);
   const [sources,setSources]=useState<LinkedSource[]>([]),[externalDrafts,setExternalDrafts]=useState<LinkedDraftSummary[]>([]);
   const [linkedReview,setLinkedReview]=useState<{doc:LinkedDocument;inspection:LinkedInspection;recovering:boolean;beside:boolean}>();
@@ -428,28 +428,32 @@ export default function NextApp() {
   useEffect(()=>{if(!queryBusy){setShowLoading(false);return;}const timer=setTimeout(()=>setShowLoading(true),180);return()=>clearTimeout(timer);},[queryBusy]);
   useEscapeLayer({active:screen==='resources'&&!panes.length&&(searchFocused||(listOwnsFocus&&isFiltered(criteria))),priority:125,restoreFocusOnEscape:false,close:()=>{if(criteria.query.length||isFiltered(criteria))changeCriteria(defaultCriteria);else focusRow();}});
   const resolve=(choice:'restore'|'discard'|'park')=>void run(async()=>{
-    await external.protectAll();
     if(!review)return;const {draft,saved}=review;
-    const alreadyOpen=panes.includes(draft.id);
-    if(choice!=='park'&&(alreadyOpen||choice==='restore'))for(const id of session.ids()){
-      if(id===draft.id)continue;
-      // A different note's conflict must keep its journal, not block this review.
-      if(session.status(id)==='conflict')await session.protect(id);else await session.flush(id);
-    }
-    await session.park(draft.id);
-    if(choice==='park'){setPanes(old=>old.filter(id=>id!==draft.id));}
-    else{
-      let note=saved;
-      if(choice==='discard'){
-        await command({kind:'discardDraft',id:draft.id,token:draft.token,sequence:draft.sequence});
-        if(!alreadyOpen){setReview(undefined);await refresh();return;}
-        note=await command<Note>({kind:'read',id:draft.id});
+    setReview(current=>current?.draft===draft?{...current,error:undefined}:current);
+    try{
+      await external.protectAll();
+      const alreadyOpen=panes.includes(draft.id);
+      if(choice!=='park'&&(alreadyOpen||choice==='restore'))for(const id of session.ids()){
+        if(id===draft.id)continue;
+        // A different note's conflict must keep its journal, not block this review.
+        if(session.status(id)==='conflict')await session.protect(id);else await session.flush(id);
       }
-      else{const rebased=await command<Draft>({kind:'rebaseDraft',id:draft.id,token:draft.token,sequence:draft.sequence,revision:saved.revision});note={...saved,title:rebased.title,content:rebased.content};session.adopt(note,rebased);}
-      if(choice==='discard')session.adopt(note);
-      documents.acceptSaved(draft.id,note.content);if(!alreadyOpen)setPanes([draft.id]);
+      await session.park(draft.id);
+      if(choice==='park'){setPanes(old=>old.filter(id=>id!==draft.id));}
+      else{
+        let note=saved;
+        if(choice==='discard'){
+          await command({kind:'discardDraft',id:draft.id,token:draft.token,sequence:draft.sequence});
+          if(alreadyOpen){note=await command<Note>({kind:'read',id:draft.id});session.adopt(note);}
+        }
+        else{const rebased=await command<Draft>({kind:'rebaseDraft',id:draft.id,token:draft.token,sequence:draft.sequence,revision:saved.revision});note={...saved,title:rebased.title,content:rebased.content};session.adopt(note,rebased);}
+        if(alreadyOpen||choice==='restore'){documents.acceptSaved(draft.id,note.content);if(!alreadyOpen)setPanes([draft.id]);}
+      }
+    }catch(failure){
+      setReview(current=>current?.draft===draft?{...current,error:String(failure)}:current);
+      return;
     }
-    setReview(undefined);setError('');setDrafts(await command({kind:'drafts'}));await refresh();
+    setReview(current=>current?.draft===draft?undefined:current);setError('');setDrafts(await command({kind:'drafts'}));await refresh();
   },false);
   const membership=(add:string|null,remove:string|null)=>void run(async()=>{
     if(!organizing)return;

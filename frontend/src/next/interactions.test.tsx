@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act,fireEvent,render,screen,waitFor,cleanup } from '@testing-library/react';
+import { act,fireEvent,render,screen,waitFor,within,cleanup } from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
@@ -136,6 +136,40 @@ it('resolves one note without requiring a second conflicted note to commit first
  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
  fireEvent.click(screen.getByRole('button',{name:'Review versions'}));
  expect(await screen.findByRole('dialog',{name:'Saved version changed'})).toBeTruthy();
+});
+it('reports a refused recovery action inside its comparison without retrying on newer evidence',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ let durable:Draft|undefined,discardAttempts=0;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='draft'){durable=r;return {sequence:r.sequence};}
+  if(r.kind==='drafts')return durable?[durable]:[];
+  if(r.kind==='readDraft')return durable;
+  if(r.kind==='read')return {...await original(r),revision:2};
+  if(r.kind==='commitDraft')throw Error('Note revision conflict');
+  if(r.kind==='discardDraft'){
+   discardAttempts++;
+   expect(r.sequence).toBe(durable!.sequence-1);
+   expect(r.token).toBe(durable!.token);
+   throw Error('A newer protected draft already exists');
+  }
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Note title 1'}));
+ const title=screen.getByRole('textbox',{name:'Note title 1'});
+ fireEvent.change(title,{target:{value:'Reviewed edit'}});
+ fireEvent.keyDown(title,{key:'Enter'});
+ const dialog=await screen.findByRole('dialog',{name:'Saved version changed'}, {timeout:3000});
+ durable={...durable!,sequence:durable!.sequence+1,title:'Newer protected edit'};
+ fireEvent.click(within(dialog).getByRole('button',{name:'Discard draft and use saved'}));
+ const alert=await within(dialog).findByRole('alert');
+ expect(alert.textContent).toContain('A newer protected draft already exists');
+ expect(within(dialog).getByText('Reviewed edit')).toBeTruthy();
+ expect(within(dialog).queryByText('Newer protected edit')).toBeNull();
+ expect(discardAttempts).toBe(1);
+ expect(durable.title).toBe('Newer protected edit');
 });
 it('opens Settings over the existing note without remounting its editor or changing history',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});
