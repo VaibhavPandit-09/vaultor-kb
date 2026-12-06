@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Preserve active-pane identity through arrangement
+
+Next pane drop targets refuse an already-visible note title and direct the user to the existing Arrange handle. Editor-body link drops keep their separate behavior. Editor focus resolves the pane by session identity because the pane layout can change visual order without moving editor DOM roots. Help and the catalogue describe pane movement. The integrated fixture checks search, beside opening, drop refusal, a valid swap, retained editors, persisted pane identity and return to Library focus.
+
 ### 2026-12-06 — Coalesce split divider previews
 
 While dragging a divider, Next retains the latest pointer sample and applies pane weights and reading-anchor restoration once per scheduled animation callback. Release commits the latest sample immediately, and cancellation restores the original weights. The Linux DOM comparison counted 72 pane-weight writes before the baseline callback and three total through the updated callback for the same 24 input events. Existing Help and catalogue instructions still apply.

@@ -4,6 +4,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
 import type {Draft, SearchOptions} from './client';
+import type {WorkspaceSession} from './desktopState';
 const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string)=>command==='transfer'?[]:''));
 vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke}));
 vi.mock('@tauri-apps/api/event',()=>({listen:async()=>()=>{}}));
@@ -11,7 +12,7 @@ const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('./client',()=>({command:invoke,org:(request:Record<string,unknown>)=>invoke({kind:'organization',request})}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({onCloseRequested:async()=>()=>{},onDragDropEvent:async()=>()=>{},onResized:async()=>()=>{},isMaximized:async()=>false,show:async()=>{},destroy:vi.fn()})}));
 vi.mock('@tauri-apps/plugin-dialog',()=>({open:vi.fn()}));
-vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');return {default:function MockEditor({openResource,focusWhenReady,focusHandled,locked}:{openResource?:(id:string)=>void;focusWhenReady?:boolean;focusHandled?:()=>void;locked?:boolean}){const ref=useRef<HTMLDivElement>(null);useEffect(()=>{if(focusWhenReady&&!locked){ref.current?.focus();focusHandled?.();}},[focusWhenReady,focusHandled,locked]);return <div ref={ref} data-locked={!!locked} contentEditable suppressContentEditableWarning role="textbox" aria-label="Editor body">Editor text<button contentEditable={false} onClick={()=>openResource?.('2')}>Follow note 2</button></div>;}};});
+vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');return {default:function MockEditor({openResource,focusWhenReady,focusHandled,locked}:{openResource?:(id:string,beside?:boolean)=>void;focusWhenReady?:boolean;focusHandled?:()=>void;locked?:boolean}){const ref=useRef<HTMLDivElement>(null);useEffect(()=>{if(focusWhenReady&&!locked){ref.current?.focus();focusHandled?.();}},[focusWhenReady,focusHandled,locked]);return <div ref={ref} data-locked={!!locked} contentEditable suppressContentEditableWarning role="textbox" aria-label="Editor body">Editor text<button contentEditable={false} onClick={()=>openResource?.('2')}>Follow note 2</button><button contentEditable={false} onClick={()=>openResource?.('2',true)}>Open note 2 beside</button></div>;}};});
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
@@ -544,6 +545,74 @@ it('drags a selected group from a row icon, refuses a pane and commits the captu
  document.elementFromPoint=()=>destination;fireEvent.pointerDown(icon,{button:0,clientX:400,clientY:240});fireEvent.pointerMove(icon,{buttons:1,clientX:430,clientY:240});fireEvent.pointerUp(icon,{clientX:430,clientY:240});await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'bulkMembership',ids:['1','2'],add:'destination',remove:null}));
  }finally{window.PointerEvent=previous;document.elementFromPoint=hit;}
 });
+
+it('finds and splits notes, refuses a misleading title drop, and restores the arranged session',async()=>{
+ const originalPointer=window.PointerEvent,originalHit=document.elementFromPoint;
+ window.PointerEvent=MouseEvent as typeof PointerEvent;
+ try {
+   setup(async()=>({items:rows(1).slice(0,1),total:1,next:null}));
+   const search=await screen.findByRole('searchbox',{name:'Search items'});
+   fireEvent.change(search,{target:{value:'Note 1'}});
+   await waitFor(()=>expect(invoke.mock.calls.some(([r])=>r.kind==='search'&&r.options.query==='Note 1')).toBe(true));
+   const row=await screen.findByRole('button',{name:'Note 1'});
+   row.focus();
+   fireEvent.keyDown(row,{key:'Enter'});
+   await screen.findByRole('textbox',{name:'Editor body'});
+   fireEvent.click(screen.getByRole('button',{name:'Open note 2 beside'}));
+   await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));
+   const [first,second]=screen.getAllByRole('textbox',{name:'Editor body'});
+   const orderedSlots=()=>[...document.querySelectorAll<HTMLElement>('.workspace-pane-slot:not(.workspace-pane-ghost)')]
+     .sort((a,b)=>Number(a.style.order)-Number(b.style.order));
+   const order=()=>orderedSlots().map(slot=>slot.querySelector('[data-note-id]')?.getAttribute('data-note-id'));
+   expect(order()).toEqual(['1','2']);
+   const target=second.closest<HTMLElement>('[data-session-pane]')!;
+   fireEvent.click(screen.getByRole('tab',{name:'Open notes'}));
+   const title=document.querySelector<HTMLElement>('[data-open-session="1"] .sidebar-nav')!;
+   expect(title).toBeTruthy();
+   document.elementFromPoint=()=>target;
+   pointerAt(title,'pointerdown',400);
+   pointerAt(title,'pointermove',440);
+   expect(target.dataset.dropState).toBe('invalid');
+   pointerAt(title,'pointerup',440);
+   expect(screen.getByRole('alert').textContent).toContain('Use its Arrange handle');
+   expect(order()).toEqual(['1','2']);
+   fireEvent.click(screen.getByRole('button',{name:'Dismiss drop message'}));
+
+   const arrange=screen.getByRole('button',{name:'Arrange Note 1'});
+   pointerAt(arrange,'pointerdown',400);
+   pointerAt(arrange,'pointermove',440);
+   expect(target.dataset.dropIntent).toBe('Swap note positions');
+   pointerAt(arrange,'pointerup',440);
+   await waitFor(()=>expect(order()).toEqual(['2','1']));
+   expect(orderedSlots().map(slot=>within(slot).getByRole('textbox',{name:'Editor body'}))).toEqual([second,first]);
+   await waitFor(()=>expect(document.activeElement).toBe(first));
+   const arrangedReceipt=()=>invoke.mock.calls.map(([request])=>request)
+     .filter(request=>request.kind==='session').map(request=>request.value as WorkspaceSession)
+     .findLast(value=>value.activePane===1&&value.documents.map(item=>item.id).join(',')==='2,1');
+   await waitFor(()=>expect(arrangedReceipt()).toBeDefined());
+   const receipt=arrangedReceipt();
+   cleanup();
+   setup(async()=>({items:rows(1).slice(0,1),total:1,next:null}),receipt);
+   await waitFor(()=>{
+    expect(order()).toEqual(['2','1']);
+    expect(document.querySelector('.next-panes')?.getAttribute('data-active-pane')).toBe('1');
+   });
+   fireEvent.click(screen.getByRole('button',{name:'Return to Library'}));
+   const list=await screen.findByRole('navigation',{name:'Notes'});
+   const restored=await within(list).findByRole('button',{name:'Note 1'});
+   await waitFor(()=>expect(document.activeElement).toBe(restored));
+   expect(screen.getByRole('searchbox',{name:'Search items'})).toHaveProperty('value','Note 1');
+ } finally {
+   window.PointerEvent=originalPointer;
+   document.elementFromPoint=originalHit;
+ }
+});
+
+function pointerAt(target:HTMLElement,type:string,x:number) {
+ const event=new MouseEvent(type,{bubbles:true,button:0,buttons:type==='pointerup'?0:1,clientX:x,clientY:240});
+ Object.defineProperty(event,'pointerId',{value:1});
+ fireEvent(target,event);
+}
 
 it('opening a linked file preview keeps the mounted editor editable and restores its trigger',async()=>{
  setup();
