@@ -527,7 +527,7 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ### 2026-12-06 — Preserve editor focus during IME key handling
 
-Next workspace shortcuts honor both the composing flag and the IME key-code marker already used by editor Save and form handling. The pane-cycling regression checks that composing events remain unclaimed and focus stays in the current editor. A normal shortcut still focuses the other view. Help and catalogue cover keyboard cycling. Evidence is from the Linux DOM fixture with mocked desktop commands.
+Next workspace shortcuts honor both the composing flag and the IME key-code marker already used by editor Save and form handling. The pane-cycling regression checks that composing events remain unclaimed and focus stays in the current editor. A normal shortcut still focuses the other view. Library row navigation applies the same IME guard. Its regression verifies that the composing event remains unclaimed and a normal arrow key moves focus. Existing Help and catalogue guidance for keyboard navigation still applies. Evidence is from the Linux DOM fixture with mocked desktop commands.
 
 ### 2026-12-06 — Exercise pre-install notes in the disposable Windows fixture
 

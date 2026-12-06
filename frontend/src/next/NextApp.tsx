@@ -626,7 +626,7 @@ export default function NextApp() {
   const [renaming,setRenaming]=useState<Note|null>(null);
   const renameResource=(id:string)=>!id.startsWith('linked:')&&void run(async()=>{setRenaming(await command<Note>({kind:'read',id}));});
   const listKeys=(event:KeyboardEvent<HTMLElement>)=>{
-    if(busy||queryBusy||event.defaultPrevented||event.nativeEvent.isComposing||event.altKey||!listShortcutTarget(event.target))return;
+    if(busy||queryBusy||event.defaultPrevented||event.nativeEvent.isComposing||event.keyCode===229||event.altKey||!listShortcutTarget(event.target))return;
     const row=(event.target as Element).closest<HTMLElement>('[data-resource-id]');
     const id=row?.dataset.resourceId??selection.state.focus;
     if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){event.preventDefault();if(row&&id)resourceMenu(id,event);else backgroundMenu(event);return;}
