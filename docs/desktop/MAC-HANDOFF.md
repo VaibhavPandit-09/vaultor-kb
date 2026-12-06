@@ -4,6 +4,14 @@ Reviewed 2026-11-08. Complete-platform 0.21.0 remains published as Latest; its l
 
 Windows-only 0.25.2 is published; [its ledger](releases/v0.25.2.md) owns delivery and actual acceptance.
 
+## Vaultor Next on request
+
+Start only after authorization for the specific version. In that version's release ledger, record the exact immutable Windows release tag and full commit SHA, the source and installed version used for macOS, and the Windows installer and updater digests before adding assets. Check out the exact release SHA cleanly. If the tag lacks a supported Next macOS build, record the blocker and use a separately reviewed, versioned source handoff. Leave the Windows tag in place.
+
+Build natively on Apple Silicon for `aarch64-apple-darwin`. Record macOS, Xcode/Command Line Tools, Rust, Node/npm, and the locked Tauri build versions. Use separately authorized Developer ID signing and notarization credentials and the updater trust approved for this Next macOS release. Verify app code signing, Gatekeeper assessment, notarization and stapling, installer architecture, updater signature, exact digests, and a disposable install with saved-note recovery, Help, and safe uninstall. Test update behavior if offered for that version.
+
+Append only new macOS asset names and macOS-specific metadata to the versioned release after approval. Compare downloaded digests and confirm the existing Windows setup executable, signature and feed manifest are byte-for-byte unchanged. macOS does not block the routine Windows gate.
+
 ## 0.27.0 Mac qualification summary
 
 On Apple Silicon (macOS arm64, Temurin OpenJDK 25+36, Node v22.16.0), verified clean immutable `v0.27.0` source (`7b7cf824e5f637b0918c49e8518b11054b1211f1`). Used matching original private release key from `desktop/cache/release-signing/private.pem` matching `desktop/release-trust.json`. Rebuilt UI (`npm --prefix desktop run build`), embedded backend JAR (`npm --prefix desktop run prepare-server`), Darwin ABI helper (`libvaultor-files.dylib`) and pinned `darwin-arm64` runtime into original-key `Vaultor-0.27.0-mac-arm64.dmg` (280,750,080 bytes, SHA256 `e0f9a227c834c76a00d24eb507347c11b825360cad1e7dbe984705b1094ccf65`) and `.dmg.vaultor.json` (401 bytes, SHA256 `8d6e157cfd850ab4016e3d2432bf5a64d8a0264eb41ccf2ce4564a5da2e4586f`). Verified ad-hoc codesign (`codesign --verify --deep --strict desktop/releases/mac-arm64/Vaultor.app`), valid DMG CRC32 checksums (`hdiutil verify`), read-only mount, and Applications symlink.

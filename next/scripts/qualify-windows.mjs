@@ -292,20 +292,28 @@ function installedPids() {
   ],{encoding:'utf8',windowsHide:true}).trim();
   return values ? values.split(/\s+/).map(Number) : [];
 }
-let tampered = true;
+let payloadCase = 'tampered';
 if (!expectedInstallerHash) {
   const nextPayload = await readFile(join(dir,'second.exe'));
   const nextSig = (await readFile(join(dir,'second.exe.sig'),'utf8')).trim();
+  const untrustedSig = (await readFile(join(dir,'untrusted.sig'),'utf8')).trim();
+  assert.notEqual(untrustedSig,nextSig);
+  delete process.env.VAULTOR_QUALIFICATION_UPDATE_PORT;
+  const withoutFeed = await attach(exe);
+  await assert.rejects(()=>withoutFeed.invoke('stage_next_update'), /requires a loopback feed port/);
+  await withoutFeed.evaluate("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('close_next',{quit:true}),10);true");
+  await eventually(()=>installedPids().length===0, 'closed fixture without loopback configuration');
+  withoutFeed.socket.close();
   const feed = createHttpServer((req,res)=>{
     if(req.url === '/vaultor-next-windows-update.json') {
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify({
         version:'0.28.1',
-        platforms:{'windows-x86_64':{signature:nextSig,url:'http://127.0.0.1:'+feed.address().port+'/second.exe'}},
+        platforms:{'windows-x86_64':{signature:payloadCase==='untrusted'?untrustedSig:nextSig,url:'http://127.0.0.1:'+feed.address().port+'/second.exe'}},
       }));
     } else if(req.url === '/second.exe') {
       const bytes = Buffer.from(nextPayload);
-      if(tampered) bytes[bytes.length - 1] ^= 1;
+      if(payloadCase==='tampered') bytes[bytes.length - 1] ^= 1;
       res.end(bytes);
     } else {res.writeHead(404).end()}
   });
@@ -434,9 +442,11 @@ if (expectedInstallerHash) {
   process.exit(0);
 }
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
-tampered = false;
+payloadCase = 'untrusted';
+await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
+payloadCase = 'valid';
 assert.equal(await app.invoke('stage_next_update'),'0.28.1');
-console.log('The installed updater refused changed bytes and accepted the signed fixture.');
+console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
 const debugPort = app.number;
 const previousPid = app.child.pid;
 await app.evaluate("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('install_next_update',{version:'0.28.1'}),10);true");
@@ -467,4 +477,4 @@ assert.equal(sha(await readFile(backup)),sha(independentBytes));
 assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
 await quitNext();
 await uninstallNext();
-console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
+console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));

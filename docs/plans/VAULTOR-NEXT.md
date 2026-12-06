@@ -6,6 +6,8 @@ Reviewed 2026-11-21. Authoritative experimental replacement tracker. Published W
 
 The owner has confirmed that Vaultor is currently for testing and will tell us when practical use begins. Backward compatibility and migration for the owner's existing app-owned test workspace and settings are outside current release acceptance. This decision grants no permission to delete or reset data. Consent requirements, protection for linked originals and exported backups, reliability for new data, and production signing and updater trust remain release requirements. Existing milestones and planned OCR work continue under their current scope. See the [quality dossier](VAULTOR-NEXT-QUALITY-DOSSIER.md) and [future roadmap](future-roadmap.md).
 
+Routine Vaultor Next release qualification is Windows x64, with daily reliability and smooth interaction as priorities. Android sideload is optional and Mac is on request. The owner approved a fresh Windows updater identity and manual clean reinstall without an Authenticode certificate. The change to production trust and publication require separate qualification. See the [Windows-first release procedure](../desktop/RELEASE-PROCESS.md#vaultor-next-windows-first-release-and-fresh-updater-identity).
+
 ## Target and implemented milestones
 
 M17 continues the scoped candidate with active title/action grouping, original note tag controls, inline collection pins, single Tags heading and IME command ownership. [M17 qualification](VAULTOR-NEXT-M17.md) records workspace/Redo, populated comparison and controlled performance evidence; full engineering/user acceptance remains open.

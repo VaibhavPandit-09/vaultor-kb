@@ -5,6 +5,7 @@ use tokio::sync::Mutex;
 use url::Url;
 use vaultor_next::transfers::Transfers;
 
+#[cfg(not(feature = "qualification-feed"))]
 const REPOSITORY: &str = "VaibhavPandit-09/vaultor-kb";
 const MANIFEST: &str = "vaultor-next-windows-update.json";
 const MAX_INSTALLER: usize = 128 * 1024 * 1024;
@@ -12,6 +13,7 @@ const MAX_INSTALLER: usize = 128 * 1024 * 1024;
 #[derive(Default)]
 pub struct StagedUpdate(Mutex<Option<(Update, Vec<u8>)>>);
 
+#[cfg(not(feature = "qualification-feed"))]
 #[derive(serde::Deserialize)]
 struct Release {
     draft: bool,
@@ -19,12 +21,14 @@ struct Release {
     assets: Vec<Asset>,
 }
 
+#[cfg(not(feature = "qualification-feed"))]
 #[derive(serde::Deserialize)]
 struct Asset {
     name: String,
     browser_download_url: Url,
 }
 
+#[cfg(not(feature = "qualification-feed"))]
 fn github_asset(url: &Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some("github.com")
@@ -61,14 +65,13 @@ fn available(app: &AppHandle) -> bool {
 }
 
 #[cfg(feature = "qualification-feed")]
-fn disposable_endpoint() -> Option<Url> {
-    let port = std::env::var("VAULTOR_QUALIFICATION_UPDATE_PORT").ok()?.parse::<u16>().ok()?;
-    Url::parse(&format!("http://127.0.0.1:{port}/{MANIFEST}")).ok()
-}
-
-#[cfg(not(feature = "qualification-feed"))]
-fn disposable_endpoint() -> Option<Url> {
-    None
+fn disposable_endpoint() -> Result<Url, String> {
+    let port = std::env::var("VAULTOR_QUALIFICATION_UPDATE_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port != 0)
+        .ok_or("Disposable updater requires a loopback feed port")?;
+    Url::parse(&format!("http://127.0.0.1:{port}/{MANIFEST}")).map_err(problem)
 }
 
 #[tauri::command]
@@ -88,7 +91,8 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<String>, String>
         .user_agent("Vaultor-Next-Windows-Updater")
         .timeout(Duration::from_secs(90))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() < 5
+            if !cfg!(feature = "qualification-feed")
+                && attempt.previous().len() < 5
                 && attempt.url().scheme() == "https"
                 && matches!(attempt.url().host_str(), Some("github.com" | "release-assets.githubusercontent.com"))
             {
@@ -98,10 +102,10 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<String>, String>
             }
         }))
         .build().map_err(problem)?;
-    let fixture = disposable_endpoint();
-    let endpoint = if let Some(endpoint) = &fixture {
-        endpoint.clone()
-    } else {
+    #[cfg(feature = "qualification-feed")]
+    let endpoint = disposable_endpoint()?;
+    #[cfg(not(feature = "qualification-feed"))]
+    let endpoint = {
         let catalog = Url::parse(&format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=30")).map_err(problem)?;
         let releases: Vec<Release> = serde_json::from_slice(&read_bounded(&client, catalog, 2 * 1024 * 1024).await?)
             .map_err(problem)?;
@@ -112,13 +116,14 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<String>, String>
         let Some(selected) = selected else { return Ok(None) };
         selected.browser_download_url
     };
-    let updater = app.updater_builder().endpoints(vec![endpoint]).map_err(problem)?
+    let updater = app.updater_builder().endpoints(vec![endpoint.clone()]).map_err(problem)?
         .timeout(Duration::from_secs(30)).build().map_err(problem)?;
     let Some(update) = updater.check().await.map_err(|_| "The Windows update manifest could not be read or validated")? else { return Ok(None) };
-    let source_valid = fixture.as_ref().map_or_else(
-        || github_asset(&update.download_url),
-        |endpoint| endpoint.origin() == update.download_url.origin() && update.download_url.path() == "/second.exe",
-    );
+    #[cfg(not(feature = "qualification-feed"))]
+    let source_valid = github_asset(&update.download_url);
+    #[cfg(feature = "qualification-feed")]
+    let source_valid = endpoint.origin() == update.download_url.origin()
+        && update.download_url.path() == "/second.exe";
     if !source_valid {
         return Err("The Windows installer is outside the official release channel".into());
     }

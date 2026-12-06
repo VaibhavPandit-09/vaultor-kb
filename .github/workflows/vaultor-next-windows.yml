@@ -4,6 +4,11 @@ on:
     branches: [codex/vaultor-next-m1]
     paths: ['next/**', 'frontend/src/next/**', '.github/workflows/vaultor-next-windows.yml']
   workflow_dispatch:
+    inputs:
+      legacy_predecessors:
+        description: Include the historical Electron migration fixtures
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -11,6 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-fixtures:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-next-m1'
     runs-on: windows-2025
     timeout-minutes: 55
     outputs:
@@ -21,7 +27,7 @@ jobs:
         id: fixtures
         with:
           path: ${{ runner.temp }}/vaultor-qualification
-          key: next-windows-disposable-v2-${{ hashFiles('next/package*.json', 'next/src-tauri/*.toml', 'next/src-tauri/Cargo.lock', 'next/src-tauri/*.json', 'next/src-tauri/build.rs', 'next/src-tauri/src/**', 'next/src-tauri/windows/**', 'next/src-tauri/icons/**', 'next/src-tauri/assets/**', 'next/scripts/build-windows.ps1', 'frontend/**', 'docs/help/**') }}
+          key: next-windows-disposable-v3-${{ hashFiles('.github/workflows/vaultor-next-windows.yml', 'next/package*.json', 'next/src-tauri/*.toml', 'next/src-tauri/Cargo.lock', 'next/src-tauri/*.json', 'next/src-tauri/build.rs', 'next/src-tauri/src/**', 'next/src-tauri/windows/**', 'next/src-tauri/icons/**', 'next/src-tauri/assets/**', 'next/scripts/build-windows.ps1', 'frontend/**', 'docs/help/**') }}
       - uses: actions/setup-node@v4
         if: steps.fixtures.outputs.cache-hit != 'true'
         with:
@@ -57,6 +63,19 @@ jobs:
           ./next/scripts/build-windows.ps1 -Config src-tauri/windows-qualification.json -Qualification
           Copy-Item next/src-tauri/target/release/bundle/nsis/*_0.28.1_x64-setup.exe "$fixtures/second.exe"
           Copy-Item next/src-tauri/target/release/bundle/nsis/*_0.28.1_x64-setup.exe.sig "$fixtures/second.exe.sig"
+          Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY
+          $wrongSigner = Join-Path $env:RUNNER_TEMP 'disposable-untrusted-updater.key'
+          $wrongInstaller = Join-Path $env:RUNNER_TEMP 'untrusted-second.exe'
+          try {
+            npm.cmd --prefix next exec tauri signer generate -- --ci --write-keys $wrongSigner *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Untrusted fixture key generation failed' }
+            Copy-Item "$fixtures/second.exe" $wrongInstaller
+            npm.cmd --prefix next exec tauri signer sign -- --private-key-path $wrongSigner --app-version 0.28.1 $wrongInstaller *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Untrusted fixture signing failed' }
+            Copy-Item "$wrongInstaller.sig" "$fixtures/untrusted.sig"
+          } finally {
+            Remove-Item -LiteralPath $signer,"$signer.pub",$wrongSigner,"$wrongSigner.pub",$wrongInstaller,"$wrongInstaller.sig" -ErrorAction SilentlyContinue
+          }
       - uses: actions/cache/save@v4
         if: steps.fixtures.outputs.cache-hit != 'true'
         with:
@@ -69,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        predecessor: ['fresh', '0.25.2', '0.26.0', '0.27.0']
+        predecessor: ${{ fromJSON(inputs.legacy_predecessors && '["fresh","0.25.2","0.26.0","0.27.0"]' || '["fresh"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

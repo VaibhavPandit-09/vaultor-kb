@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Keep the fresh Windows signing rehearsal isolated
+
+Qualification builds require a loopback updater feed. Routine hosted qualification uses a clean Windows profile and tests changed-byte and wrong-key refusal with disposable keys. Production configuration and the pinned updater key stay in force. The release guide records the Windows-first clean-reinstall decision, protected custody prerequisites and the versioned Mac handoff. Existing user Help describes the current public update path and needs no change for this fixture-only batch. Cloud Linux checks passed actionlint, Node syntax and Help validation. Two local disposable Tauri keys produced distinct detached signatures over identical bytes.
+
 ### 2026-12-06 — Reconcile Next archive export stages after a forced exit
 
 Workspace archive jobs write and verify their candidate inside the existing Activity-owned staging directory beside the destination. Startup can clean that directory using its recorded identity. Publication still creates a new name and refuses an existing backup. Archive bytes and updater trust are unaffected. The **Background Activity** topic in Next Help and the workspace transfer guide describe restart cleanup and retry. The existing `next-foundation` catalogue entry covers portable workspace transfers. On Cloud Linux with Rust 1.100.1, the focused `cargo test --locked --no-default-features --lib process_kill_before_archive_publication` failed on unowned staging before the fix and passed after it. The broader `cargo test --locked --no-default-features --features host --lib` passed all 69 tests from `next/src-tauri`. Help source validation and all 17 validator tests passed. Native Windows, NTFS restart cleanup and physical input remain unverified.
