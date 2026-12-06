@@ -1,4 +1,4 @@
-import {useEffect, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import AppModal from '../components/modals/AppModal';
 import {collectionPaths} from './collections';
 
@@ -80,6 +80,12 @@ export function CollectionEditor({target, parent, groups, send, close, changed, 
   </AppModal>;
 }
 
+type BrowseTagPage = {items: Tag[]; next: string | null; exact: boolean};
+type BrowseTagScope = {query: string; send: BrowserOrganizationRequest};
+type BrowseTagRequest = BrowseTagScope & {after?: string};
+type BrowseTagResult = {request: BrowseTagRequest; version: number; page: BrowseTagPage; problem?: never} |
+  {request: BrowseTagRequest; version: number; problem: string; page?: never};
+
 export function TagsEditor({send, close, changed, assign, assigned = [], browse}: {
   send: BrowserOrganizationRequest;
   close: () => void;
@@ -89,8 +95,8 @@ export function TagsEditor({send, close, changed, assign, assigned = [], browse}
   browse?: (tag: Tag) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [after, setAfter] = useState<string>();
-  const [page, setPage] = useState<{items: Tag[]; next: string | null; exact: boolean}>();
+  const [cursor, setCursor] = useState<{scope: BrowseTagScope; after: string}>();
+  const [result, setResult] = useState<BrowseTagResult>();
   const [editing, setEditing] = useState<Tag>();
   const [name, setName] = useState('');
   const [color, setColor] = useState('#5887ee');
@@ -98,47 +104,59 @@ export function TagsEditor({send, close, changed, assign, assigned = [], browse}
   const [confirm, setConfirm] = useState(false);
   const [version, reload] = useState(0);
   const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  const scope = useMemo<BrowseTagScope>(() => ({query: query.trim(), send}), [query, send]);
+  const after = cursor?.scope === scope ? cursor.after : undefined;
+  const request = useMemo<BrowseTagRequest>(() => ({...scope, after}), [scope, after]);
+  const current = result?.request === request ? result : undefined;
+  const page = current?.page;
+  const loading = !current || current.version !== version;
+  const ready = !!page && !loading;
+
   useEffect(() => {
     let live = true;
-    const filter = new URLSearchParams({q: query});
-    if (after) filter.set('after', after);
-    void send<{items: Tag[]; next: string | null; exact: boolean}>('/organization/tags?' + filter)
-      .then(result => {if (live) setPage(result);})
-      .catch(error => {if (live) setError(String(error));});
+    const filter = new URLSearchParams({q: request.query});
+    if (request.after) filter.set('after', request.after);
+    void request.send<BrowseTagPage>('/organization/tags?' + filter)
+      .then(page => {if (live) setResult({request, version, page});})
+      .catch(error => {if (live) setResult({request, version, problem: String(error)});});
     return () => {live = false;};
-  }, [send, query, after, version]);
+  }, [request, version]);
   const keep = async (operation: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setPending(true); setError('');
     try {await operation(); reload(value => value + 1); changed();}
     catch (error) {setError(String(error));}
-    finally {setPending(false);}
+    finally {inFlight.current = false; setPending(false);}
   };
   const update = (tag?: Tag) => {
     setEditing(tag); setName(tag?.name ?? ''); setColor(tag?.color ?? '#5887ee'); setConfirm(false);
   };
   const expected = editing && {id: editing.id, expectedName: editing.name, expectedColor: editing.color};
-  return <AppModal open title={assign ? 'Assign tags' : 'Manage tags'} onClose={close}>
+  return <AppModal open title={assign ? 'Assign tags' : 'Manage tags'} onClose={() => {if (!inFlight.current) close();}}>
     <div className="browser-filters">
       <input type="search" autoFocus aria-label="Search tags" placeholder="Search tags" value={query} maxLength={100}
-        onChange={event => {setQuery(event.target.value); setAfter(undefined);}}/>
+        onChange={event => {setQuery(event.target.value); setError('');}}/>
     </div>
-    <div className="next-tag-options">
+    <div className="next-tag-options" aria-busy={loading || pending}>
       {page?.items.map(tag => {
         const marked = assigned.includes(tag.id);
-        return <button key={tag.id} type="button" disabled={pending} aria-pressed={assign ? marked : editing?.id === tag.id}
-          onClick={() => assign ? void keep(() => assign(tag, !marked)) : update(tag)}>
+        return <button key={tag.id} type="button" aria-disabled={pending || !ready} aria-pressed={assign ? marked : editing?.id === tag.id}
+          onClick={() => {if (!ready || inFlight.current) return; if (assign) void keep(() => assign(tag, !marked)); else update(tag);}}>
           <span className="next-tag-chip"><i style={{background:tag.color}}/>{tag.name}</span>
           {assign && <small>{marked ? 'Assigned' : 'Add'}</small>}
         </button>;
       })}
     </div>
-    {page && !page.items.length && <p>No matching tags.</p>}
-    {after && <button onClick={() => setAfter(undefined)}>First tags</button>}
-    {page?.next && <button onClick={() => setAfter(page.next ?? undefined)}>Next tags</button>}
-    {assign ? query.trim() && page?.exact === false && <button disabled={pending} onClick={() => void keep(async () => {
-      const tag = await send<{id: string}>('/organization/tags', {operation:'create', name:query, color});
-      await assign({...tag, name: query, color}, true);
-    })}>Create and assign {query.trim()}</button> :
+    {loading && <p role="status">Loading tags…</p>}
+    {ready && !page.items.length && <p role="status">No matching tags.</p>}
+    {after && <button type="button" disabled={pending} onClick={() => setCursor(undefined)}>First tags</button>}
+    {ready && page.next && <button type="button" disabled={pending} onClick={() => {if (page.next) setCursor({scope, after: page.next});}}>Next tags</button>}
+    {assign ? ready && request.query && page.exact === false && <button type="button" disabled={pending} onClick={() => void keep(async () => {
+      const tag = await send<{id: string}>('/organization/tags', {operation:'create', name:request.query, color});
+      await assign({...tag, name: request.query, color}, true);
+    })}>Create and assign {request.query}</button> :
       <form onSubmit={event => {
         event.preventDefault();
         if (!name.trim() || pending) return;
@@ -165,6 +183,6 @@ export function TagsEditor({send, close, changed, assign, assigned = [], browse}
           })}>Remove tag</button>
         </div>}
       </form>}
-    {error && <p role="alert">{error}</p>}
+    {(error || (!loading && current?.problem)) && <p role="alert">{error || current?.problem}</p>}
   </AppModal>;
 }

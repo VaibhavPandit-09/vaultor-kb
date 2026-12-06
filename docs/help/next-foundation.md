@@ -218,7 +218,7 @@ Use **Organize** on a resource to rename it, pin it, change its collection membe
 
 Choose **New collection** to create a collection at the top level or under an existing collection. Select a collection and use **Manage collection** to rename it, move it under a different parent, or review its removal. The review offers keeping every resource or moving eligible resources used only in that branch to Trash. Shared resources and linked external originals stay in place. When the same workspace is open on the host desktop, its organization view refreshes after a browser change.
 
-Use **Manage tags** to find, create, edit, remove or browse a tag. Use **Organize → Assign tags** on a resource to add or remove assignments. Deleting a tag removes its assignments throughout the workspace and keeps the resources. Creating a tag with an existing name reuses that tag.
+Use **Manage tags** to find, create, edit, remove or browse a tag. Use **Organize → Assign tags** on a resource to add or remove assignments. Changing the tag search hides the previous choices, and assignment controls wait for the current list before accepting another change. Deleting a tag removes its assignments throughout the workspace and keeps the resources. Creating a tag with an existing name reuses that tag.
 
 On the host computer, use **Settings → Hosting → Open in browser** while sharing is active. The local browser uses a handoff once within 60 seconds. It can review pairing codes and open the current workspace. **Cancel handoff** cancels the pending link. **End owner session**, **Sign out**, stopping hosting, and quitting Vaultor end the local session.
 

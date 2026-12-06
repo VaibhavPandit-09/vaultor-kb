@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-05 — Connected browser tag query isolation
+
+Connected Manage/Assign tags scopes choices, exact-name creation and pagination to the current lookup. It keeps focus but gates repeated assignment during refresh. Existing browser revision, permissions and update routes are unchanged. Next Help’s connected organization section reflects the behavior; catalogue scope is unchanged. Two focused component tests, Help validation, TypeScript and both Next production frontend bundles pass.
+
 ### 2026-12-05 — Next tag browse cursor isolation
 
 The Next tag browser scopes its rows and cursor to the active search and taxonomy revision. Search or inventory changes restart at page one and clear outdated rows; an empty state is shown only after a successful lookup. The Next Help browse instructions reflect the change. Catalogue scope and Rust organization behavior remain unchanged. The 12 focused tag organization and Workspace Browser tests pass.
