@@ -13,3 +13,44 @@ it('retains a failed lifecycle review and respects Escape',async()=>{const close
 it('reports stable tag identity and fresh labels for rename and deletion',async()=>{org.mockResolvedValue({id:'t'});const changed=vi.fn();render(<EscapeManagerProvider><TagForm tag={{id:'t',name:'Before',color:'#334455',count:2}} close={vi.fn()} changed={changed}/></EscapeManagerProvider>);fireEvent.change(screen.getByRole('textbox',{name:'Tag name'}),{target:{value:'After'}});fireEvent.click(screen.getByRole('button',{name:'Save tag'}));await waitFor(()=>expect(changed).toHaveBeenCalledWith({id:'t',name:'After',color:'#334455',count:2}));org.mockResolvedValue(null);fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(screen.getByRole('button',{name:'Delete tag'}));await waitFor(()=>expect(changed).toHaveBeenLastCalledWith({id:'t',name:'',color:'#334455',count:2}));});
 
 it('keeps the focused assignment choice available during a durable write',async()=>{let finish!:()=>void;org.mockImplementation(async(r:{op:string})=>r.op==='assigned'?[{id:'a',tags:[]}]:r.op==='tagging'?new Promise<void>(resolve=>{finish=resolve;}):{items:[{id:'t',name:'Focus',color:'#334455',count:0}],next:null,exact:true});render(<EscapeManagerProvider><TagPicker ids={['a']} close={vi.fn()} changed={vi.fn()}/></EscapeManagerProvider>);const option=(await screen.findByText('Focus')).closest('button')!;option.focus();fireEvent.click(option);await waitFor(()=>expect(option.getAttribute('aria-disabled')).toBe('true'));expect((option as HTMLButtonElement).disabled).toBe(false);expect(document.activeElement).toBe(option);finish();await waitFor(()=>expect(option.getAttribute('aria-disabled')).toBe('false'));});
+
+it('removes old tag choices and pagination when an assignment query changes',async()=>{
+ const fixture=(name:string,next:string|null=null)=>({items:[{id:name,name,color:'#334455',count:0}],next,exact:true});
+ org.mockImplementation(async(r:{op:string;query:string})=>{
+  if(r.op==='assigned')return [{id:'a',tags:[]}];
+  if(r.op==='tags')return r.query==='current'?fixture('Current'):fixture('Old','old-cursor');
+  return {};
+ });
+ render(<EscapeManagerProvider><TagPicker ids={['a']} close={vi.fn()} changed={vi.fn()}/></EscapeManagerProvider>);
+ await screen.findByText('Old');
+ fireEvent.change(screen.getByRole('searchbox'),{target:{value:'current'}});
+ expect(screen.queryByText('Old')).toBeNull();
+ expect(screen.queryByRole('button',{name:'Next tags'})).toBeNull();
+ expect(screen.getByRole('status').textContent).toBe('Loading tags…');
+ fireEvent.click((await screen.findByText('Current')).closest('button')!);
+ await waitFor(()=>expect(org).toHaveBeenCalledWith({op:'tagging',ids:['a'],tag:'Current',add:true}));
+ expect(org).not.toHaveBeenCalledWith(expect.objectContaining({op:'tagging',tag:'Old'}));
+});
+
+it('never offers a refreshed tag assignment with stale membership data',async()=>{
+ let assigned=false;
+ let refresh!:()=>void;
+ org.mockImplementation(async(r:{op:string})=>{
+  if(r.op==='tags')return {items:[{id:'t',name:'Refresh',color:'#334455',count:0}],next:null,exact:true};
+  if(r.op==='tagging'){assigned=true;return {};}
+  if(r.op==='assigned')return !assigned?[{id:'a',tags:[]}]:new Promise(resolve=>{refresh=()=>resolve([{id:'a',tags:['t']}]);});
+  return {};
+ });
+ render(<EscapeManagerProvider><TagPicker ids={['a']} close={vi.fn()} changed={vi.fn()}/></EscapeManagerProvider>);
+ const option=(await screen.findByText('Refresh')).closest('button')!;
+ option.focus();
+ fireEvent.click(option);
+ await waitFor(()=>expect(option.getAttribute('aria-disabled')).toBe('true'));
+ fireEvent.click(option);
+ expect(org.mock.calls.filter(([r])=>r.op==='tagging')).toHaveLength(1);
+ await waitFor(()=>expect(typeof refresh).toBe('function'));
+ refresh();
+ await waitFor(()=>expect(option.getAttribute('aria-pressed')).toBe('true'));
+ expect(option.getAttribute('aria-disabled')).toBe('false');
+ expect(document.activeElement).toBe(option);
+});

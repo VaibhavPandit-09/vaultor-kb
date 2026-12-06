@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-05 — Next tag assignment refresh safety
+
+The tag picker binds choices and assignment state to its current query, page and resource selection. During a successful write and its subsequent refresh, it keeps the same keyboard focus but blocks repeat actions until fresh assignment state arrives. The Next Help organization instructions describe loading and scope behavior. Catalogue scope, Rust organization and storage contracts are unchanged. Ten focused organization/tag-filter tests, TypeScript and Help validation pass.
+
 ### 2026-12-05 — Next search tag query isolation
 
 Next Search options exposes tag choices and paging cursors only for the active query and page. Superseded or failed lookups cannot surface stale choices. Loading and no-results states are announced; users can still clear the filter. The Next Help search section records this behavior; catalogue scope and Rust search/storage contracts are unchanged. TypeScript, embedded Help validation and all 116 Next frontend tests pass, including three new TagFilter regression tests. Native Windows qualification is not part of this change’s frontend evidence.
