@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Coalesce split divider previews
+
+While dragging a divider, Next retains the latest pointer sample and applies pane weights and reading-anchor restoration once per scheduled animation callback. Release commits the latest sample immediately, and cancellation restores the original weights. The Linux DOM comparison counted 72 pane-weight writes before the baseline callback and three total through the updated callback for the same 24 input events. Existing Help and catalogue instructions still apply.
+
 ### 2026-12-06 — Keep workspace focus when dismissing a side preview
 
 Next restores the preview launcher when a dismissal originates with focus inside the preview. If focus has already returned to the workspace, dismissal leaves that focus in place. The integrated fixture opens from a note, verifies that the editor stays mounted, closes once from the preview and again with Escape from the editor. Next Help and its catalogue cover the distinction.

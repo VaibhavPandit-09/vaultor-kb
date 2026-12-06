@@ -20,8 +20,8 @@ it('does not let a second pointer move, cancel, or finish the active pane resize
  const first=await screen.findByRole('separator',{name:'Resize panes 1 and 2'});
  const other=screen.getByRole('separator',{name:'Resize panes 2 and 3'}),host=view.getByTestId('host');
  pointer(first,'pointerdown',1,400);pointer(first,'pointermove',1,460);
+ await waitFor(()=>expect(Number(host.style.getPropertyValue('--pane-weight-0'))).toBeGreaterThan(1/3));
  const preview=host.style.getPropertyValue('--pane-weight-0');
- expect(Number(preview)).toBeGreaterThan(1/3);
  pointer(other,'pointerdown',2,800);pointer(other,'pointermove',2,850);
  pointer(other,'pointercancel',2);pointer(other,'lostpointercapture',2);pointer(other,'pointerup',2);
  expect(host.style.getPropertyValue('--pane-weight-0')).toBe(preview);
@@ -29,4 +29,25 @@ it('does not let a second pointer move, cancel, or finish the active pane resize
  pointer(first,'pointerup',1);expect(commit).toHaveBeenCalledOnce();
  expect(commit.mock.lastCall?.[0][0]).toBeCloseTo(Number(preview));
  expect(commit.mock.lastCall?.[0][2]).toBe(1/3);
+});
+
+it('writes pane weights once for a burst and commits the latest sample even before another frame',async()=>{
+ const commit=vi.fn(),view=render(<Fixture commit={commit}/>);
+ const handle=await screen.findByRole('separator',{name:'Resize panes 1 and 2'}),host=view.getByTestId('host');
+ const writes=vi.spyOn(host.style,'setProperty');
+ const callbacks=new Map<number,FrameRequestCallback>();
+ let frameId=0;
+ vi.spyOn(window,'requestAnimationFrame').mockImplementation(callback=>{callbacks.set(++frameId,callback);return frameId;});
+ vi.spyOn(window,'cancelAnimationFrame').mockImplementation(id=>{callbacks.delete(id);});
+ pointer(handle,'pointerdown',1,400);
+ for(let offset=1;offset<=24;offset++)pointer(handle,'pointermove',1,400+offset);
+ const beforeFrame=writes.mock.calls.length;
+ for(const [id,callback] of callbacks){callbacks.delete(id);callback(16);}
+ expect({beforeFrame,throughFrame:writes.mock.calls.length}).toEqual({beforeFrame:0,throughFrame:3});
+ expect(Number(host.style.getPropertyValue('--pane-weight-0'))).toBeCloseTo(1/3+24/(1400-32-48));
+ pointer(handle,'pointermove',1,450);
+ pointer(handle,'pointerup',1,450);
+ expect(commit).toHaveBeenCalledOnce();
+ expect(commit.mock.lastCall?.[0][0]).toBeCloseTo(1/3+50/(1400-32-48));
+ expect(host.dataset.resizing).toBeUndefined();
 });
