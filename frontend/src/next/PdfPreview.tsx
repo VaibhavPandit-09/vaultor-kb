@@ -18,8 +18,9 @@ export default function PdfPreview({id,workspace}:{id:string;workspace?:string})
   const activePage=useRef(page);
   activePage.current=page;
   const viewport=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null);
+  const resetFind=()=>{setQuery('');setMatches([]);setFindStatus('');};
   const closeFind=()=>{
-    setFinding(false);setQuery('');setMatches([]);setFindStatus('');
+    setFinding(false);resetFind();
     findButton.current?.focus({preventScroll:true});
   };
   useEscapeLayer({active:finding,priority:ESCAPE_PRIORITIES.preview+1,close:closeFind,restoreFocusOnEscape:false});
@@ -165,9 +166,9 @@ export default function PdfPreview({id,workspace}:{id:string;workspace?:string})
       const value=findInput.current?.value.trim()??'';
       if(value&&value===query)nextMatch(1);
       else if(value)setQuery(value);
-      else{setQuery('');setMatches([]);setFindStatus('');}
+      else resetFind();
     }}>
-      <input ref={findInput} type="search" aria-label="Find PDF text" maxLength={160}/>
+      <input ref={findInput} type="search" aria-label="Find PDF text" maxLength={160} onChange={event=>{if(event.currentTarget.value.trim()!==query)resetFind();}}/>
       <button type="submit">Find</button>
       <button type="button" disabled={!matches.length} onClick={()=>nextMatch(-1)}>Previous match</button>
       <button type="button" disabled={!matches.length} onClick={()=>nextMatch(1)}>Next match</button>

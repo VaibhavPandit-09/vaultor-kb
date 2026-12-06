@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Cancel obsolete PDF find results
+
+Vaultor Next clears prior PDF matches and cancels the active text stream when the search field is changed or emptied. Late results cannot change the visible page; submitting the same unedited query still moves to the next match. Preview identity, text bounds, and catalogue are unchanged. Next Help covers when to submit a new search. Six focused preview and media tests, TypeScript and Help validation passed.
+
 ### 2026-12-06 — Keep the side file preview nonmodal
 
 An open Vaultor Next side preview no longer acquires the global dialog focus scope. Floating still contains focus, and moving between placements preserves the mounted viewer and Escape behavior. Help explains the two focus modes; file data, viewer contracts and catalogue are unchanged. Five focused preview and media tests, TypeScript and Help validation passed.

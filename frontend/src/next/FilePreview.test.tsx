@@ -8,7 +8,7 @@ import {FileView} from './MediaView';
 const {media,original}=vi.hoisted(()=>({media:vi.fn(),original:vi.fn()}));
 vi.mock('./media',()=>({media,original,native:vi.fn()}));
 const {getDocument}=vi.hoisted(()=>({getDocument:vi.fn()}));
-vi.mock('pdfjs-dist',()=>({getDocument,GlobalWorkerOptions:{},PasswordResponses:{NEED_PASSWORD:1,INCORRECT_PASSWORD:2}}));
+vi.mock('pdfjs-dist',()=>({getDocument,GlobalWorkerOptions:{},AnnotationMode:{DISABLE:0},TextLayer:class{render=async()=>{};cancel=()=>{};},PasswordResponses:{NEED_PASSWORD:1,INCORRECT_PASSWORD:2}}));
 
 it('preserves the viewer across placement changes and gives Escape to the preview',async()=>{
   media.mockResolvedValue({name:'notes.txt',bytes:6});
@@ -88,4 +88,45 @@ it('keeps PDF password retries in the current preview and destroys the task when
     mounted.unmount();
     observer.unstubAllGlobals();
   }
+});
+
+it('cancels a pending PDF search when the find text is changed',async()=>{
+  let finish:(()=>void)|undefined;
+  const done={done:true};
+  const page=(getReader:()=>unknown)=>({
+    getViewport:()=>({width:400,height:600}),
+    render:()=>({promise:Promise.resolve(),cancel:()=>{}}),
+    cleanup:()=>{},streamTextContent:()=>({getReader}),
+  });
+  const first=page(()=>({read:async()=>done,releaseLock:()=>{}}));
+  let settle:((value:unknown)=>void)|undefined;
+  const cancel=vi.fn(async()=>settle?.(done));
+  const second=page(()=>({
+    read:()=>finish?Promise.resolve(done):new Promise(resolve=>{
+      settle=resolve;
+      finish=()=>resolve({done:false,value:{items:[{str:'needle'}]}});
+    }),
+    cancel,releaseLock:()=>{},
+  }));
+  const getPage=vi.fn(async(n:number)=>n===1?first:second);
+  getDocument.mockReturnValue({promise:Promise.resolve({numPages:2,getPage}),destroy:vi.fn().mockResolvedValue(undefined)});
+  media.mockResolvedValue({name:'fixture.pdf',bytes:8});
+  original.mockResolvedValue({buffer:new TextEncoder().encode('%PDF-1.7').buffer});
+  const observer=vi.stubGlobal('ResizeObserver',class{observe(){} disconnect(){}});
+  const mounted=render(<EscapeManagerProvider><FileView id="pdf-find" workspace="fixture"/></EscapeManagerProvider>);
+  try{
+    const find=await screen.findByRole('button',{name:'Find in PDF'});
+    await waitFor(()=>expect((find as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(find);
+    const input=screen.getByRole('searchbox',{name:'Find PDF text'});
+    fireEvent.change(input,{target:{value:'needle'}});
+    fireEvent.submit(input.closest('form')!);
+    await waitFor(()=>expect(finish).toBeTypeOf('function'));
+    fireEvent.change(input,{target:{value:''}});
+    await act(async()=>finish?.());
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy();
+    expect(screen.queryByText(/Found on|Searching PDF text/)).toBeNull();
+    expect((screen.getByRole('button',{name:'Next match'}) as HTMLButtonElement).disabled).toBe(true);
+    expect(cancel).toHaveBeenCalledOnce();
+  }finally{mounted.unmount();observer.unstubAllGlobals();}
 });
