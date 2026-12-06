@@ -7,6 +7,10 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = /^[0-9a-f]{64}$/;
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
+export const qualificationChecks = Object.freeze({
+  exactInstall:'passed', installedImage:'matched', embeddedPin:'matched', detachedSignature:'verified', signedVersion:'matched',
+});
+
 // The workflow independently verifies the detached signature before and after this check.
 export async function candidateEvidence({
   source, version, installerSHA256, signerSHA256, imageSHA256, publicConfig, installedImage, installer,
@@ -28,27 +32,47 @@ export async function candidateEvidence({
   assert(sha(image) === imageSHA256, 'Installed executable differs from the recorded build');
   assert(image.includes(Buffer.from(key, 'ascii')), 'Approved public pin is absent from the installed executable');
 
-  const signature = await readFile(installer + '.sig', 'utf8');
-  const fields = Buffer.from(signature.trim(), 'base64').toString('utf8').split(/\r?\n/)[2]?.split('\t') ?? [];
+  const signature = await readFile(installer + '.sig');
+  const fields = Buffer.from(signature.toString('utf8').trim(), 'base64').toString('utf8').split(/\r?\n/)[2]?.split('\t') ?? [];
   const versions = fields.filter(field => field.startsWith('version:'));
   assert(versions.length === 1 && versions[0] === 'version:' + version, 'Detached signature version differs from approval');
   const bytes = await readFile(installer);
   assert(bytes.length > 0 && sha(bytes) === installerSHA256, 'Installer differs from the qualified digest');
   return {sourceCommit:source, version, installerSHA256, signerSHA256, installerBytes:bytes.length,
-    checks:{exactInstall:'passed', installedImage:'matched', embeddedPin:'matched', detachedSignature:'verified', signedVersion:'matched'}};
+    signatureSHA256:sha(signature), checks:qualificationChecks};
+}
+
+const evidenceFailureCodes = new Map([
+  ['Invalid argument count', 'ARGUMENT_COUNT'],
+  ['Invalid candidate identity', 'CANDIDATE_IDENTITY'],
+  ['Invalid digest', 'DIGEST_FORMAT'],
+  ['Invalid public pin', 'PUBLIC_PIN_FORMAT'],
+  ['Invalid public pin encoding', 'PUBLIC_PIN_ENCODING'],
+  ['Invalid public key document', 'PUBLIC_KEY_DOCUMENT'],
+  ['Public key differs from approved fingerprint', 'PUBLIC_FINGERPRINT_MISMATCH'],
+  ['Installed executable differs from the recorded build', 'INSTALLED_IMAGE_MISMATCH'],
+  ['Approved public pin is absent from the installed executable', 'EMBEDDED_PIN_MISSING'],
+  ['Detached signature version differs from approval', 'SIGNED_VERSION_MISMATCH'],
+  ['Installer differs from the qualified digest', 'INSTALLER_DIGEST_MISMATCH'],
+]);
+
+export function evidenceFailureCode(error) {
+  return error instanceof assert.AssertionError
+    ? evidenceFailureCodes.get(error.message) ?? 'EVIDENCE_CHECK_FAILED'
+    : 'EVIDENCE_INPUT_OR_IO';
 }
 
 if (import.meta.main) {
   try {
     const [source, version, installerSHA256, signerSHA256, imageSHA256, checkout, installedImage, installer] = process.argv.slice(2);
-    assert(process.argv.length === 10);
+    assert(process.argv.length === 10, 'Invalid argument count');
     const publicConfig = join(checkout, 'next/src-tauri/tauri.windows-release.conf.json');
     const report = await candidateEvidence({
       source, version, installerSHA256, signerSHA256, imageSHA256, publicConfig, installedImage, installer,
     });
     console.log(JSON.stringify(report));
-  } catch {
-    console.error('Installed candidate identity or signature-version evidence failed.');
+  } catch (error) {
+    console.error('Installed candidate evidence failed: ' + evidenceFailureCode(error));
     process.exitCode = 1;
   }
 }

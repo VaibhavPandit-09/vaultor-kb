@@ -1,0 +1,131 @@
+name: Windows 0.29.0 disposable installed-pin proof
+
+on:
+  push:
+    branches: [codex/vaultor-next-post-029]
+    paths: [.github/workflows/vaultor-next-disposable-pin-proof.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  disposable-pin-proof:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-next-post-029'
+    runs-on: windows-2022
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BASELINE: '38b81e5fee668e707f2dc9dfef524b67410724f3'
+      VERSION: '0.29.0'
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.BASELINE }}
+          path: candidate-source
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: candidate-evidence
+          sparse-checkout: docs/desktop/windows-candidate-evidence.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Reproduce the Windows packaging and installed pin checks with a disposable signer
+        working-directory: candidate-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+            throw 'Expected a disposable hosted Windows runner without signing inputs'
+          }
+          if ((git rev-parse HEAD) -cne $env:BASELINE) { throw 'Fixture baseline mismatch' }
+          $tools = Join-Path $env:RUNNER_TEMP 'disposable-minisign'
+          $zip = "$tools.zip"
+          Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+              '37b600344e20c19314b2e82813db2bfdcc408b77b876f7727889dbd46d539479') {
+            throw 'Minisign distribution hash mismatch'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $tools
+          $env:PATH = (Join-Path $tools 'minisign-win64/x86_64') + ';' + $env:PATH
+
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE -ne 0) { throw 'Next dependency install failed' }
+
+          $cli = 'next/node_modules/@tauri-apps/cli/tauri.js'
+          $key = Join-Path $env:RUNNER_TEMP 'disposable-proof.key'
+          $configPath = 'next/src-tauri/tauri.windows-release.conf.json'
+          $overlay = 'next/src-tauri/windows-candidate-unsigned.json'
+          $name = "Vaultor-Next-$env:VERSION-windows-x64-setup.exe"
+          $bundled = "next/src-tauri/target/release/bundle/nsis/Vaultor Next_$($env:VERSION)_x64-setup.exe"
+          try {
+            node $cli signer generate --ci -w $key *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable signer creation failed' }
+            $config = Get-Content $configPath -Raw | ConvertFrom-Json -AsHashtable
+            $config.plugins.updater.pubkey = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
+            $pinText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($config.plugins.updater.pubkey))
+            $packet = [Convert]::FromBase64String(($pinText.TrimEnd() -split '\r?\n')[1])
+            $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($packet)).ToLowerInvariant()
+            $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPath -Encoding utf8NoBOM
+            git add -- $configPath
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable pin staging failed' }
+            git -c user.name=fixture -c user.email=fixture@example.invalid commit -m 'Disposable pin for installed evidence fixture'
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable source checkpoint failed' }
+            $source = (git rev-parse HEAD).Trim()
+            node next/scripts/stage-windows-release.mjs --check-source $source $env:VERSION
+            if ($LASTEXITCODE -ne 0) { throw 'Fixture preflight failed' }
+
+            $config.bundle.createUpdaterArtifacts = $false
+            try {
+              $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
+              ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json
+            } finally {
+              Remove-Item -LiteralPath $overlay
+            }
+            $digest = (Get-FileHash -LiteralPath $bundled -Algorithm SHA256).Hash.ToLowerInvariant()
+            $imageDigest = (Get-FileHash -LiteralPath 'next/src-tauri/target/release/vaultor-next.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+            node $cli signer sign --private-key-path $key --app-version $env:VERSION $bundled *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable detached signing failed' }
+          } finally {
+            Remove-Item -LiteralPath $key,"$key.pub" -ErrorAction SilentlyContinue
+          }
+          node next/scripts/stage-windows-release.mjs $source $env:VERSION | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Disposable staging failed' }
+          $staged = "next/src-tauri/target/release/windows-assets/$env:VERSION"
+          node next/scripts/verify-windows-candidate.mjs $staged $source $env:VERSION $digest $fingerprint | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Disposable signature or digest verification failed' }
+          Write-Output 'Detached signature and exact installer SHA-256 verified.'
+
+          $fixture = Join-Path $env:RUNNER_TEMP 'disposable-installed-proof'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $first = Join-Path $fixture 'first.exe'
+          Copy-Item -LiteralPath (Join-Path $staged $name) -Destination $first
+          Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
+          node next/scripts/qualify-windows.mjs fresh $fixture $digest $env:VERSION $source
+          if ($LASTEXITCODE -ne 0) { throw 'Disposable exact installer qualification failed' }
+
+          $installed = Join-Path $env:LOCALAPPDATA 'Vaultor Next/vaultor-next.exe'
+          $uninstall = Join-Path $env:LOCALAPPDATA 'Vaultor Next/uninstall.exe'
+          if ((Get-FileHash -LiteralPath $first -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest -or
+              (Test-Path -LiteralPath $installed)) { throw 'Disposable reinstall preconditions failed' }
+          try {
+            $process = Start-Process -FilePath $first -ArgumentList '/S' -PassThru
+            if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Disposable reinstall timed out' }
+            if ($process.ExitCode -ne 0) { throw 'Disposable reinstall failed' }
+            node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs $source $env:VERSION $digest $fingerprint $imageDigest . $installed (Join-Path $staged $name)
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable installed proof failed' }
+          } finally {
+            if (Test-Path -LiteralPath $uninstall) {
+              $cleanup = Start-Process -FilePath $uninstall -ArgumentList '/S' -PassThru
+              if (!$cleanup.WaitForExit(180000)) { $cleanup.Kill(); throw 'Disposable uninstall timed out' }
+              if ($cleanup.ExitCode -ne 0) { throw 'Disposable uninstall failed' }
+            }
+          }

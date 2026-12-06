@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -29,6 +29,7 @@ test('reports only approved metadata and rejects installed pin, version and byte
     signerSHA256:sha(packet), imageSHA256:sha(image), publicConfig, installedImage, installer};
   assert.deepEqual(await candidateEvidence(input), {
     sourceCommit:input.source, version, installerSHA256:sha(bytes), signerSHA256:sha(packet), installerBytes:bytes.length,
+    signatureSHA256:sha(await readFile(installer + '.sig')),
     checks:{exactInstall:'passed', installedImage:'matched', embeddedPin:'matched', detachedSignature:'verified', signedVersion:'matched'},
   });
   await assert.rejects(candidateEvidence({...input, signerSHA256:'0'.repeat(64)}), /approved fingerprint/);
