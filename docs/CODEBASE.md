@@ -531,7 +531,7 @@ Next workspace shortcuts honor both the composing flag and the IME key-code mark
 
 ### 2026-12-06 — Exercise pre-install notes in the disposable Windows fixture
 
-The qualification-only updater reads synthetic notes from the existing loopback manifest after installer verification. The hosted harness opens installed Settings, checks the missing-notes history and literal target text, then clicks Update and restart before the existing relaunch and data-preservation checks. Production discovery and Help behavior are unchanged. Local harness syntax and three updater component tests passed. Hosted execution and exact release asset verification remain separate evidence.
+The qualification-only updater reads synthetic notes from the existing loopback manifest after installer verification. The hosted harness opens installed Settings, checks the missing-notes history and literal target text, then clicks Update and restart before the existing relaunch and data-preservation checks. Production discovery and Help behavior are unchanged. Local harness syntax and three updater component tests passed. The first hosted Settings run exposed a history-paragraph lookup error in the harness. The corrected assertion checks the exact visible sentence, including punctuation, both versions and the GitHub history URL. See the quality dossier for the observed stopping point. Exact release asset verification remains separate evidence.
 
 ### 2026-12-06 — Show versioned notes before a Windows update
 

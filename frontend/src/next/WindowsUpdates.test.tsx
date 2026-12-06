@@ -39,7 +39,9 @@ it('shows the exact target notes as text before a deliberate install', async () 
 it('points to release history when target notes are unavailable', async () => {
   const {offer} = await check('0.28.1', null);
   expect(offer.textContent).toContain('Release notes for this version are unavailable here.');
-  expect(offer.textContent).toContain('https://github.com/VaibhavPandit-09/vaultor-kb/releases');
+  expect([...offer.querySelectorAll('p')].map(paragraph => paragraph.textContent)).toContain(
+    'This screen shows notes for the target version only. For changes after 0.28.0 through 0.28.1, see GitHub Releases at https://github.com/VaibhavPandit-09/vaultor-kb/releases.',
+  );
 });
 
 it('labels a skipped-version offer as target-only and names the history range', async () => {

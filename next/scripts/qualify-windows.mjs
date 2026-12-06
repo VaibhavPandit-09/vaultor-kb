@@ -528,8 +528,8 @@ await eventually(() => clickButton('Check for updates'), 'check from installed W
 const missing = await eventually(readOffer, 'pre-install offer with absent notes');
 assert(missing.canInstall);
 assert(missing.paragraphs.includes('Release notes for this version are unavailable here.'));
-const history = missing.paragraphs.find(text => text.endsWith('https://github.com/VaibhavPandit-09/vaultor-kb/releases'));
-assert.match(history ?? '', /target version only.*after 0\.28\.0 through 0\.28\.1/);
+const history = 'This screen shows notes for the target version only. For changes after 0.28.0 through 0.28.1, see GitHub Releases at https://github.com/VaibhavPandit-09/vaultor-kb/releases.';
+assert(missing.paragraphs.includes(history), 'Unexpected missing-notes history: '+JSON.stringify(missing.paragraphs));
 
 feedNotes = 'You can reopen saved fixture notes.\n<strong>Literal fixture text</strong>';
 await eventually(() => clickButton('Check for updates'), 'refresh signed offer with target notes');
