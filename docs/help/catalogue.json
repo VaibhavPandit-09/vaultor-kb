@@ -2138,6 +2138,7 @@
         "Scroll Collections in All and Hierarchy modes with a compressing header",
         "Use trackpad scrolling without shifting browse pages sideways",
         "Open resize and restore three independent pane views with shared note state",
+        "Cycle open notes by keyboard after composing text",
         "Configure appearance navigation and keyboard bindings in Settings",
         "Search commands or saved resources in the command palette",
         "Restore protected workspace pane sessions after restart",

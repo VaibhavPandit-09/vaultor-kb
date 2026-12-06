@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Preserve editor focus during IME key handling
+
+Next workspace shortcuts honor both the composing flag and the IME key-code marker already used by editor Save and form handling. The pane-cycling regression checks that composing events remain unclaimed and focus stays in the current editor. A normal shortcut still focuses the other view. Help and catalogue cover keyboard cycling. Evidence is from the Linux DOM fixture with mocked desktop commands.
+
 ### 2026-12-06 — Exercise pre-install notes in the disposable Windows fixture
 
 The qualification-only updater reads synthetic notes from the existing loopback manifest after installer verification. The hosted harness opens installed Settings, checks the missing-notes history and literal target text, then clicks Update and restart before the existing relaunch and data-preservation checks. Production discovery and Help behavior are unchanged. Local harness syntax and three updater component tests passed. Hosted execution and exact release asset verification remain separate evidence.

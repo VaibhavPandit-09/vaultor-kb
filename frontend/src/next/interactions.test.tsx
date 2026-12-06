@@ -456,6 +456,23 @@ it('keyboard cycling focuses duplicate resource views by session identity',async
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));await screen.findByRole('textbox',{name:'Editor body'});fireEvent.click(screen.getByRole('button',{name:'Split active note'}));await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));const [first,second]=screen.getAllByRole('textbox',{name:'Editor body'});
  await act(async()=>first.focus());await act(async()=>fireEvent.keyDown(window,{key:'PageDown',code:'PageDown',ctrlKey:true,altKey:true}));await waitFor(()=>expect(document.activeElement).toBe(second));await act(async()=>fireEvent.keyDown(window,{key:'PageUp',code:'PageUp',ctrlKey:true,altKey:true}));await waitFor(()=>expect(document.activeElement).toBe(first));
 });
+it('leaves editor focus with the IME until a real open-note shortcut arrives',async()=>{
+ setup();
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Split active note'}));
+ await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));
+ const [first,second]=screen.getAllByRole('textbox',{name:'Editor body'});
+ await act(async()=>first.focus());
+ const shortcut={key:'PageDown',code:'PageDown',ctrlKey:true,altKey:true};
+ for(const composing of [{isComposing:true},{keyCode:229}]){
+   const unclaimed=fireEvent.keyDown(first,{...shortcut,...composing});
+   expect(unclaimed).toBe(true);
+   expect(document.activeElement).toBe(first);
+ }
+ expect(fireEvent.keyDown(first,shortcut)).toBe(false);
+ await waitFor(()=>expect(document.activeElement).toBe(second));
+});
 it('Settings contextual Help preserves the modal and returns focus on Escape',async()=>{
  setup();await screen.findByRole('button',{name:'Note 1'});fireEvent.click(screen.getByRole('button',{name:'Settings'}));const settings=await screen.findByRole('dialog',{name:'Settings'}),trigger=screen.getByRole('button',{name:'Help with settings'});trigger.focus();fireEvent.click(trigger);await screen.findByRole('dialog',{name:'Help Center'});expect(screen.getByRole('dialog',{name:'Settings'})).toBe(settings);expect(screen.getAllByText('Settings and keyboard commands').length).toBeGreaterThan(0);fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Help Center'})).toBeNull());expect(screen.getByRole('dialog',{name:'Settings'})).toBe(settings);await waitFor(()=>expect(document.activeElement).toBe(trigger));
 });
