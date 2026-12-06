@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-05 — Next tag browse cursor isolation
+
+The Next tag browser scopes its rows and cursor to the active search and taxonomy revision. Search or inventory changes restart at page one and clear outdated rows; an empty state is shown only after a successful lookup. The Next Help browse instructions reflect the change. Catalogue scope and Rust organization behavior remain unchanged. The 12 focused tag organization and Workspace Browser tests pass.
+
 ### 2026-12-05 — Next tag assignment refresh safety
 
 The tag picker binds choices and assignment state to its current query, page and resource selection. During a successful write and its subsequent refresh, it keeps the same keyboard focus but blocks repeat actions until fresh assignment state arrives. The Next Help organization instructions describe loading and scope behavior. Catalogue scope, Rust organization and storage contracts are unchanged. Ten focused organization/tag-filter tests, TypeScript and Help validation pass.

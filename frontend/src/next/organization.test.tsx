@@ -2,7 +2,7 @@
 import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
 import {afterEach,it,expect,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
-import {TagPicker,TagForm,LifecycleReview} from './Organization';
+import {TagBrowser,TagPicker,TagForm,LifecycleReview} from './Organization';
 const org=vi.hoisted(()=>vi.fn());vi.mock('./client',()=>({org}));
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 afterEach(()=>{cleanup();vi.clearAllMocks();});
@@ -53,4 +53,26 @@ it('never offers a refreshed tag assignment with stale membership data',async()=
  await waitFor(()=>expect(option.getAttribute('aria-pressed')).toBe('true'));
  expect(option.getAttribute('aria-disabled')).toBe('false');
  expect(document.activeElement).toBe(option);
+});
+
+it('starts a fresh tag browser page when a controlled query or inventory changes',async()=>{
+ org.mockImplementation(async(r:{op:string;query:string;after:string|null})=>({
+  items:[{id:r.query,name:r.query+(r.after?' page two':' first'),color:'#334455',count:1}],
+  next:r.after?null:'old-cursor',
+ }));
+ const choose=vi.fn(),changed=vi.fn();
+ const tree=(queryValue:string,revision:number)=><EscapeManagerProvider><TagBrowser choose={choose} changed={changed} queryValue={queryValue} revision={revision}/></EscapeManagerProvider>;
+ const view=render(tree('alpha',1));
+ await screen.findByRole('button',{name:'Show resources tagged alpha first'});
+ fireEvent.click(screen.getByRole('button',{name:'Next tags'}));
+ await screen.findByRole('button',{name:'Show resources tagged alpha page two'});
+ view.rerender(tree('beta',1));
+ expect(screen.queryByRole('button',{name:'Show resources tagged alpha page two'})).toBeNull();
+ await screen.findByRole('button',{name:'Show resources tagged beta first'});
+ expect(org).toHaveBeenLastCalledWith({op:'tags',query:'beta',after:null});
+ fireEvent.click(screen.getByRole('button',{name:'Next tags'}));
+ await screen.findByRole('button',{name:'Show resources tagged beta page two'});
+ view.rerender(tree('beta',2));
+ await screen.findByRole('button',{name:'Show resources tagged beta first'});
+ expect(org).toHaveBeenLastCalledWith({op:'tags',query:'beta',after:null});
 });
