@@ -566,5 +566,14 @@ it('opening a linked file preview keeps the mounted editor editable and restores
  expect(locks).not.toContain('true');
  fireEvent.click(screen.getByRole('button',{name:'Close file preview'}));
  await waitFor(()=>expect(document.activeElement).toBe(trigger));
+
+ fireEvent.click(trigger);
+ await screen.findByRole('region',{name:'fixture.pdf'});
+ editor.focus();
+ expect(document.activeElement).toBe(editor);
+ fireEvent.keyDown(editor,{key:'Escape'});
+ await waitFor(()=>expect(screen.queryByRole('region',{name:'fixture.pdf'})).toBeNull());
+ await act(async()=>{await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));});
+ expect(document.activeElement).toBe(editor);
  observer.disconnect();
 });

@@ -265,10 +265,12 @@ export default function NextApp() {
   const previewTrigger=useRef<HTMLElement|null>(null);
   const openRequest=useRef(0);
   const closePreview=useStableEvent(()=>{
+    const focused=document.activeElement;
+    const restoreFocus=focused===document.body||focused?.closest('.next-resource-preview');
     setFilePreview(undefined);
     const trigger=previewTrigger.current;
     previewTrigger.current=null;
-    requestAnimationFrame(()=>{if(trigger?.isConnected)trigger.focus({preventScroll:true});});
+    if(restoreFocus)requestAnimationFrame(()=>{if(trigger?.isConnected)trigger.focus({preventScroll:true});});
   });
   useEffect(()=>{
     if(filePreview?.source&&!sources.some(source=>source.id===filePreview.source&&source.available!==false))closePreview();
