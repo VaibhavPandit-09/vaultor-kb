@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Route pane navigation past the divider
+
+Plain arrow keys and Home/End resize a focused Next pane divider. Modified keys reach the workspace shortcut handler, so pane navigation changes focus without changing widths. Existing Help and catalogue instructions still apply. The focused Linux DOM tests cover navigation and resizing; see the quality dossier for remaining Windows input checks.
+
 ### 2026-12-06 — Restore focus after Library right-click
 
 A row context menu restores the focused control under the pointer on dismissal, with the row title as the fallback. A focused checkbox now behaves consistently with the keyboard menu. The existing Help and catalogue guidance remains applicable. The Linux DOM regression verifies Escape dismissal without claiming native Windows focus behavior.

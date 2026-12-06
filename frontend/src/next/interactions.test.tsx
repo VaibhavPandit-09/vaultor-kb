@@ -462,6 +462,21 @@ it('activates each explicit shared view by its own Open Notes session identity',
 
 it('keeps journey boundary shortcuts inside the active session rather than leaving for workspace history',async()=>{setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});await act(async()=>{fireEvent.keyDown(window,{key:'ArrowLeft',ctrlKey:true,altKey:true});});expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);expect(screen.getByRole('button',{name:'Journey back'})).toHaveProperty('disabled',true);fireEvent.click(screen.getByRole('button',{name:'Follow note 2'}));await waitFor(()=>expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Note 2'));fireEvent.keyDown(window,{key:'ArrowLeft',ctrlKey:true,altKey:true});await waitFor(()=>expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Note 1'));});
 
+it('navigates to the next pane from a focused divider without resizing it',async()=>{
+ setup();
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Split active note'}));
+ await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));
+ const [first,second]=screen.getAllByRole('textbox',{name:'Editor body'});
+ const divider=screen.getByRole('separator',{name:'Resize panes 1 and 2'});
+ await act(async()=>first.focus());
+ divider.focus();
+ const position=divider.getAttribute('aria-valuenow');
+ fireEvent.keyDown(divider,{key:'ArrowRight',code:'ArrowRight',altKey:true});
+ expect(divider.getAttribute('aria-valuenow')).toBe(position);
+ await waitFor(()=>expect(document.activeElement).toBe(second));
+});
 it('keyboard cycling focuses duplicate resource views by session identity',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));await screen.findByRole('textbox',{name:'Editor body'});fireEvent.click(screen.getByRole('button',{name:'Split active note'}));await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));const [first,second]=screen.getAllByRole('textbox',{name:'Editor body'});
  await act(async()=>first.focus());await act(async()=>fireEvent.keyDown(window,{key:'PageDown',code:'PageDown',ctrlKey:true,altKey:true}));await waitFor(()=>expect(document.activeElement).toBe(second));await act(async()=>fireEvent.keyDown(window,{key:'PageUp',code:'PageUp',ctrlKey:true,altKey:true}));await waitFor(()=>expect(document.activeElement).toBe(first));
