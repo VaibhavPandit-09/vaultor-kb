@@ -31,6 +31,8 @@ Windows x64 is the routine Vaultor Next release gate. Prioritize reliable daily 
 
 #### Candidate execution handoff
 
+The [protected Windows candidate build template](WINDOWS-CANDIDATE-BUILD-TEMPLATE.md) provides a manual, reviewable build and verification sequence.
+
 The repository currently has a disposable workflow and a manual production build path. The workflow builds on hosted Windows with disposable keys and the qualification feed, then restores those same fixture files in its install job. It has no protected production signing job or input for handing a privately built candidate to that install job.
 
 - A repository administrator should confirm the environment name, branch deployment rule and required reviewers using a read-only view of the settings. The owner should designate the protected key generation host and owner-controlled backup and recovery location. A future custody check can record successful recovery and the derived public fingerprint without sharing secret material.
