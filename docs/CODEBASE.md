@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Qualify linked Save and restart against external bytes
+
+The packaged disposable Windows check drives the real linked commands in order. It compares raw CRLF bytes before and after a refused sequence, both explicit saves, draft protection and a cold app restart. After restart it checks the recovered proof and content before the second save. The renderer timing remains covered by the existing deterministic linked-session test. No product or Help behavior changed.
+
 ### 2026-12-06 — Publish the protected linked-note sequence
 
 The linked editor sends the sequence acknowledged by the draft journal when an explicit Save publishes. An edit arriving after that acknowledgment stays in memory and is protected against the returned source revision. It remains pending for a subsequent explicit Save. Next Help and its catalogue cover the pending edit. Local tests use mocked desktop commands and disposable content.

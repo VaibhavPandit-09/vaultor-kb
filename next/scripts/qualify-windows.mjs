@@ -423,6 +423,58 @@ async function quitNext() {
   await eventually(()=>installedPids().length===0, 'Vaultor Next quit');
   app.socket.close();
 }
+async function verifyLinkedSaveRestart() {
+  const sourcePath = join(external, 'linked-save-restart');
+  await mkdir(sourcePath);
+  const path = 'Draft.md';
+  const file = join(sourcePath,path);
+  const original = Buffer.from('Before saving\r\n');
+  const firstBytes = Buffer.from('First protected edit\r\n');
+  const secondBytes = Buffer.from('Second protected edit\r\n');
+  const first = doc('First protected edit');
+  const second = doc('Second protected edit');
+  await writeFile(file,original);
+  const source = data => request({kind:'linked',request:data});
+  const registered = await source({op:'register',path:sourcePath});
+  assert(registered.id,'Fixture linked root must be registered');
+  const opened = await source({op:'open',source:registered.id,path});
+  assert.equal(opened.editable,true,opened.reason);
+  const id = opened.documentId;
+  assert(id,'Fixture linked document must have a durable identity');
+  const token = crypto.randomUUID();
+  const protect = (base,sequence,content) => source({
+    op:'protect',id,token,sequence,revision:base.revision,base:base.base,content,
+  });
+  const save = sequence => source({op:'save',id,token,sequence});
+
+  const acknowledged = await protect(opened,1,first);
+  assert.equal(acknowledged.sequence,1);
+  assert.deepEqual(await readFile(file),original,'Protect must leave the source unchanged');
+  await assert.rejects(()=>save(2), /Draft changed; protect the newest edits before Save/);
+  assert.deepEqual(await readFile(file),original,'An unacknowledged sequence must leave the source unchanged');
+  const published = await save(acknowledged.sequence);
+  assert.notEqual(published.revision,opened.revision);
+  assert.deepEqual(await readFile(file),firstBytes,'First Save must publish only the acknowledged bytes');
+
+  assert.equal((await protect(published,2,second)).sequence,2);
+  assert.deepEqual(await readFile(file),firstBytes,'Protecting the second edit must not publish it');
+  await quitNext();
+  app = await attach(exe);
+  await eventually(() => request({kind:'snapshot'}), 'linked fixture workspace after restart');
+  const recovered = await source({op:'recover',id});
+  assert.equal(recovered.draft.token,token);
+  assert.equal(recovered.draft.sequence,2);
+  assert.equal(recovered.revision,published.revision);
+  assert.deepEqual(recovered.content,second);
+  assert.deepEqual(await readFile(file),firstBytes,'Restart and recovery must not publish the draft');
+
+  const secondSave = await save(recovered.draft.sequence);
+  assert.notEqual(secondSave.revision,published.revision);
+  assert.deepEqual(await readFile(file),secondBytes,'Second explicit Save must publish the recovered bytes');
+  assert(!(await source({op:'drafts'})).some(draft=>draft.id===id),'Second Save must clear its recovery entry');
+  console.log('Linked Markdown: verified acknowledged bytes, draft recovery across restart, and exact second Save bytes.');
+}
+
 async function uninstallNext() {
   await run(join(install,'uninstall.exe'),['/S']);
   await eventually(async ()=>{
@@ -506,6 +558,7 @@ if (expectedInstallerHash) {
   console.log(JSON.stringify({predecessor, version:expectedVersion, sourceCommit, installerSHA256:expectedInstallerHash, exactColdReadback:true, repeatedInstallPreservedData:true, ordinaryUninstallPreservedWorkspace:true}));
   process.exit(0);
 }
+if (predecessor === 'fresh') await verifyLinkedSaveRestart();
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
 payloadCase = 'untrusted';
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
@@ -581,4 +634,4 @@ assert.equal(sha(await readFile(backup)),sha(independentBytes));
 assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
 await quitNext();
 await uninstallNext();
-console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
+console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
