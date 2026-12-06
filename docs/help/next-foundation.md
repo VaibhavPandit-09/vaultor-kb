@@ -36,7 +36,7 @@ Following a managed resource link or linked Markdown relative link extends the a
 
 ## Notes and collections
 
-Use New collection in the sidebar, enter a name, choose its parent and select Create. The selected collection is the default parent. Expand or collapse branches with their arrow. Use a collection's More button or right-click it to rename it or change its parent. Names must be unique among siblings; moving a collection inside itself is refused. If Vaultor rejects your changes, the dialog explains why and keeps your entries so you can correct them.
+Use New collection in the sidebar, enter a name, choose its parent and select Create. The selected collection is the default parent. Expand or collapse branches with their arrow. Searching in the full Collections Hierarchy shows matching descendants even under collapsed branches. Clear the search to return to your previous expansion. Use a collection's More button or right-click it to rename it or change its parent. Names must be unique among siblings; moving a collection inside itself is refused. If Vaultor rejects your changes, the dialog explains why and keeps your entries so you can correct them.
 
 Library shows managed notes, imported file resources and available linked Markdown; a collection shows its direct members. Previous and Next load pages of up to 100 summaries, newest-created first. Editing does not reorder notes. Page loading keeps open editors and restores the page's scroll position when returning. New notes and membership changes refresh the first page.
 

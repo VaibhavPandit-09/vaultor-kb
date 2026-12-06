@@ -36,3 +36,18 @@ it('keeps expansion functional and clamps an invalid page after hierarchy conten
  fireEvent.click(screen.getByRole('button',{name:'Expand Parent'}));fireEvent.click(screen.getByRole('button',{name:'Next'}));expect(screen.getByTitle('Page 2 of 2')).toBeTruthy();
  view.rerender(fixture([parent]));expect(screen.queryByLabelText('Result pages')).toBeNull();expect(document.querySelector('[data-collection-open="parent"]')).toBeTruthy();
 });
+it('does not change branch expansion while filtering the collection hierarchy',()=>{
+ setup([{id:'parent',name:'Parent',parentId:null},{id:'child',name:'Child',parentId:'parent'}]);
+ fireEvent.click(screen.getByRole('button',{name:'Hierarchy'}));
+ expect(screen.queryByRole('button',{name:/^Child/})).toBeNull();
+ const search=screen.getByRole('searchbox',{name:'Search Collections'});
+ fireEvent.change(search,{target:{value:'Parent'}});
+ const parent=screen.getByRole('button',{name:/^Parent/});
+ expect(screen.queryByRole('button',{name:'Expand Parent'})).toBeNull();
+ expect(screen.getByText('2 collections')).toBeTruthy();
+ expect(screen.getByRole('button',{name:/^Child/})).toBeTruthy();
+ fireEvent.keyDown(parent,{key:'ArrowRight'});
+ fireEvent.change(search,{target:{value:''}});
+ expect(screen.getByRole('button',{name:'Expand Parent'}).getAttribute('aria-expanded')).toBe('false');
+ expect(screen.getByText('1 visible collections')).toBeTruthy();
+});

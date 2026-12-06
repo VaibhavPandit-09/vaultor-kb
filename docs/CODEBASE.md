@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Preserve collection expansion during hierarchy search
+
+Vaultor Next’s full Collections Hierarchy shows matching descendants independently of saved expansion. The filtered view omits disclosure controls and ignores expand/collapse keys so it cannot silently change expansion for browsing. Clearing the query restores the prior branch expansion. Existing filtering, page scope, collection state and catalogue are unchanged. Browser and desktop-state tests, TypeScript and Help validation passed.
+
 ### 2026-12-06 — Show rejected collection changes in their dialog
 
 Vaultor Next’s desktop collection form now presents rejected create and edit commands inside the dialog and retains the entered name and parent for correction. The operation’s existing save barrier, collection rules and storage contracts are unchanged. The regression reproduced an invisible duplicate-name refusal and verifies successful correction. The focused interactions and collection-browser checks, TypeScript and Help passed. Next Help explains correction; the catalogue is unchanged.
