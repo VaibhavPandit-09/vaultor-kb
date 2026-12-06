@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
+import {approvedWindowsSource} from './windows-release-source.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const git = args => execFileSync('git', args, {cwd:root, encoding:'utf8'}).trim();
-assert.equal(git(['status', '--porcelain']), '', 'Stage from the clean release source');
-const sourceCommit = git(['rev-parse', 'HEAD']);
-const {version} = JSON.parse(await readFile(join(root, 'next/package.json'), 'utf8'));
-assert.match(version, /^\d+\.\d+\.\d+$/);
+const args = process.argv.slice(2);
+const checkOnly = args[0] === '--check-source';
+const {sourceCommit, version} = await approvedWindowsSource(root, checkOnly ? args.slice(1) : args);
+if (checkOnly) {
+  console.log(JSON.stringify({sourceCommit,version,sourceCheck:'passed'}));
+  process.exit(0);
+}
 const target = join(root, 'next/src-tauri/target/release');
 const build = join(target, 'bundle/nsis', 'Vaultor Next_'+version+'_x64-setup.exe');
 const out = join(target, 'windows-assets', version);

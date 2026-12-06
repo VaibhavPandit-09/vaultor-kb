@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Check approved Windows source before staging
+
+The Windows staging script now checks independently supplied source and version approvals against a clean checkout, the package lock and the Tauri configurations. Its check-only mode runs before a build without reading installer artifacts. A temporary Git fixture exercises mismatches and passes fabricated staged metadata and bytes through the exact-installer identity check. Product and Help behavior remain unchanged.
+
 ### 2026-12-06 — Preserve active-pane identity through arrangement
 
 Next pane drop targets refuse an already-visible note title and direct the user to the existing Arrange handle. Editor-body link drops keep their separate behavior. Editor focus resolves the pane by session identity because the pane layout can change visual order without moving editor DOM roots. Help and the catalogue describe pane movement. The integrated fixture checks search, beside opening, drop refusal, a valid swap, retained editors, persisted pane identity and return to Library focus.

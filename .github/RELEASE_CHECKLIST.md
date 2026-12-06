@@ -9,6 +9,8 @@ Read [the agent-owned release process](../docs/desktop/RELEASE-PROCESS.md) befor
 - Source commit pushed and immutable version tag matches it.
 - Draft assets verified by `npm --prefix desktop run publish:release`; no overwrites.
 - Both Windows x64 and Mac arm64 pairs ready for a complete release; partial platforms explicitly labeled.
+- Windows Next candidate source and version match independently approved values in the offline source preflight. The stage record, manifest version and exact installer SHA-256 agree with the installed-asset qualification receipt.
+- Read the actual GitHub release body against the approved version and exact source delta. For a fresh updater identity, confirm the plain-English manual clean reinstall notice, installation steps, and directions for preserving profiles, linked originals and independent backups.
 - Windows Next shows the target version’s plain-English GitHub release body before installation. Check exact-asset direct and skipped-version offers, missing-note fallback, required-action notices in GitHub history, and separate installer signature enforcement.
 - Published release notes and URL provided to the user; current guides and release ledgers reflect actual results.
 
