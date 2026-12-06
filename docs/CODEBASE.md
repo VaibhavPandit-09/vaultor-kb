@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Qualify archive restore around a newer linked draft
+
+The fresh Windows fixture creates its archive before the newer draft, then checks occupied-target refusal and restore to a clean sibling while the newer draft is protected. It explicitly opens the restored workspace to check inactive linked descriptors, returns to the original workspace, and compares the draft and raw source bytes before the existing second Save. Product and Help behavior are unchanged.
+
 ### 2026-12-06 — Close Activity when opening a restored workspace
 
 Opening a completed restore from Activity now dismisses the task popover before handing off to the existing workspace switch and save barrier. The integrated renderer fixture covers a destination collision, retry, explicit opening, a cancelled merge review and return to the original workspace. Help and catalogue instructions remain applicable.

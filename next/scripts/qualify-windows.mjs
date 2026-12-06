@@ -400,6 +400,7 @@ const collection = await request({kind:'createCollection',name:'Retain this coll
 const note = await request({kind:'createNote',title:'Retain this note',collection:collection.id});
 await request({kind:'save',id:note.id,title:note.title,revision:note.revision,content:doc('Saved in Next before updating')});
 const saved = await request({kind:'read',id:note.id});
+if (!expectedInstallerHash && predecessor === 'fresh') await verifyLinkedSaveRestart();
 await request({kind:'draft',id:note.id,baseRevision:saved.revision,token:'qualification-2026',sequence:1,title:note.title,content:doc('Protected before updating')});
 await request({kind:'setting',key:'theme',value:'dark'});
 const sample = join(dir,'known-bytes.bin');
@@ -456,6 +457,18 @@ async function verifyLinkedSaveRestart() {
   assert.notEqual(published.revision,opened.revision);
   assert.deepEqual(await readFile(file),firstBytes,'First Save must publish only the acknowledged bytes');
 
+  // Capture the backup before the newer protected draft exists.
+  const archive = join(dir,'linked-restore-fixture.vaultor');
+  const awaitTask = async (operation,label) => {
+    const {id:taskId}=await transfer(operation);
+    return eventually(async()=>(await transfer({op:'tasks'})).find(task=>task.id===taskId&&task.finished),label);
+  };
+  const exported=await awaitTask({op:'archive',destination:archive},'linked restore fixture archive');
+  assert.equal(exported.state,'completed',exported.error);
+  const preview=await transfer({op:'inspectArchive',source:archive});
+  assert.equal(preview.linkedDescriptors,1);
+  assert.match(preview.manifestHash,/^[a-f0-9]{64}$/);
+
   assert.equal((await protect(published,2,second)).sequence,2);
   assert.deepEqual(await readFile(file),firstBytes,'Protecting the second edit must not publish it');
   await quitNext();
@@ -467,6 +480,49 @@ async function verifyLinkedSaveRestart() {
   assert.equal(recovered.revision,published.revision);
   assert.deepEqual(recovered.content,second);
   assert.deepEqual(await readFile(file),firstBytes,'Restart and recovery must not publish the draft');
+
+  const currentPath=(await request({kind:'snapshot'})).path;
+  assert.equal(normalize(currentPath),normalize(workspacePath));
+  const assertCurrent=async()=>{
+    assert.equal(normalize((await request({kind:'snapshot'})).path),normalize(currentPath));
+    const draft=await source({op:'recover',id});
+    assert.deepEqual(draft.draft,recovered.draft);
+    assert.equal(draft.revision,published.revision);
+    assert.deepEqual(draft.content,second);
+    assert.deepEqual(await readFile(file),firstBytes,'Restore must leave the linked original unchanged');
+  };
+  const restore = (destination,label) => awaitTask({
+    op:'restore',source:archive,destination,manifestHash:preview.manifestHash,
+  },label);
+  const occupied=join(dir,'occupied-restore-target');
+  const sentinel=Buffer.from('Existing folder sentinel\r\n');
+  await mkdir(occupied);
+  await writeFile(join(occupied,'sentinel.txt'),sentinel);
+  const refused=await restore(occupied,'occupied restore refusal');
+  assert.equal(refused.state,'failed');
+  assert.match(refused.error,/new, nonexistent workspace folder/);
+  assert.deepEqual(await readdir(occupied),['sentinel.txt']);
+  assert.deepEqual(await readFile(join(occupied,'sentinel.txt')),sentinel);
+  await assertCurrent();
+
+  const sibling=join(dir,'restored-linked-fixture');
+  const restored=await restore(sibling,'restore into clean sibling');
+  assert.equal(restored.state,'completed',restored.error);
+  assert.equal(normalize(restored.result.path),normalize(sibling));
+  await assertCurrent();
+  const openWorkspace=path=>request({kind:'open',path});
+  await eventually(async()=>!(await transfer({op:'tasks'})).some(task=>['queued','running'].includes(task.state)),
+    'Activity drained before opening restored workspace');
+  const restoredWorkspace=await openWorkspace(sibling);
+  assert.equal(normalize(restoredWorkspace.path),normalize(sibling));
+  assert.deepEqual(await source({op:'sources'}),[],'Restored references must not gain linked-source authority');
+  const archived=await source({op:'archived',workspace:restoredWorkspace.path,after:null});
+  assert.deepEqual(archived.items.map(({id,path,revision})=>({id,path,revision})),
+    [{id:published.id,path,revision:published.revision}]);
+  assert.deepEqual(await readFile(file),firstBytes);
+  await openWorkspace(currentPath);
+  await assertCurrent();
+  console.log('Archive restore: verified occupied target refusal, inactive linked reference, unchanged source bytes and preserved current draft.');
 
   const secondSave = await save(recovered.draft.sequence);
   assert.notEqual(secondSave.revision,published.revision);
@@ -558,7 +614,6 @@ if (expectedInstallerHash) {
   console.log(JSON.stringify({predecessor, version:expectedVersion, sourceCommit, installerSHA256:expectedInstallerHash, exactColdReadback:true, repeatedInstallPreservedData:true, ordinaryUninstallPreservedWorkspace:true}));
   process.exit(0);
 }
-if (predecessor === 'fresh') await verifyLinkedSaveRestart();
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
 payloadCase = 'untrusted';
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
@@ -634,4 +689,4 @@ assert.equal(sha(await readFile(backup)),sha(independentBytes));
 assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
 await quitNext();
 await uninstallNext();
-console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
+console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',archiveRestorePreservedDraft:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
