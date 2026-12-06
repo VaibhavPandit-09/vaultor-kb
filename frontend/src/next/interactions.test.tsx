@@ -308,6 +308,49 @@ it('offers a reset when saved-content matching is the only changed search option
  expect(screen.getByRole('searchbox',{name:'Search items'})).toHaveProperty('placeholder','Search titles…');
  expect(screen.queryByRole('button',{name:'Clear search and filters'})).toBeNull();
 });
+it('keeps unprotected edits in the old workspace and commits them before a successful switch',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ const picker=vi.mocked((await import('@tauri-apps/plugin-dialog')).open);
+ picker.mockClear();picker.mockResolvedValue('new-fixture');
+ let refuseDraft=true,switched=false;
+ const order:string[]=[];
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='draft'){
+   expect(switched).toBe(false);
+   expect(r.title).toBe('Important edit in old workspace');
+   order.push('draft');
+   if(refuseDraft)throw Error('Disk full in old workspace');
+   return {sequence:r.sequence};
+  }
+  if(r.kind==='commitDraft'){expect(switched).toBe(false);order.push('commit');return {revision:2};}
+  if(r.kind==='session'&&r.path==='fixture')order.push('receipt');
+  if(r.kind==='open'){order.push('open');switched=true;return {path:'new-fixture',settings:{theme:'light'},collections:[]};}
+  if(switched&&r.kind==='snapshot')return {path:'new-fixture',settings:{theme:'light'},collections:[]};
+  if(switched&&r.kind==='list')return {items:rows(20),total:3,next:null};
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Note title 1'}));
+ const title=screen.getByRole('textbox',{name:'Note title 1'});
+ fireEvent.change(title,{target:{value:'Important edit in old workspace'}});
+ fireEvent.keyDown(title,{key:'Enter'});
+ const workspace=screen.getByRole('button',{name:'Open workspace'});
+ fireEvent.click(workspace);
+ expect(await screen.findByText(/The latest edits aren’t protected yet/)).toBeTruthy();
+ await waitFor(()=>expect(workspace).toHaveProperty('disabled',false));
+ expect(order).not.toContain('open');
+ expect(picker).not.toHaveBeenCalled();
+ expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Important edit in old workspace');
+ order.length=0;refuseDraft=false;
+ fireEvent.click(workspace);
+ await screen.findByRole('button',{name:'Note 20'});
+ expect(picker).toHaveBeenCalledTimes(1);
+ expect(order).toEqual(['draft','commit','receipt','open']);
+ expect(screen.queryByRole('textbox',{name:'Editor body'})).toBeNull();
+});
+
 it('resets search when changing workspaces without letting query epochs hide new workspace metadata',async()=>{
  setup(async()=>({items:[{id:'8',title:'Nebula',revision:1,updatedAt:''}],total:1,next:null}));
  const search=await screen.findByRole('searchbox',{name:'Search items'});fireEvent.change(search,{target:{value:'neb'}});await screen.findByRole('button',{name:'Nebula'});

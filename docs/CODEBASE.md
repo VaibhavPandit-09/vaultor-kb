@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Verify the Next workspace switch save barrier
+
+A desktop interaction regression covers a refused draft write before workspace selection: the edited title stays in the old workspace, and retry writes the draft, saved note and old-workspace receipt before switching. This is command-level UI coverage, not Windows restart qualification. Product behavior, release contracts and user Help are unchanged.
+
 ### 2026-12-06 — Track Vaultor Next quality and release evidence
 
 The [quality dossier](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md) tracks data safety, design consistency, physical-display motion, interaction accessibility and exact-installer qualification. It distinguishes prior fixture evidence from unverified native and release gates. No product behavior, architecture or user Help changed.
