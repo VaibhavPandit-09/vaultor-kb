@@ -3,7 +3,7 @@ import { act,fireEvent,render,screen,waitFor,cleanup } from '@testing-library/re
 import {afterEach,expect,it,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
-import type {SearchOptions} from './client';
+import type {Draft, SearchOptions} from './client';
 const nativeInvoke=vi.hoisted(()=>vi.fn(async()=>''));
 vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke}));
 const invoke=vi.hoisted(()=>vi.fn());
@@ -99,6 +99,43 @@ it('warns when recent edits are not protected and clears the warning after a suc
  fireEvent.click(screen.getByRole('button',{name:'Retry saves'}));
  await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull());
  expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Important unsaved title');
+});
+it('resolves one note without requiring a second conflicted note to commit first',async()=>{
+ const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
+ setup(undefined,{version:1,documents:[{id:'1'},{id:'2'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'});
+ const original=invoke.getMockImplementation()!;
+ const drafts=new Map<string,Draft>(),discards:string[]=[],commitAttempts:string[]=[];
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='draft'){drafts.set(r.id,r);return {sequence:r.sequence};}
+  if(r.kind==='drafts')return [...drafts.values()];
+  if(r.kind==='readDraft')return drafts.get(r.id);
+  if(r.kind==='read')return {...await original(r),revision:2};
+  if(r.kind==='commitDraft'){commitAttempts.push(r.id);throw Error('Note revision conflict');}
+  if(r.kind==='discardDraft'){
+   const draft=drafts.get(r.id)!;
+   expect(r.token).toBe(draft.token);expect(r.sequence).toBe(draft.sequence);
+   discards.push(r.id);drafts.delete(r.id);return {};
+  }
+  return original(r);
+ });
+ await screen.findByRole('button',{name:'Note title 2'});
+ for(const n of [1,2]){
+  const label='Note title '+n;
+  fireEvent.click(screen.getByRole('button',{name:label}));
+  const title=screen.getByRole('textbox',{name:label});
+  fireEvent.change(title,{target:{value:'Local change '+n}});
+  fireEvent.keyDown(title,{key:'Enter'});
+ }
+ await waitFor(()=>expect(new Set(commitAttempts)).toEqual(new Set(['1','2'])),{timeout:3000});
+ await screen.findByRole('dialog',{name:'Saved version changed'});
+ fireEvent.click(screen.getByRole('button',{name:'Discard draft and use saved'}));
+ await waitFor(()=>expect(discards).toHaveLength(1));
+ const remaining=discards[0]==='1'?'2':'1';
+ expect(drafts.get(remaining)?.title).toBe('Local change '+remaining);
+ expect(commitAttempts).toHaveLength(2);
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ fireEvent.click(screen.getByRole('button',{name:'Review versions'}));
+ expect(await screen.findByRole('dialog',{name:'Saved version changed'})).toBeTruthy();
 });
 it('opens Settings over the existing note without remounting its editor or changing history',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});

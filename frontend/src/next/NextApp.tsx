@@ -431,7 +431,11 @@ export default function NextApp() {
     await external.protectAll();
     if(!review)return;const {draft,saved}=review;
     const alreadyOpen=panes.includes(draft.id);
-    if(choice!=='park'&&(alreadyOpen||choice==='restore'))for(const id of session.ids())if(id!==draft.id)await session.flush(id);
+    if(choice!=='park'&&(alreadyOpen||choice==='restore'))for(const id of session.ids()){
+      if(id===draft.id)continue;
+      // A different note's conflict must keep its journal, not block this review.
+      if(session.status(id)==='conflict')await session.protect(id);else await session.flush(id);
+    }
     await session.park(draft.id);
     if(choice==='park'){setPanes(old=>old.filter(id=>id!==draft.id));}
     else{
