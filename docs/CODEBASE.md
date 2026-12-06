@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Verify Windows candidate signatures before private handoff
+
+The local verifier binds the staged source, version, bytes and feed to the approved checkout and public signer fingerprint, then delegates Ed25519 signature verification to Minisign. Disposable signer tests reject a different key and altered bytes even when the metadata digest is updated. A disposable signature from the locked Tauri CLI also verified in Minisign. This adds no publishing path or product behavior.
+
 ### 2026-12-06 — Check approved Windows source before staging
 
 The Windows staging script now checks independently supplied source and version approvals against a clean checkout, the package lock and the Tauri configurations. Its check-only mode runs before a build without reading installer artifacts. A temporary Git fixture exercises mismatches and passes fabricated staged metadata and bytes through the exact-installer identity check. Product and Help behavior remain unchanged.

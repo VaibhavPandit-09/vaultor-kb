@@ -11,6 +11,11 @@ export async function qualificationIdentity(args) {
   const dir = resolve(input);
   if (args.length === 2) return {predecessor, dir, version: '0.28.0'};
 
+  await verifyWindowsArtifact(dir, installerHash, version, sourceCommit);
+  return {predecessor, dir, installerHash, version, sourceCommit};
+}
+
+export async function verifyWindowsArtifact(dir, installerHash, version, sourceCommit, {staged = false} = {}) {
   assert.match(installerHash, /^[a-f0-9]{64}$/, 'Expected installer SHA-256 must be explicit');
   assert.match(version, /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, 'Expected release version must be explicit');
   assert.match(sourceCommit, /^[a-f0-9]{40}$/, 'Expected source commit must be explicit');
@@ -18,9 +23,10 @@ export async function qualificationIdentity(args) {
   assert.equal(record.version, version, 'Candidate provenance version mismatch');
   assert.equal(record.tag, 'v'+version, 'Candidate provenance tag mismatch');
   assert.equal(record.sourceCommit, sourceCommit, 'Candidate provenance source mismatch');
-  assert.equal(record.installer, 'Vaultor-Next-'+version+'-windows-x64-setup.exe', 'Candidate provenance installer name mismatch');
+  const installer = 'Vaultor-Next-'+version+'-windows-x64-setup.exe';
+  assert.equal(record.installer, installer, 'Candidate provenance installer name mismatch');
   assert.equal(record.sha256, installerHash, 'Candidate provenance digest mismatch');
-  const actual = createHash('sha256').update(await readFile(join(dir, 'first.exe'))).digest('hex');
+  const actual = createHash('sha256').update(await readFile(join(dir, staged ? installer : 'first.exe'))).digest('hex');
   assert.equal(actual, installerHash, 'Candidate installer bytes do not match the approved SHA-256');
-  return {predecessor, dir, installerHash, version, sourceCommit};
+  return installer;
 }
