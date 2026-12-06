@@ -252,6 +252,30 @@ it('opens results without losing query context, restores the prior browse page a
  fireEvent.change(screen.getByRole('searchbox',{name:'Search items'}),{target:{value:'failure'}});await screen.findByText('Error: Search unavailable');expect(screen.queryByRole('button',{name:'Note 4'})).toBeNull();expect(screen.queryByRole('textbox',{name:'Editor body'})).toBeNull();
 });
 
+it('clears search with Escape without leaving the current Recent view',async()=>{
+ setup(async r=>r.options?.view==='recent'?{items:[{id:'12',title:r.options.query?'Filtered recent':'Recent note',revision:1,updatedAt:''}],total:1,next:null}:{items:[],total:0,next:null});
+ await screen.findByRole('button',{name:'Note 1'});
+ fireEvent.click(within(document.querySelector<HTMLElement>('.sidebar-primary')!).getByRole('button',{name:'Recent'}));
+ await screen.findByRole('button',{name:'Recent note'});
+ const search=screen.getByRole('searchbox',{name:'Search items'});
+ search.focus();fireEvent.change(search,{target:{value:'filter'}});
+ await screen.findByRole('button',{name:'Filtered recent'});
+ fireEvent.keyDown(document,{key:'Escape'});
+ await screen.findByRole('button',{name:'Recent note'});
+ expect(search).toHaveProperty('value','');
+ expect(screen.getByRole('heading',{name:'Recents',level:1})).toBeTruthy();
+ fireEvent.keyDown(document,{key:'Escape'});
+ expect(document.activeElement).toBe(screen.getByRole('button',{name:'Recent note'}));
+});
+it('offers a reset when saved-content matching is the only changed search option',async()=>{
+ setup();await screen.findByRole('button',{name:'Note 1'});
+ fireEvent.click(screen.getByRole('button',{name:'Search options'}));
+ fireEvent.change(screen.getByRole('combobox',{name:'Search text'}),{target:{value:'content'}});
+ fireEvent.keyDown(document,{key:'Escape'});
+ fireEvent.click(screen.getByRole('button',{name:'Clear search and filters'}));
+ expect(screen.getByRole('searchbox',{name:'Search items'})).toHaveProperty('placeholder','Search titles…');
+ expect(screen.queryByRole('button',{name:'Clear search and filters'})).toBeNull();
+});
 it('resets search when changing workspaces without letting query epochs hide new workspace metadata',async()=>{
  setup(async()=>({items:[{id:'8',title:'Nebula',revision:1,updatedAt:''}],total:1,next:null}));
  const search=await screen.findByRole('searchbox',{name:'Search items'});fireEvent.change(search,{target:{value:'neb'}});await screen.findByRole('button',{name:'Nebula'});

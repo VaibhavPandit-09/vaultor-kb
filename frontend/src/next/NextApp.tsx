@@ -65,7 +65,7 @@ import { collectionPaths } from './collections';
 import { ResourceRow } from './LibraryList';
 import RecoveryReview from './RecoveryReview';
 import SearchBar from './SearchBar';
-import {defaultCriteria,isFiltered,type Criteria} from './searchState';
+import {clearSearchControls,defaultCriteria,isFiltered,searchControlsChanged,type Criteria} from './searchState';
 import {useStableEvent} from './useStableEvent';
 import type {ListCursor,SearchCursor} from './client';
 import LinkedSources from './LinkedSources';
@@ -431,7 +431,7 @@ export default function NextApp() {
     return()=>{clearTimeout(timer);cancelled=true;};
   },[criteria,requestPage]);
   useEffect(()=>{if(!queryBusy){setShowLoading(false);return;}const timer=setTimeout(()=>setShowLoading(true),180);return()=>clearTimeout(timer);},[queryBusy]);
-  useEscapeLayer({active:screen==='resources'&&!panes.length&&(searchFocused||(listOwnsFocus&&isFiltered(criteria))),priority:125,restoreFocusOnEscape:false,close:()=>{if(criteria.query.length||isFiltered(criteria))changeCriteria(defaultCriteria);else focusRow();}});
+  useEscapeLayer({active:screen==='resources'&&!panes.length&&(searchFocused||(listOwnsFocus&&searchControlsChanged(criteria))),priority:125,restoreFocusOnEscape:false,close:()=>{if(searchControlsChanged(criteria))changeCriteria(clearSearchControls(criteria));else focusRow();}});
   const resolve=(choice:'restore'|'discard'|'park')=>void run(async()=>{
     if(!review)return;const {draft,saved}=review;
     setReview(current=>current?.draft===draft?{...current,error:undefined}:current);

@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Keep search reset inside the current destination
+
+Vaultor Next separates controls the user can reset from the active result destination. Escape and the clear button now share the same reset, preserving the view and including saved-content matching even before typing. Search routes, the default Library cursor policy, and catalogue scope are unchanged. Next Help and desktop regressions cover the behavior.
+
 ### 2026-12-06 — Isolate desktop resize gestures
 
 Sidebar and pane separators now finish or cancel a drag only for the pointer that started it. Sidebar preview applies to the enclosing shell and rolls back on window blur. Pane reading anchors, keyboard sizing, travel bounds and stored widths are unchanged. Next Help covers cancellation. Focused pointer regressions exercise competing events and interrupted drags; the catalogue remains unchanged.
