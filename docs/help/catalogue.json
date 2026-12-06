@@ -2094,7 +2094,7 @@
     {
       "id": "next-foundation",
       "name": "Vaultor Next for Windows",
-      "description": "Windows Vaultor Next uses a Rust workspace for managed notes, files, protected drafts, saved search, organization and portable transfers. It preserves authorized linked originals and provides separate optional HTTPS hosting. The first Windows installation over Electron resets verified legacy managed data. Future signed Next updates preserve the new workspace.",
+      "description": "Windows Vaultor Next uses a Rust workspace for managed notes, files, protected drafts, saved search, organization and portable transfers. It preserves authorized linked originals and provides separate optional HTTPS hosting. The first Windows installation over Electron resets verified legacy managed data. Future signed Next updates preserve the new workspace and show the target version’s release notes before installation when available.",
       "article": "next-foundation",
       "areas": [
         "Platforms",
@@ -2105,6 +2105,7 @@
         "Vaultor Next"
       ],
       "tasks": [
+        "Read Windows update release notes and check GitHub release history before installing",
         "Create edit and recover a note after an unexpected close",
         "Review competing saved and protected versions",
         "Browse thousands of notes and organize collection memberships",

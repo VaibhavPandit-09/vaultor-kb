@@ -501,7 +501,7 @@ await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verificatio
 payloadCase = 'untrusted';
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
 payloadCase = 'valid';
-assert.equal(await app.invoke('stage_next_update'),'0.28.1');
+assert.deepEqual(await app.invoke('stage_next_update'), {version:'0.28.1', notes:null});
 console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
 const debugPort = app.number;
 const previousPid = app.child.pid;

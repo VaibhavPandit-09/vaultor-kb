@@ -9,6 +9,7 @@ Read [the agent-owned release process](../docs/desktop/RELEASE-PROCESS.md) befor
 - Source commit pushed and immutable version tag matches it.
 - Draft assets verified by `npm --prefix desktop run publish:release`; no overwrites.
 - Both Windows x64 and Mac arm64 pairs ready for a complete release; partial platforms explicitly labeled.
+- Windows Next shows the target version’s plain-English GitHub release body before installation. Check exact-asset direct and skipped-version offers, missing-note fallback, required-action notices in GitHub history, and separate installer signature enforcement.
 - Published release notes and URL provided to the user; current guides and release ledgers reflect actual results.
 
 No CI auto-publishing or paid signing is configured. Built-in GitHub discovery permits bounded credential-free asset redirects and verifies original-key platform pairs; custom feeds reject redirects. Installed Windows uses Update and restart; manual pair import is Advanced. Missing native access/signing identity is a blocker, never a reason to fabricate artifacts or bypass verification.

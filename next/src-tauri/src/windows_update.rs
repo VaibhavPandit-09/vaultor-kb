@@ -18,6 +18,8 @@ pub struct StagedUpdate(Mutex<Option<(Update, Vec<u8>)>>);
 struct Release {
     draft: bool,
     prerelease: bool,
+    tag_name: String,
+    body: Option<String>,
     assets: Vec<Asset>,
 }
 
@@ -79,8 +81,14 @@ pub fn next_update_info(app: AppHandle) -> (String, bool) {
     (app.package_info().version.to_string(), available(&app))
 }
 
+#[derive(serde::Serialize)]
+pub struct UpdateOffer {
+    version: String,
+    notes: Option<String>,
+}
+
 #[tauri::command]
-pub async fn stage_next_update(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, String> {
     if !available(&app) {
         return Err("Updates are available in the installed Windows release".into());
     }
@@ -105,16 +113,19 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<String>, String>
     #[cfg(feature = "qualification-feed")]
     let endpoint = disposable_endpoint()?;
     #[cfg(not(feature = "qualification-feed"))]
-    let endpoint = {
+    let (endpoint, tag, body) = {
         let catalog = Url::parse(&format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=30")).map_err(problem)?;
         let releases: Vec<Release> = serde_json::from_slice(&read_bounded(&client, catalog, 2 * 1024 * 1024).await?)
             .map_err(problem)?;
         let selected = releases.into_iter()
             .filter(|release| !release.draft && !release.prerelease)
-            .flat_map(|release| release.assets)
-            .find(|asset| asset.name == MANIFEST && github_asset(&asset.browser_download_url));
+            .find_map(|release| {
+                let asset = release.assets.into_iter()
+                    .find(|asset| asset.name == MANIFEST && github_asset(&asset.browser_download_url))?;
+                Some((asset.browser_download_url, release.tag_name, release.body))
+            });
         let Some(selected) = selected else { return Ok(None) };
-        selected.browser_download_url
+        selected
     };
     let updater = app.updater_builder().endpoints(vec![endpoint.clone()]).map_err(problem)?
         .timeout(Duration::from_secs(30)).build().map_err(problem)?;
@@ -130,8 +141,21 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<String>, String>
     let bytes = read_bounded(&client, update.download_url.clone(), MAX_INSTALLER).await?;
     update.verify(&bytes).map_err(problem)?;
     let version = update.version.clone();
+    #[cfg(not(feature = "qualification-feed"))]
+    let notes = {
+        let release_path = format!("/{REPOSITORY}/releases/download/v{version}/");
+        body.filter(|text| {
+            tag == format!("v{version}")
+                && endpoint.path().starts_with(&release_path)
+                && update.download_url.path().starts_with(&release_path)
+                && !text.trim().is_empty()
+                && text.len() <= 16 * 1024
+        })
+    };
+    #[cfg(feature = "qualification-feed")]
+    let notes = None;
     *slot = Some((update, bytes));
-    Ok(Some(version))
+    Ok(Some(UpdateOffer { version, notes }))
 }
 
 #[tauri::command]

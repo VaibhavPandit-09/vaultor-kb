@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Show versioned notes before a Windows update
+
+The native updater returns the staged version and eligible GitHub release body after installer verification. Matching release tag and asset paths bind the displayed body to the staged version. Settings shows the body as inert text and points to GitHub for missing or intervening notes. The installer verification and install command stay separate from the notes. Updated Next Help, catalogue and the release checklist. Exact-asset Windows acceptance remains open.
+
 ### 2026-12-06 — Wait for the installed Next WebView in Windows qualification
 
 The hosted disposable harness checks the packaged app URL and waits for the live Tauri bridge before calling the native updater. The bounded discovery reports observed targets and the last readiness probe. Node syntax and simulated CDP readiness checks passed. See the [quality dossier](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md) for native run evidence. This changes test infrastructure only and does not affect Help.

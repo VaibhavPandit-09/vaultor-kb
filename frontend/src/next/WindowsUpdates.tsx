@@ -1,15 +1,20 @@
 import {useEffect,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 
+type UpdateOffer = {version:string; notes:string|null};
+const releaseHistory = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases';
+
 export default function WindowsUpdates({install}:{install?:(version:string)=>Promise<void>}) {
   const [application,setApplication]=useState('Vaultor Next · Tauri / Rust / SQLite');
   const [available,setAvailable]=useState(false);
   const [busy,setBusy]=useState(false);
-  const [version,setVersion]=useState<string>();
+  const [currentVersion,setCurrentVersion]=useState('');
+  const [offer,setOffer]=useState<UpdateOffer|null>(null);
   const [status,setStatus]=useState('');
 
   useEffect(()=>{
     void invoke<[string,boolean]>('next_update_info').then(([current,installed])=>{
+      setCurrentVersion(current);
       setApplication(`Vaultor Next ${current}${installed?'':' · development'}`);
       setAvailable(installed);
     }).catch(()=>{});
@@ -17,12 +22,12 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
 
   async function check() {
     setBusy(true);
-    setVersion(undefined);
+    setOffer(null);
     setStatus('Checking for a signed Windows update…');
     try {
-      const next=await invoke<string|null>('stage_next_update');
-      if(next) setVersion(next);
-      setStatus(next?`Vaultor Next ${next} is verified and ready.`:'No newer Windows update is available.');
+      const next=await invoke<UpdateOffer|null>('stage_next_update');
+      setOffer(next);
+      setStatus(next?`The Vaultor Next ${next.version} installer is verified and ready.`:'No newer Windows update is available.');
     } catch(error) {
       setStatus(String(error));
     } finally {
@@ -40,8 +45,15 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
     <div>{application}</div>
     {available&&install&&<>
       <button type="button" className="settings-action" disabled={busy} onClick={()=>void check()}>Check for updates</button>
-      {version&&<button type="button" className="settings-action" disabled={busy} onClick={()=>void apply(version)}>Update and restart</button>}
       {status&&<div role="status">{status}</div>}
+      {offer&&<section aria-label={`Release notes for ${offer.version}`}>
+        <h3>Release notes for {offer.version}</h3>
+        {offer.notes
+          ? <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{offer.notes}</p>
+          : <p>Release notes for this version are unavailable here.</p>}
+        <p>This screen shows notes for the target version only. For changes after {currentVersion} through {offer.version}, see GitHub Releases at {releaseHistory}.</p>
+        <button type="button" className="settings-action" disabled={busy} onClick={()=>void apply(offer.version)}>Update and restart</button>
+      </section>}
     </>}
   </div>;
 }
