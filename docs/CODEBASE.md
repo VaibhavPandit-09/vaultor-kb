@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Wait for the installed Next WebView in Windows qualification
+
+The hosted disposable harness checks the packaged app URL and waits for the live Tauri bridge before calling the native updater. The bounded discovery reports observed targets and the last readiness probe. Node syntax and simulated CDP readiness checks passed. See the [quality dossier](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md) for native run evidence. This changes test infrastructure only and does not affect Help.
+
 ### 2026-12-06 — Keep the fresh Windows signing rehearsal isolated
 
 Qualification builds require a loopback updater feed. Routine hosted qualification uses a clean Windows profile and tests changed-byte and wrong-key refusal with disposable keys. Production configuration and the pinned updater key stay in force. The release guide records the Windows-first clean-reinstall decision, protected custody prerequisites and the versioned Mac handoff. Existing user Help describes the current public update path and needs no change for this fixture-only batch. Cloud Linux checks passed actionlint, Node syntax and Help validation. Two local disposable Tauri keys produced distinct detached signatures over identical bytes. The follow-up Minisign probe accepted each signer’s own signature and refused mismatched keys and altered bytes. Windows fixture generation passed, and the fresh-install qualification script exited 1 with its detailed log unavailable. The quality dossier records the exact source and run. The release guide now requires plain-English, versioned changelogs in the Windows pre-install view and on GitHub, with the clean-reinstall notice and intervening version history.

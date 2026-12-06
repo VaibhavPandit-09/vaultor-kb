@@ -79,21 +79,76 @@ async function port() {
   return number;
 }
 
+function isNextPage(url) {
+  return (url.origin === 'http://tauri.localhost' || url.origin === 'https://tauri.localhost') &&
+    url.pathname === '/next.html';
+}
+
 async function connect(number, electron) {
+  const deadline = performance.now() + 60_000;
   let seen = [];
-  const endpoint = await eventually(async () => {
-    const entries = await (await fetch('http://127.0.0.1:'+number+'/json/list', {signal:AbortSignal.timeout(1000)})).json();
-    seen = entries.map(({type,url})=>({type,url}));
-    return entries.find(value => value.type === 'page' && (electron ? value.url.startsWith('vaultor://app/') : value.url.includes('next.html')))?.webSocketDebuggerUrl;
-  }, electron?'installed Electron renderer':'installed Next WebView').catch(error=>{
-    throw Error(error.message+'; reported targets '+JSON.stringify(seen));
-  });
-  const socket = new WebSocket(endpoint);
-  await new Promise((done, fail) => {socket.addEventListener('open', done, {once:true}); socket.addEventListener('error', fail, {once:true})});
+  let lastError;
+  while (performance.now() < deadline) {
+    const timeout = () => Math.max(1, Math.min(1000, Math.ceil(deadline - performance.now())));
+    try {
+      const response = await fetch('http://127.0.0.1:'+number+'/json/list', {signal:AbortSignal.timeout(timeout())});
+      if (!response.ok) throw Error('CDP target discovery returned HTTP '+response.status);
+      const entries = await response.json();
+      seen = entries.map(({id,type,url})=>({id,type,url}));
+      for (const target of entries) {
+        if (performance.now() >= deadline) break;
+        if (target.type !== 'page' || !target.webSocketDebuggerUrl) continue;
+        const url = new URL(target.url);
+        if (!(electron ? url.href.startsWith('vaultor://app/') : isNextPage(url))) continue;
+        const endpoint = new URL(target.webSocketDebuggerUrl);
+        if (endpoint.origin !== 'ws://127.0.0.1:'+number) throw Error('CDP target is outside the fixture debugger');
+        const socket = new WebSocket(endpoint);
+        let ready = false;
+        try {
+          await new Promise((done, fail) => {
+            const signal = AbortSignal.timeout(timeout());
+            signal.addEventListener('abort', () => fail(Error('CDP socket open timed out')), {once:true});
+            socket.addEventListener('open', done, {once:true,signal});
+            socket.addEventListener('error', () => fail(Error('CDP socket open failed')), {once:true,signal});
+          });
+          const app = debuggerClient(number, socket);
+          if (!electron) {
+            // Discovery can expose a page while its main document or Tauri initialization is still changing.
+            const state = await app.evaluate(`({
+              url: location.href,
+              document: document.readyState,
+              bridge: typeof window.__TAURI_INTERNALS__?.invoke
+            })`, timeout());
+            if (!isNextPage(new URL(state.url)) || state.bridge !== 'function') {
+              throw Error('Target '+target.id+' is not ready: '+JSON.stringify(state));
+            }
+          }
+          ready = true;
+          return app;
+        } catch (error) {
+          lastError = error.message;
+        } finally {
+          if (!ready) socket.close();
+        }
+      }
+    } catch (error) {
+      lastError = error.message;
+    }
+    await delay(250);
+  }
+  const label = electron ? 'installed Electron renderer' : 'installed Next WebView and Tauri bridge';
+  throw Error('Timed out waiting for '+label+' on port '+number+
+    '; reported targets '+JSON.stringify(seen)+'; last probe: '+(lastError ?? 'no matching page'));
+}
+
+function debuggerClient(number, socket) {
   let sequence = 0;
-  const evaluate = expression => new Promise((done, fail) => {
+  const evaluate = (expression, timeoutMs = 30_000) => new Promise((done, fail) => {
     const id = ++sequence;
-    const timeout = setTimeout(() => {socket.removeEventListener('message', response); fail(Error('CDP request timed out'))}, 30000);
+    const timeout = setTimeout(() => {
+      socket.removeEventListener('message', response);
+      fail(Error('CDP request timed out'));
+    }, timeoutMs);
     function response(event) {
       const payload = JSON.parse(event.data);
       if (payload.id !== id) return;
@@ -301,6 +356,7 @@ if (!expectedInstallerHash) {
   delete process.env.VAULTOR_QUALIFICATION_UPDATE_PORT;
   const withoutFeed = await attach(exe);
   await assert.rejects(()=>withoutFeed.invoke('stage_next_update'), /requires a loopback feed port/);
+  console.log('The installed disposable updater refused a missing loopback feed port.');
   await withoutFeed.evaluate("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('close_next',{quit:true}),10);true");
   await eventually(()=>installedPids().length===0, 'closed fixture without loopback configuration');
   withoutFeed.socket.close();
