@@ -9,6 +9,7 @@ use vaultor_next::transfers::Transfers;
 const REPOSITORY: &str = "VaibhavPandit-09/vaultor-kb";
 const MANIFEST: &str = "vaultor-next-windows-update.json";
 const MAX_INSTALLER: usize = 128 * 1024 * 1024;
+const MAX_RELEASE_NOTES: usize = 16 * 1024;
 
 #[derive(Default)]
 pub struct StagedUpdate(Mutex<Option<(Update, Vec<u8>)>>);
@@ -149,11 +150,13 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, St
                 && endpoint.path().starts_with(&release_path)
                 && update.download_url.path().starts_with(&release_path)
                 && !text.trim().is_empty()
-                && text.len() <= 16 * 1024
+                && text.len() <= MAX_RELEASE_NOTES
         })
     };
     #[cfg(feature = "qualification-feed")]
-    let notes = None;
+    let notes = update.body.as_ref()
+        .filter(|text| !text.trim().is_empty() && text.len() <= MAX_RELEASE_NOTES)
+        .cloned();
     *slot = Some((update, bytes));
     Ok(Some(UpdateOffer { version, notes }))
 }

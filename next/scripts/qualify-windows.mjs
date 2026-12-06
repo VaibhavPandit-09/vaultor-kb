@@ -348,6 +348,7 @@ function installedPids() {
   return values ? values.split(/\s+/).map(Number) : [];
 }
 let payloadCase = 'tampered';
+let feedNotes;
 if (!expectedInstallerHash) {
   const nextPayload = await readFile(join(dir,'second.exe'));
   const nextSig = (await readFile(join(dir,'second.exe.sig'),'utf8')).trim();
@@ -365,6 +366,7 @@ if (!expectedInstallerHash) {
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify({
         version:'0.28.1',
+        notes:feedNotes,
         platforms:{'windows-x86_64':{signature:payloadCase==='untrusted'?untrustedSig:nextSig,url:'http://127.0.0.1:'+feed.address().port+'/second.exe'}},
       }));
     } else if(req.url === '/second.exe') {
@@ -501,11 +503,50 @@ await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verificatio
 payloadCase = 'untrusted';
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
 payloadCase = 'valid';
-assert.deepEqual(await app.invoke('stage_next_update'), {version:'0.28.1', notes:null});
+await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library before updater review');
+const clickButton = name => app.evaluate(`(() => {
+  const button = [...document.querySelectorAll('button')].find(button =>
+    !button.disabled && button.textContent.trim() === ${JSON.stringify(name)});
+  if (!button) return false;
+  button.click();
+  return true;
+})()`);
+await app.evaluate("document.querySelector('button[title=Settings]').click()");
+await eventually(() => clickButton('Application and Storage'), 'installed Application and Storage section');
+
+const readOffer = () => app.evaluate(`(() => {
+  const section = document.querySelector('section[aria-label="Release notes for 0.28.1"]');
+  if (!section) return null;
+  return {
+    paragraphs: [...section.querySelectorAll('p')].map(paragraph => paragraph.textContent),
+    containsMarkup: Boolean(section.querySelector('strong, a')),
+    canInstall: [...section.querySelectorAll('button')].some(button =>
+      !button.disabled && button.textContent.trim() === 'Update and restart'),
+  };
+})()`);
+await eventually(() => clickButton('Check for updates'), 'check from installed Windows Settings');
+const missing = await eventually(readOffer, 'pre-install offer with absent notes');
+assert(missing.canInstall);
+assert(missing.paragraphs.includes('Release notes for this version are unavailable here.'));
+const history = missing.paragraphs.find(text => text.endsWith('https://github.com/VaibhavPandit-09/vaultor-kb/releases'));
+assert.match(history ?? '', /target version only.*after 0\.28\.0 through 0\.28\.1/);
+
+feedNotes = 'You can reopen saved fixture notes.\n<strong>Literal fixture text</strong>';
+await eventually(() => clickButton('Check for updates'), 'refresh signed offer with target notes');
+const withNotes = await eventually(async () => {
+  const offer = await readOffer();
+  return offer?.canInstall && offer.paragraphs.includes(feedNotes) && offer;
+}, 'literal target-version notes before install');
+assert(!withNotes.containsMarkup);
+assert(withNotes.paragraphs.includes(history));
+assert(!withNotes.paragraphs.includes('Release notes for this version are unavailable here.'));
+assert.deepEqual(await app.invoke('next_update_info'), ['0.28.0',true]);
+assert(installedPids().includes(app.child.pid));
+console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
 console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
 const debugPort = app.number;
 const previousPid = app.child.pid;
-await app.evaluate("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('install_next_update',{version:'0.28.1'}),10);true");
+assert(await clickButton('Update and restart'));
 await eventually(() => app.child.exitCode !== null, 'updater handed off to installer');
 app.socket.close();
 const relaunched = await eventually(()=>installedPids().find(pid=>pid!==previousPid),'installed updater relaunched the app');
@@ -533,4 +574,4 @@ assert.equal(sha(await readFile(backup)),sha(independentBytes));
 assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
 await quitNext();
 await uninstallNext();
-console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
+console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));

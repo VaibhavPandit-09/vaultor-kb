@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Exercise pre-install notes in the disposable Windows fixture
+
+The qualification-only updater reads synthetic notes from the existing loopback manifest after installer verification. The hosted harness opens installed Settings, checks the missing-notes history and literal target text, then clicks Update and restart before the existing relaunch and data-preservation checks. Production discovery and Help behavior are unchanged. Local harness syntax and three updater component tests passed. Hosted execution and exact release asset verification remain separate evidence.
+
 ### 2026-12-06 — Show versioned notes before a Windows update
 
 The native updater returns the staged version and eligible GitHub release body after installer verification. Matching release tag and asset paths bind the displayed body to the staged version. Settings shows the body as inert text and points to GitHub for missing or intervening notes. The installer verification and install command stay separate from the notes. Updated Next Help, catalogue and the release checklist. Exact-asset Windows acceptance remains open.
