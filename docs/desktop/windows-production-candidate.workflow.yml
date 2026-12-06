@@ -21,7 +21,7 @@ jobs:
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
       github.event.before == 'UNSET_APPROVED_CANDIDATE_SHA' &&
       github.run_attempt == 1
-    environment: vaultor-windows-release
+    environment: Vaultor_windows_release
     runs-on: [self-hosted, Windows, X64, vaultor-approved-one-use]
     timeout-minutes: 55
     defaults:
@@ -30,8 +30,8 @@ jobs:
     env:
       SOURCE_SHA: ${{ github.event.before }}
       # Populate these literals only from the independently approved record.
-      CANDIDATE_VERSION: 'UNSET'
-      APPROVED_SIGNER_SHA256: 'UNSET'
+      CANDIDATE_VERSION: '0.29.0'
+      APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Check protected execution and private staging prerequisites
         run: |

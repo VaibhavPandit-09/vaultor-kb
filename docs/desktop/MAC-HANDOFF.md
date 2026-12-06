@@ -6,6 +6,8 @@ Windows-only 0.25.2 is published; [its ledger](releases/v0.25.2.md) owns deliver
 
 ## Vaultor Next on request
 
+The Windows 0.29.0 candidate uses a fresh Windows updater identity. A macOS handoff still requires version-specific authorization and its own approved macOS update trust and signing setup. Use only the final qualified Windows source record when identifying the companion build.
+
 Start only after authorization for the specific version. In that version's release ledger, record the exact immutable Windows release tag and full commit SHA, the source and installed version used for macOS, and the Windows installer and updater digests before adding assets. Check out the exact release SHA cleanly. If the tag lacks a supported Next macOS build, record the blocker and use a separately reviewed, versioned source handoff. Leave the Windows tag in place.
 
 Build natively on Apple Silicon for `aarch64-apple-darwin`. Record macOS, Xcode/Command Line Tools, Rust, Node/npm, and the locked Tauri build versions. Use separately authorized Developer ID signing and notarization credentials and the updater trust approved for this Next macOS release. Verify app code signing, Gatekeeper assessment, notarization and stapling, installer architecture, updater signature, exact digests, and a disposable install with saved-note recovery, Help, and safe uninstall. Test update behavior if offered for that version.

@@ -1,5 +1,9 @@
 # What's New
 
+## Vaultor Next 0.29.0 — Windows x64
+
+This version requires a one-time manual clean install because the Windows update signing key changed. Quit Vaultor and keep independent backups, linked originals and your existing profile before installing. Later updates show the offered version’s notes in Settings before installation. See GitHub Releases for missing notes or versions you skipped.
+
 ## Vaultor Next 0.28.0 — Windows x64
 
 Vaultor Next uses a Rust workspace and keeps managed notes, drafts and imports together. The first Windows install over Electron replaces the old application and starts a fresh workspace. Keep any exports you want to retain outside the old managed storage. External linked originals and independently exported backups in other folders are retained. Later Next updates preserve the new workspace. [Installation and updates](platforms.md#keep-an-existing-vaultor-installation).

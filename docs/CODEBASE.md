@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Prepare Windows Next 0.29.0 candidate
+
+Synchronized the Next version and bundled Help and pinned the owner-approved Windows updater public key. The hosted fixture still swaps in its disposable signer. Source and signature fixture checks, Help validation and version reconciliation cover this preparation. Exact production installer acceptance remains open.
+
 ### 2026-12-06 — Align Next Library Rename commands
 
 F2 and the row menu use the same single-managed-target rule. On filtered results, an already selected row keeps its selection scope and an unselected row can become the sole target. Dismissing Rename keeps focus on the invoking control when it remains available. The renderer regression reproduces F2 consuming the mixed-selection shortcut before the fix, then covers mixed and linked-only refusal and Escape after opening an eligible target. Library, selection and interactions checks passed (60 tests), and Help validation passed. No host or storage contract changed.
