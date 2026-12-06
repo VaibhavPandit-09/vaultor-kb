@@ -94,7 +94,7 @@ Collection More/right-click menus provide Open, New note here, New child collect
 
 ## Search and filtering
 
-Search notes searches the Library or the selected collection's direct members. Search options switches between titles and titles plus saved content, and between newest-created, recently modified and title A–Z order. It also provides Refresh results.
+Search notes searches the Library or the selected collection's direct members. Search options switches between titles and titles plus saved content, and between newest-created, recently modified and title A–Z order. It also provides Refresh results. While tag choices are loading, the previous query’s choices are hidden. You can still clear a selected filter while waiting.
 
 Words match prefixes, ignoring case and accents. All words must match; punctuation separates words. There are no Boolean, wildcard or fuzzy operators. Queries allow up to 256 characters and 12 words. Only committed text is indexed; pending edits and protected drafts become searchable after saving. Existing M2/M3 notes are indexed automatically on opening the workspace.
 
