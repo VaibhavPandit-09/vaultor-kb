@@ -6,7 +6,7 @@ These desktop interaction capabilities shipped in Windows x64 and Mac Apple Sili
 
 Use resource checkboxes, Ctrl/Cmd-click to toggle, or Shift-click for a displayed range. With the resource list owning focus, Ctrl/Cmd+A selects its current loaded page (up to 100 resources), not all matching pages. Changing page or criteria clears selection. Collections are destinations and are excluded from resource bulk selection.
 
-Bulk controls offer applicable collection membership, tags, pins, partial export and reviewed Move to Trash. Failed targets remain selected so you can inspect them. Delete reviews Trash for the selection; F2 renames one supported selected resource. Editable text, composition and configured app shortcuts take precedence.
+Bulk controls offer applicable collection membership, tags, pins, partial export and reviewed Move to Trash. Failed targets remain selected so you can inspect them. Delete reviews Trash for the selection; In the Next Library, F2 and the row menu offer Rename for one managed resource. Focus an unselected row to target it individually. Editable text, composition and configured app shortcuts take precedence.
 
 ## Copy resource
 

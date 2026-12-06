@@ -8,6 +8,6 @@ In-app Help shows a searchable live reference below this article, derived from t
 
 App navigation, resource-list commands, menus and editor commands have different focus requirements. Ctrl/Cmd+A in a resource list selects the loaded page; in an editor it selects text. Desktop Ctrl/Cmd+C/X/V operates on resources only when the resource list owns focus and applicable scope exists. Cut requires collection contents; paste adds membership to a destination collection.
 
-F2 renames one supported selected resource. Delete reviews Move to Trash. ContextMenu / Shift+F10 opens applicable context menus. Slash opens the editor block menu; `[[` opens resource linking. Arrow keys and Enter work in pickers/menus; Escape closes the deepest active surface before returning focus. The unmodified `?` shortcut opens Shortcuts outside editable fields.
+In the Next Library, F2 and the row menu offer Rename for one managed resource. Focus an unselected row to target it individually. Delete reviews Move to Trash. ContextMenu / Shift+F10 opens applicable context menus. Slash opens the editor block menu; `[[` opens resource linking. Arrow keys and Enter work in pickers/menus; Escape closes the deepest active surface before returning focus. The unmodified `?` shortcut opens Shortcuts outside editable fields.
 
 The live reference covers registered app/navigation/menu commands and desktop resource conventions. It is not an exhaustive list of Tiptap formatting/OS text commands, which retain their context and platform behavior. [Selection](interactions.md), [Editor](notes.md).

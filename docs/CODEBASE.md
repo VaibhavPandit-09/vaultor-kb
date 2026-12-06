@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Align Next Library Rename commands
+
+F2 and the row menu use the same single-managed-target rule. On filtered results, an already selected row keeps its selection scope and an unselected row can become the sole target. Dismissing Rename keeps focus on the invoking control when it remains available. The renderer regression reproduces F2 consuming the mixed-selection shortcut before the fix, then covers mixed and linked-only refusal and Escape after opening an eligible target. Library, selection and interactions checks passed (60 tests), and Help validation passed. No host or storage contract changed.
+
 ### 2026-12-06 — Qualify archive restore around a newer linked draft
 
 The fresh Windows fixture creates its archive before the newer draft, then checks occupied-target refusal and restore to a clean sibling while the newer draft is protected. It explicitly opens the restored workspace to check inactive linked descriptors, returns to the original workspace, and compares the draft and raw source bytes before the existing second Save. Product and Help behavior are unchanged.
