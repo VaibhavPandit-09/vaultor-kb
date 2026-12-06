@@ -649,7 +649,23 @@ export default function NextApp() {
       if(ids.length&&ids.every(id=>!id.startsWith('linked:'))){event.preventDefault();duplicateResources(ids);}
       return;
     }
-    if((event.ctrlKey||event.metaKey)&&['c','x','v'].includes(event.key.toLowerCase())&&criteria.view!=='trash'){event.preventDefault();const key=event.key.toLowerCase();void run(async()=>{if(key==='v'){await pasteResources(collection,snapshot?.path);await refresh();setNotice('Memberships pasted');}else{const ids=selection.state.ids.length?selection.state.ids:id?[id]:[];await copyResources(ids,key==='x'?'cut':'copy',collection,snapshot?.path);setNotice(key==='x'?'Memberships marked for move':'Resource identities copied');}},false);return;}
+    const clipboardKey=event.key.toLowerCase();
+    if((event.ctrlKey||event.metaKey)&&criteria.view!=='trash'&&
+      (clipboardKey==='c'||(collection&&(clipboardKey==='x'||clipboardKey==='v')))){
+      event.preventDefault();
+      void run(async()=>{
+        if(clipboardKey==='v'){
+          await pasteResources(collection,snapshot?.path);
+          await refresh();
+          setNotice('Memberships pasted');
+        }else{
+          const ids=selection.state.ids.length?selection.state.ids:id?[id]:[];
+          await copyResources(ids,clipboardKey==='x'?'cut':'copy',collection,snapshot?.path);
+          setNotice(clipboardKey==='x'?'Memberships marked for move':'Resource identities copied');
+        }
+      },false);
+      return;
+    }
     if(event.key==='F2'&&id&&criteria.view!=='trash'){
       const target=renameTarget(contextSelection(selection.state,order,id).ids);
       if(target){event.preventDefault();selection.context(target);renameResource(target);}

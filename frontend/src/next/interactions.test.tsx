@@ -478,6 +478,32 @@ it('returns from Help to the active workspace and lets Library search dismiss He
 
 it('keeps the surviving managed editor mounted when its first sibling closes',async()=>{setup();await screen.findByRole('button',{name:'Note 1'});fireEvent.click(screen.getByRole('button',{name:'Note 1'}));await screen.findByRole('textbox',{name:'Editor body'});fireEvent.click(screen.getByRole('button',{name:'Split active note'}));await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));const surviving=screen.getAllByRole('textbox',{name:'Editor body'})[1];fireEvent.click(screen.getAllByRole('button',{name:'Close pane'})[0]);await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(1));expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(surviving);});
 
+it('leaves Cut and Paste unclaimed outside a collection while Copy still uses the selection',async()=>{
+ setup();
+ const note=await screen.findByRole('button',{name:'Note 1'});
+ const checkbox=screen.getByRole('checkbox',{name:'Select Note 1'});
+ fireEvent.click(checkbox);
+ checkbox.focus();
+ expect(fireEvent.keyDown(checkbox,{key:'x',ctrlKey:true})).toBe(true);
+ expect(fireEvent.keyDown(checkbox,{key:'v',ctrlKey:true})).toBe(true);
+ expect(document.activeElement).toBe(checkbox);
+ expect((checkbox as HTMLInputElement).checked).toBe(true);
+ expect(invoke.mock.calls.filter(([r])=>r.kind==='media'&&['copy','paste'].includes(r.request?.op))).toEqual([]);
+ expect(fireEvent.keyDown(checkbox,{key:'c',ctrlKey:true})).toBe(false);
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'media',workspace:'fixture',request:{op:'copy',ids:['1'],mode:'copy',collection:null}}));
+ expect(note.isConnected).toBe(true);
+});
+
+it('keeps Cut and Paste available inside a collection',async()=>{
+ setup(undefined,{version:1,documents:[],activePane:0,ratio:50,browse:{screen:'resources',collection:'destination',criteria:{query:'',content:false,order:'created'}},sidebar:true,companion:'shortcuts'});
+ const note=await screen.findByRole('button',{name:'Note 1'});
+ nativeInvoke.mockImplementationOnce(async()=> 'test-receipt');
+ expect(fireEvent.keyDown(note,{key:'v',ctrlKey:true})).toBe(false);
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'media',workspace:'fixture',request:{op:'paste',receipt:'test-receipt',collection:'destination'}}));
+ expect(fireEvent.keyDown(note,{key:'x',ctrlKey:true})).toBe(false);
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'media',workspace:'fixture',request:{op:'copy',ids:['1'],mode:'cut',collection:'destination'}}));
+});
+
 it('uses native resource copying only while the Library owns clipboard shortcuts',async()=>{
  setup();const a=await screen.findByRole('button',{name:'Note 1'});fireEvent.click(a,{ctrlKey:true});fireEvent.click(screen.getByRole('button',{name:'Note 2'}),{ctrlKey:true});a.focus();fireEvent.keyDown(a,{key:'c',ctrlKey:true});await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'media',workspace:'fixture',request:{op:'copy',ids:['1','2'],mode:'copy',collection:null}}));await waitFor(()=>expect(nativeInvoke).toHaveBeenCalledWith('native_resource',expect.objectContaining({action:'clipboardWriteResource',receipt:'test-receipt'})));
  fireEvent.click(a);const editor=await screen.findByRole('textbox',{name:'Editor body'});const copies=invoke.mock.calls.filter(([r])=>r.kind==='media'&&r.request.op==='copy').length;fireEvent.keyDown(editor,{key:'c',ctrlKey:true});fireEvent.keyDown(editor,{key:'v',ctrlKey:true});expect(invoke.mock.calls.filter(([r])=>r.kind==='media'&&r.request.op==='copy')).toHaveLength(copies);
