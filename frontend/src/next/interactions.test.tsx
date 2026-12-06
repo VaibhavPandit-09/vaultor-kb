@@ -74,6 +74,32 @@ it('unlocks the editor without waiting for a recent activity write',async()=>{
  await waitFor(()=>expect(screen.getByRole('textbox',{name:'Editor body'}).getAttribute('data-locked')).toBe('false'));
  await act(async()=>release());
 });
+it('warns when recent edits are not protected and clears the warning after a successful retry',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ let failure:'draft'|'commitDraft'|null='draft';
+ invoke.mockImplementation(async r=>{
+  if(r.kind===failure)throw Error('Disk full');
+  if(r.kind==='commitDraft')return {revision:2};
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Note title 1'}));
+ const title=screen.getByRole('textbox',{name:'Note title 1'});
+ fireEvent.change(title,{target:{value:'Important unsaved title'}});
+ fireEvent.keyDown(title,{key:'Enter'});
+ expect(await screen.findByText(/The latest edits aren’t protected yet/)).toBeTruthy();
+ expect(screen.queryByText(/stored in a recovery draft/)).toBeNull();
+ failure='commitDraft';
+ fireEvent.click(screen.getByRole('button',{name:'Retry saves'}));
+ expect(await screen.findByText(/stored in a recovery draft/)).toBeTruthy();
+ expect(screen.getByText(/Disk full/)).toBeTruthy();
+ failure=null;
+ fireEvent.click(screen.getByRole('button',{name:'Retry saves'}));
+ await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull());
+ expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Important unsaved title');
+});
 it('opens Settings over the existing note without remounting its editor or changing history',async()=>{
  setup();fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));const editor=await screen.findByRole('textbox',{name:'Editor body'});
  const trigger=screen.getByRole('button',{name:'Settings'});trigger.focus();const back=screen.getByRole('button',{name:'Journey back'}).getAttribute('disabled');fireEvent.click(trigger);

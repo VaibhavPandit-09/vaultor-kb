@@ -30,12 +30,35 @@ it('retains protected conflicts, allows parking and never retries a stale save s
   const s=new EditingSession(()=>{},conflict,invoke as unknown as typeof command);s.adopt(note());s.edit('a',{capture:()=>doc('mine')});
   await expect(s.flushAll()).rejects.toThrow('revision conflict');expect(s.status('a')).toBe('conflict');expect(conflict).toHaveBeenCalledWith('a');
   await expect(s.flushAll()).rejects.toThrow('Saved version changed');expect(calls).toEqual(['draft','commitDraft']);
+  expect(s.saveFailure()).toBe('protected');
+  s.edit('a',{capture:()=>doc('later unsaved change')});
+  expect(s.saveFailure()).toBe('unprotected');
+  await s.protect('a');expect(s.saveFailure()).toBe('protected');
   await s.park('a');expect(s.get('a')).toBeUndefined();expect(calls).not.toContain('discardDraft');
 });
 it('does not discard an old durable draft after protection failure',async()=>{
   vi.useFakeTimers();const invoke=vi.fn(async()=>{throw Error('disk full');});
   const s=new EditingSession(()=>{},()=>{},invoke as unknown as typeof command);s.adopt(note());s.edit('a',{capture:()=>doc('unsent')});
   await expect(s.flushAll()).rejects.toThrow('disk full');expect(s.dirty('a')).toBe(true);expect(s.status('a')).toBe('failed');
+});
+
+it('distinguishes a retained older draft from protection of the latest edit',async()=>{
+  vi.useFakeTimers();
+  let failDraft=false;
+  const invoke=vi.fn(async(r:{kind:string})=>{
+    if(r.kind==='draft'&&failDraft)throw Error('disk full');
+    if(r.kind==='commitDraft'&&!failDraft)throw Error('commit unavailable');
+    return {revision:2};
+  });
+  const s=new EditingSession(()=>{},()=>{},invoke as unknown as typeof command);
+  s.adopt(note());s.edit('a',{capture:()=>doc('durable')});
+  await expect(s.flush('a')).rejects.toThrow('commit unavailable');
+  expect(s.saveFailure()).toBe('protected');
+  failDraft=true;
+  s.edit('a',{capture:()=>doc('more recent')});
+  await expect(s.flush('a')).rejects.toThrow('disk full');
+  expect(s.saveFailure()).toBe('unprotected');
+  expect(s.get('a')?.content).toEqual(doc('durable'));
 });
 
 it('evicts only inactive clean bodies while keeping shared active views and dirty journals',()=>{vi.useFakeTimers();const s=new EditingSession(()=>{},()=>{});s.adopt(note());s.adopt({...note(),id:'b'});s.adopt({...note(),id:'c'});s.edit('c',{title:'Unsaved'});s.releaseInactive(['a','a']);expect(s.get('a')).toBeDefined();expect(s.get('b')).toBeUndefined();expect(s.get('c')?.title).toBe('Unsaved');s.releaseInactive([]);expect(s.get('a')).toBeUndefined();expect(s.get('c')).toBeDefined();});

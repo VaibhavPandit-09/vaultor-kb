@@ -15,7 +15,15 @@ export class EditingSession {
     const e = this.entries.get(id);
     return !e ? 'saved' : e.conflict ? 'conflict' : e.error ? 'failed' : e.saving ? 'saving' : e.committed === e.sequence ? 'saved' : e.protected === e.sequence ? 'draft protected' : 'pending';
   }
-  failed() { return [...this.entries.values()].some(e => e.error); }
+  saveFailure(): 'unprotected' | 'protected' | null {
+    let failed = false;
+    for (const entry of this.entries.values()) {
+      if (!entry.error && !entry.conflict) continue;
+      if (entry.protected !== entry.sequence) return 'unprotected';
+      failed = true;
+    }
+    return failed ? 'protected' : null;
+  }
   dirty(id: string) { const e = this.entries.get(id); return !!e && e.committed !== e.sequence; }
   adopt(note: Note, draft?: Draft) {
     const entry: Entry = { note, token: draft?.token ?? crypto.randomUUID(), sequence: draft?.sequence ?? 0, committed: 0, protected: draft?.sequence ?? 0, conflict: false };

@@ -108,6 +108,8 @@ In the command palette, **Resources · saved titles** also finds collection and 
 
 Edits are protected after about 250 ms without typing; continuous typing requests protection at least once per second. Disk/processing delays can extend that window. Autosave uses the workspace delay, from 0–1000 ms after typing stops; the default remains 1000 ms. A zero delay still journals before committing. Pending means the newest edit is not yet durable. Draft protected means SQLite has acknowledged it. Saved means the committed note contains it. Ctrl+S, navigation and normal closing flush pending work.
 
+If the latest edits aren’t protected, keep Vaultor open and select **Retry saves**. If it still fails, copy those edits somewhere safe before closing. If the save failed after protection, the latest edits for that save are already in a recovery draft.
+
 After unexpected termination, protected drafts appear in the sidebar footer’s Recovery menu. Open one to compare its text and title with the saved note. Restore draft resumes it. Discard draft and use saved explicitly removes the protected evidence. Keep draft for later closes its editor and retains the draft in Recovery. Unrecorded edits cannot survive a crash or power loss.
 
 If another writer changes the saved revision, autosave refuses to overwrite it and opens the same comparison. Use draft over reviewed saved version is an explicit replacement of that reviewed revision; another concurrent change requires another review. Keep the draft for later if you need manual reconciliation. There is no automatic merge. Both panes stay consistent when a version is chosen.

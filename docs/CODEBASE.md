@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Distinguish save failure from draft protection failure
+
+The Vaultor Next banner checks the latest managed edit sequence against confirmed draft protection. A previously protected version never implies the new edits are safe. Retry and version review still use the existing save/recovery path; no storage, IPC, or catalogue change. Next Help explains the warnings. Regression checks exercise loss of protection, protected commit failure, and successful retry.
+
 ### 2026-12-06 — Keep Recent failures out of the desktop navigation path
 
 Vaultor Next updates Recent in the background and discards superseded replies. A failed lookup or delayed activity write no longer prevents Library rendering, opening a note, or resuming editing. Session protection, workspace storage, and catalogue scope are unchanged. Next Help clarifies the fallback. Focused interaction tests cover a rejected lookup/write and a pending write.
