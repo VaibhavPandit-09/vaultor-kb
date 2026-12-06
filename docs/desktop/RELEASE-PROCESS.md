@@ -29,6 +29,12 @@ Windows x64 is the routine Vaultor Next release gate. Prioritize reliable daily 
 3. Separately approve the exact source and new public-key fingerprint before changing the production pin. Build the candidate away from publish permissions. Retain only the installer, detached signature, digests and exact source provenance for qualification. Verify the clean install and confirm that an installation pinned to the previous identity refuses the fresh signature. Rehearse the subsequent signed update from the new installation, including changed-byte and wrong-key refusal. Use disposable workspaces and compare saved notes, recovery evidence, linked originals and independent backups.
 4. Before any separately authorized publication, record the exact installer and manifest digests, tested source SHA and tag, manual reinstall instructions, and current Windows acceptance gaps. A clean reinstall does not authorize deleting a real profile, linked source or backup. Keep the previous downloads immutable and publish only after exact-source qualification.
 
+#### Versioned Windows changelog
+
+Every Windows release must have a plain-English changelog tied to its version and exact release source. Show it in the Windows updater before the user chooses to install, and publish the same versioned notes on GitHub. Explain what changed, how it affects everyday use, and any user action or material limitation. The signing-identity transition must say clearly that the first release needs a manual clean reinstall, link the installation steps, and explain how to preserve profiles, linked originals, and independent backups. Include that notice on GitHub and in any applicable updater notice without offering automatic installation across signing identities.
+
+When the installed version skips releases, show the intervening entries under their version headings through the target release. Preserve clean-reinstall and other required-action notices in that history. Verify the pre-install view for both a direct update and a skipped-version update before publication.
+
 The existing [Windows fixture workflow](../../.github/workflows/vaultor-next-windows.yml) builds disposable keys and updater artifacts on GitHub-hosted Windows. Fixture binaries require a loopback feed. Routine runs use the clean profile, and historical migration fixtures remain optional. This workflow does not authenticate a production signer.
 
 ## Before building
