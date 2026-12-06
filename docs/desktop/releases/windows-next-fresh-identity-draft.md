@@ -1,6 +1,6 @@
 # Vaultor Next for Windows x64 — release notes draft
 
-Internal review copy. Version and release source are pending approval. This draft describes the changes reviewed at `20bfda1550c938ec8e35527592b10e4a83e84a0a`. The historical [0.28.0 release notes](v0.28.0.md) cover the earlier Electron-to-Tauri transition.
+Internal review copy. Proposed Windows version: **0.29.0**. Start from `5d4121d50462e94200a3fe86eda76265c4055fc7` and prepare a dedicated candidate commit after approving the fresh public signer. Record that candidate commit as the immutable acceptance source. This baseline includes the filtered Library Rename fix and the installed fixture changes reviewed at `20bfda1550c938ec8e35527592b10e4a83e84a0a`. The historical [0.28.0 release notes](v0.28.0.md) cover the earlier Electron-to-Tauri transition.
 
 ## Release text
 

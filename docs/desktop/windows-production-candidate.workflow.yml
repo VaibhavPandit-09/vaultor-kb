@@ -1,0 +1,118 @@
+# Inert review copy. Do not activate while the approval inputs are unset.
+name: "Windows x64 candidate — protected build, no publication"
+
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-release-candidate.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vaultor-windows-release-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    # Replace the sentinel once, with the reviewed candidate SHA immediately before activation.
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'UNSET_APPROVED_CANDIDATE_SHA' &&
+      github.run_attempt == 1
+    environment: vaultor-windows-release
+    runs-on: [self-hosted, Windows, X64, vaultor-approved-one-use]
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      SOURCE_SHA: ${{ github.event.before }}
+      # Populate these literals only from the independently approved record.
+      CANDIDATE_VERSION: 'UNSET'
+      APPROVED_SIGNER_SHA256: 'UNSET'
+    steps:
+      - name: Check protected execution and private staging prerequisites
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'self-hosted' -or
+              $env:SOURCE_SHA -cnotmatch '^[a-f0-9]{40}$' -or
+              $env:CANDIDATE_VERSION -cnotmatch '^\d+\.\d+\.\d+$' -or
+              $env:APPROVED_SIGNER_SHA256 -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Approved execution, source, version and signer are required'
+          }
+          $root = $env:VAULTOR_PRIVATE_CANDIDATE_ROOT
+          if (!$root -or ![IO.Path]::IsPathFullyQualified($root) -or
+              !(Test-Path -LiteralPath $root -PathType Container)) {
+            throw 'Approved private staging is required'
+          }
+          if (Test-Path -LiteralPath (Join-Path $root $env:SOURCE_SHA)) {
+            throw 'Private staging already contains this candidate'
+          }
+          if (Test-Path -LiteralPath candidate-source) { throw 'A fresh private workspace is required' }
+          $null = Get-Command node,npm.cmd,minisign -CommandType Application -ErrorAction Stop
+
+      - name: Check out approved source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          path: candidate-source
+          persist-credentials: false
+
+      - name: Verify source, version and signer pin before building
+        working-directory: candidate-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node next/scripts/stage-windows-release.mjs --check-source $env:SOURCE_SHA $env:CANDIDATE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Source/version preflight failed' }
+          $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json
+          $key = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($config.plugins.updater.pubkey))
+          $lines = $key.TrimEnd() -split '\r?\n'
+          if ($lines.Count -ne 2 -or !$lines[0].StartsWith('untrusted comment:')) { throw 'Invalid public pin' }
+          $packet = [Convert]::FromBase64String($lines[1])
+          if ($packet.Length -ne 42 -or [Text.Encoding]::ASCII.GetString($packet, 0, 2) -cne 'Ed') {
+            throw 'Invalid public key packet'
+          }
+          $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($packet)).ToLowerInvariant()
+          if ($fingerprint -cne $env:APPROVED_SIGNER_SHA256) { throw 'Signer pin differs from approval' }
+          if ((Test-Path Env:CARGO_TARGET_DIR) -or (Test-Path Env:CARGO_BUILD_TARGET_DIR) -or
+              (Test-Path 'next/src-tauri/target')) { throw 'Expected fresh default build output' }
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE -ne 0) { throw 'Next dependency install failed' }
+
+      - name: Build approved production configuration
+        working-directory: candidate-source
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY) -or
+              [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+            throw 'Both protected signing inputs are required'
+          }
+          node next/scripts/stage-windows-release.mjs --check-source $env:SOURCE_SHA $env:CANDIDATE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Source/version recheck failed' }
+          ./next/scripts/build-windows.ps1
+
+      - name: Verify signature and bytes, retain only in private staging
+        working-directory: candidate-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node next/scripts/stage-windows-release.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate staging failed' }
+          $staged = "next/src-tauri/target/release/windows-assets/$env:CANDIDATE_VERSION"
+          $installer = "Vaultor-Next-$env:CANDIDATE_VERSION-windows-x64-setup.exe"
+          $digest = (Get-FileHash -LiteralPath (Join-Path $staged $installer) -Algorithm SHA256).Hash.ToLowerInvariant()
+          $target = Join-Path $env:VAULTOR_PRIVATE_CANDIDATE_ROOT $env:SOURCE_SHA
+          New-Item -ItemType Directory -Path $target -ErrorAction Stop | Out-Null
+          foreach ($file in @($installer, "$installer.sig", 'vaultor-next-windows-update.json',
+                              'windows-release-source.json', 'SHA256SUMS-Windows.txt')) {
+            Copy-Item -LiteralPath (Join-Path $staged $file) -Destination $target
+          }
+          $receipt = node next/scripts/verify-windows-candidate.mjs $target $env:SOURCE_SHA $env:CANDIDATE_VERSION $digest $env:APPROVED_SIGNER_SHA256
+          if ($LASTEXITCODE -ne 0) { throw 'Private staged candidate verification failed' }
+          $receipt | Set-Content -LiteralPath (Join-Path $target 'candidate-verification.json') -Encoding utf8
