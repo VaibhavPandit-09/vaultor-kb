@@ -236,6 +236,16 @@ it('uses modifier/checkbox selection, preserves groups for context menus and res
  fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(screen.queryByText('2 selected · this page only')).toBeNull());
  fireEvent.click(screen.getByRole('checkbox',{name:'Select Note 1'}));expect(screen.getByText('1 selected · this page only')).toBeTruthy();
 });
+it('returns keyboard focus to the Library row when scrolling dismisses its menu',async()=>{
+ setup();const row=await screen.findByRole('button',{name:'Note 1'});
+ row.focus();fireEvent.keyDown(row,{key:'F10',shiftKey:true});
+ const menu=await screen.findByRole('menu');
+ expect(menu.contains(document.activeElement)).toBe(true);
+ fireEvent.scroll(menu);expect(screen.getByRole('menu')).toBe(menu);
+ fireEvent.scroll(row.closest('[data-list-focus]')!);
+ expect(screen.queryByRole('menu')).toBeNull();
+ expect(document.activeElement===row).toBe(true);
+});
 it('owns list shortcuts only, clears on pagination and opens the keyboard-focused resource',async()=>{
  setup();const a=await screen.findByRole('button',{name:'Note 1'});a.focus();fireEvent.keyDown(a,{key:'ArrowDown'});
  await waitFor(()=>expect(document.activeElement).toBe(screen.getByRole('button',{name:'Note 2'})));

@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Preserve focus when a Next context menu scrolls away
+
+If outside scrolling dismisses a Vaultor Next context menu that still owns keyboard focus, its focus returns to the opener without scrolling back. Scrolling inside the menu keeps it open, and outside pointer or window dismissal still does not claim focus. No command, scope or catalogue change. Next Help documents the dismissal behavior. All 44 interaction checks, TypeScript and Help validation passed.
+
 ### 2026-12-06 — Preserve collection expansion during hierarchy search
 
 Vaultor Next’s full Collections Hierarchy shows matching descendants independently of saved expansion. The filtered view omits disclosure controls and ignores expand/collapse keys so it cannot silently change expansion for browsing. Clearing the query restores the prior branch expansion. Existing filtering, page scope, collection state and catalogue are unchanged. Browser and desktop-state tests, TypeScript and Help validation passed.

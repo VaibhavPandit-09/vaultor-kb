@@ -90,7 +90,7 @@ Selection is scoped to the current page and collection. Changing either clears i
 
 Add to collection, Move to collection and Remove from this collection use one shared dialog for one or many notes. Type to find a destination; use Down to enter the results, then Enter/Space to choose. Move and Remove appear only when browsing a collection. The entire operation commits together or leaves memberships unchanged. Already-present or absent memberships are safe no-ops; no note content or other memberships are removed.
 
-Collection More/right-click menus provide Open, New note here, New child collection and Rename or move. Collection arrows navigate visible branches; Left/Right collapse or expand. Right-click blank Library space for New note, collection actions, page selection and Refresh. Unimplemented features are not listed.
+Collection More/right-click menus provide Open, New note here, New child collection and Rename or move. Collection arrows navigate visible branches; Left/Right collapse or expand. Right-click blank Library space for New note, collection actions, page selection and Refresh. Scrolling outside a focused context menu dismisses it and returns keyboard focus without shifting the scroll position. Unimplemented features are not listed.
 
 ## Search and filtering
 
