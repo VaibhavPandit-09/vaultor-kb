@@ -1264,13 +1264,16 @@ fn archive(
         return Err("Manifest exceeds 32 MiB".into());
     }
     let destination = PathBuf::from(destination);
-    let staged = stage(
+    let staged = staging::Stage::create(
         destination.parent().ok_or("Choose a destination file")?,
-        false,
+        &ctx.engine.staging_journal(),
+        &ctx.id,
     )?;
+    let staged_archive = staged.path.join("archive.vaultor");
     let mut output = OpenOptions::new()
         .write(true)
-        .open(&staged.0)
+        .create_new(true)
+        .open(&staged_archive)
         .map_err(error)?;
     output.write_all(MAGIC).map_err(error)?;
     output
@@ -1307,7 +1310,7 @@ fn archive(
     }
     output.sync_all().map_err(error)?;
     drop(output);
-    inspect_archive(&staged.0, Some(ctx))?;
+    inspect_archive(&staged_archive, Some(ctx))?;
     ctx.check()?;
     ctx.progress(
         "Archive verified",
@@ -1317,7 +1320,7 @@ fn archive(
         Some(total),
     );
     ctx.committing();
-    publish_file(&staged.0, &destination)?;
+    publish_file(&staged_archive, &destination)?;
     Ok(
         json!({"path":destination,"resources":m.resources.len(),"bytes":bytes,"excluded":"Linked source contents, registrations, protected drafts and Activity history"}),
     )
@@ -1868,7 +1871,9 @@ mod tests {
     }
     impl Harness {
         fn new() -> Self {
-            let temp = tempfile::tempdir().unwrap();
+            Self::open(tempfile::tempdir().unwrap())
+        }
+        fn open(temp: tempfile::TempDir) -> Self {
             let root = temp.path().join("workspace").to_string_lossy().into_owned();
             let worker = Worker::start(root.clone().into(), None).unwrap();
             let storage = worker.storage();
@@ -1920,6 +1925,103 @@ mod tests {
             self.service.activity.shutdown();
             self.worker.stop();
         }
+    }
+
+    #[test]
+    fn archive_publication_child() {
+        let Some(folder) = std::env::var_os("VAULTOR_ARCHIVE_EXPORT_FIXTURE") else {
+            return;
+        };
+        let folder = PathBuf::from(folder);
+        let root = folder.join("workspace");
+        let worker = Worker::start(root.clone(), None).unwrap();
+        let storage = worker.storage();
+        let root = root.to_string_lossy().into_owned();
+        storage
+            .call(&root, |w| {
+                w.execute(DomainRequest::CreateNote {
+                    title: "New export fixture".into(),
+                    collection: None,
+                })
+            })
+            .unwrap();
+        let ready = folder.join("archive-ready");
+        let activity = Activity::new(folder.join("activity.json"), storage.clone(), move |tasks| {
+            if tasks.iter().any(|task| task.phase == "Archive verified") {
+                fs::write(&ready, b"verified").unwrap();
+                loop {
+                    std::thread::park();
+                }
+            }
+        })
+        .unwrap();
+        Transfers::new(storage, activity)
+            .execute(
+                root,
+                Request::Archive {
+                    destination: folder.join("independent.zip").to_string_lossy().into_owned(),
+                },
+            )
+            .unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+
+    #[test]
+    fn process_kill_before_archive_publication_preserves_backup_and_allows_retry() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        let backup = path.join("independent.zip");
+        let backup_bytes = include_bytes!("../fixtures/electron-workspace-v5.zip");
+        fs::write(&backup, backup_bytes).unwrap();
+        inspect_archive(&backup, None).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "transfers::tests::archive_publication_child"])
+            .env("VAULTOR_ARCHIVE_EXPORT_FIXTURE", path)
+            .spawn()
+            .unwrap();
+        let ready = path.join("archive-ready");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while fs::read(&ready).unwrap_or_default() != b"verified" && Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = child.kill();
+        child.wait().unwrap();
+        assert_eq!(fs::read(ready).unwrap_or_default(), b"verified");
+        assert_eq!(fs::read(&backup).unwrap(), backup_bytes);
+        let owned_stage = fs::read_dir(path)
+            .unwrap()
+            .map(|item| item.unwrap().path())
+            .find(|path| crate::domain::is_stage_path(path))
+            .expect("verified stage still exists after forced exit");
+        let unrelated = path.join(format!("{}{}", crate::domain::STAGE_PREFIX, Uuid::new_v4()));
+        fs::create_dir(&unrelated).unwrap();
+        fs::write(unrelated.join("keep.txt"), b"unrelated").unwrap();
+
+        let h = Harness::open(folder);
+        assert_eq!(h.service.activity.list()[0].state, "interrupted");
+        assert!(!owned_stage.exists(), "restart left a staged copy of the archive");
+        assert_eq!(fs::read(unrelated.join("keep.txt")).unwrap(), b"unrelated");
+        let blocked = h.task(Request::Archive {
+            destination: backup.to_string_lossy().into_owned(),
+        });
+        assert_eq!(blocked.state, "failed");
+        assert!(blocked.error.unwrap().contains("Destination already exists"));
+        assert_eq!(fs::read(&backup).unwrap(), backup_bytes);
+
+        let output = h.temp.path().join("retry.vaultor");
+        let retry = h.task(Request::Archive {
+            destination: output.to_string_lossy().into_owned(),
+        });
+        assert_eq!(retry.state, "completed", "{:?}", retry.error);
+        let (manifest, _, _) = inspect_archive_details(&output, None).unwrap();
+        assert_eq!(manifest.resources.len(), 1);
+        assert_eq!(manifest.resources[0].title, "New export fixture");
+        assert_eq!(fs::read(backup).unwrap(), backup_bytes);
     }
 
     #[test]

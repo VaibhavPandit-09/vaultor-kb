@@ -246,7 +246,7 @@ Activity in the upper-right toolbar opens a compact anchored panel. The Windows 
 
 Close hides the window when the Windows tray is available. Open Vaultor Next or Activity from the tray. Choose **Quit Vaultor Next** from the tray or Application menu to close the workspace after protecting edits and ending Activity safely. Linked files still require explicit Save.
 
-The last64 summaries (up to30days) remain across navigation and ordinary restart. Interrupted tasks appear in Activity and require you to select the source again. Import reuses matching entries that already committed. Startup only retries cleanup of managed originals recorded in the workspace journal. A forced process termination can leave uniquely named staging files. Activity identifies completed outputs.
+The last64 summaries (up to30days) remain across navigation and ordinary restart. Interrupted tasks appear in Activity and require you to select the source again. Import reuses matching entries that already committed. After a restart, Activity retries cleanup of its recorded workspace archive stages and leaves other files in place. A forced exit during other transfers can leave uniquely named staging files. When retrying an archive export, choose a new filename if a backup already uses that name. Activity identifies completed outputs.
 
 ## Tags and quick navigation
 

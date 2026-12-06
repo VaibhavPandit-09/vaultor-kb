@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Reconcile Next archive export stages after a forced exit
+
+Workspace archive jobs write and verify their candidate inside the existing Activity-owned staging directory beside the destination. Startup can clean that directory using its recorded identity. Publication still creates a new name and refuses an existing backup. Archive bytes and updater trust are unaffected. The **Background Activity** topic in Next Help and the workspace transfer guide describe restart cleanup and retry. The existing `next-foundation` catalogue entry covers portable workspace transfers. On Cloud Linux with Rust 1.100.1, the focused `cargo test --locked --no-default-features --lib process_kill_before_archive_publication` failed on unowned staging before the fix and passed after it. The broader `cargo test --locked --no-default-features --features host --lib` passed all 69 tests from `next/src-tauri`. Help source validation and all 17 validator tests passed. Native Windows, NTFS restart cleanup and physical input remain unverified.
+
 ### 2026-12-06 — Keep the editor mounted after a refused recovery decision
 
 Managed recovery first protects local edits, then waits for the exact reviewed discard or rebase to succeed before releasing the current editing session. A refusal keeps the pane and conflict controls available. Closing the comparison and reopening from the save status loads fresh evidence without retrying the prior decision. The **Saving and recovery** topic in Next Help covers this behavior. The existing `next-foundation` catalogue entry covers draft comparison and recovery. Cloud Linux verification passed three focused recovery cases, all 143 tests via `npm test -- src/next`, scoped ESLint, and `npm --prefix frontend run next:build` with TypeScript and both UI bundles. Bundled Help validation and all 17 validator tests passed. Hosted signing qualification was skipped for this push, and native Windows recovery remains unverified.
