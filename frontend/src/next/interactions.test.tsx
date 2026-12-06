@@ -309,6 +309,10 @@ it('debounces search, ignores stale replies and keeps text/list shortcut ownersh
  fireEvent.change(search,{target:{value:'neb'}});await screen.findByRole('button',{name:'Nebula'});
  release({items:[{id:'9',title:'Stale',revision:1,updatedAt:''}],total:1,next:null});await new Promise(resolve=>setTimeout(resolve,10));expect(screen.queryByRole('button',{name:'Stale'})).toBeNull();
  search.focus();fireEvent.keyDown(search,{key:'a',ctrlKey:true});expect(screen.queryByText('1 selected · this page only')).toBeNull();
+ for(const composing of [{isComposing:true},{keyCode:229}]){
+  expect(fireEvent.keyDown(search,{key:'ArrowDown',...composing})).toBe(true);
+  expect(document.activeElement).toBe(search);
+ }
  fireEvent.keyDown(search,{key:'ArrowDown'});const result=screen.getByRole('button',{name:'Nebula'});expect(document.activeElement).toBe(result);
  fireEvent.keyDown(result,{key:' '});expect(screen.getByText('1 selected · this page only')).toBeTruthy();fireEvent.keyDown(document,{key:'Escape'});expect((search as HTMLInputElement).value).toBe('neb');
  fireEvent.keyDown(document,{key:'Escape'});await screen.findByRole('button',{name:'Note 1'});expect((search as HTMLInputElement).value).toBe('');

@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Keep composing search input focused
+
+Library search leaves Down Arrow with the input method during composition. A normal Down Arrow still moves focus to results. The integrated search test covers both IME event markers and the existing selection and Escape behavior. Next Help was clarified. The existing catalogue search task remains applicable.
+
 ### 2026-12-06 — Verify Windows candidate signatures before private handoff
 
 The local verifier binds the staged source, version, bytes and feed to the approved checkout and public signer fingerprint, then delegates Ed25519 signature verification to Minisign. Disposable signer tests reject a different key and altered bytes even when the metadata digest is updated. A disposable signature from the locked Tauri CLI also verified in Minisign. This adds no publishing path or product behavior.
