@@ -4,8 +4,9 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
 import type {Draft, SearchOptions} from './client';
-const nativeInvoke=vi.hoisted(()=>vi.fn(async()=>''));
+const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string)=>command==='transfer'?[]:''));
 vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke}));
+vi.mock('@tauri-apps/api/event',()=>({listen:async()=>()=>{}}));
 const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('./client',()=>({command:invoke,org:(request:Record<string,unknown>)=>invoke({kind:'organization',request})}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({onCloseRequested:async()=>()=>{},onDragDropEvent:async()=>()=>{},onResized:async()=>()=>{},isMaximized:async()=>false,show:async()=>{},destroy:vi.fn()})}));
@@ -140,11 +141,14 @@ it('resolves one note without requiring a second conflicted note to commit first
   }
   return original(r);
  });
- await screen.findByRole('button',{name:'Note title 2'});
+ await waitFor(()=>expect(document.querySelector('.next-shell')?.getAttribute('data-session-ready')).toBe('true'));
+ // Scope role queries after startup so shell-wide accessibility scans do not compete with pane-entry frames.
+ const paneArea=screen.getByRole('separator',{name:'Resize panes 1 and 2'}).closest<HTMLElement>('.next-panes')!;
+ await within(paneArea).findByRole('button',{name:'Note title 2'});
  for(const n of [1,2]){
   const label='Note title '+n;
-  fireEvent.click(screen.getByRole('button',{name:label}));
-  const title=screen.getByRole('textbox',{name:label});
+  fireEvent.click(within(paneArea).getByRole('button',{name:label}));
+  const title=within(paneArea).getByRole('textbox',{name:label});
   fireEvent.change(title,{target:{value:'Local change '+n}});
   fireEvent.keyDown(title,{key:'Enter'});
  }

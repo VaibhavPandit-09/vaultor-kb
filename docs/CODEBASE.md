@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-06 — Repair the Next two-note recovery fixture
+
+The desktop interaction fixture waits for workspace-session restoration before looking for the second title inside the pane area. Both notes loaded on the source revision, but the document-wide role query timed out before the pane-entry frame ran. The fixture models Tauri event registration and the empty Activity task array. Recovery still verifies the exact discard proof, survival of the other draft and absence of an extra commit. This is a test-only change with no effect on product behavior, architecture, Help or the catalogue. Cloud Linux verification passed three focused interaction cases, all 141 tests via `npm test -- src/next`, `tsc -b` and scoped ESLint in `frontend`. The test runner validated Help metadata and links for 43 features and 16 articles.
+
 ### 2026-12-06 — Preserve an active Next transfer review
 
 The desktop admits one transfer review from the save barrier through confirmation or dismissal. An additional Explorer drop leaves the active token and file choices in place and prompts the user to drop again. This changes desktop review admission only. Storage, archive formats and trust are unaffected. Next Help's **Managed imports and exports** topic documents the repeat drop. The existing `next-foundation` catalogue entry already covers managed file and folder import with review.
