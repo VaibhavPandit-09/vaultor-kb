@@ -24,8 +24,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  disposable-attachment-rehearsal:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-next-post-029' &&
+      github.event.before == '85a4cc99060161eb5c631d2d5a45b210eb4ffd39' && startsWith(github.event.head_commit.message, 'Rehearse 0.29.1 attachment validation on Windows') && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            docs/desktop/attach-qualified-draft.py
+            docs/desktop/rehearse-draft-attachment.py
+          sparse-checkout-cone-mode: false
+      - name: Validate local fixtures with network and subprocess calls blocked
+        shell: pwsh
+        run: |
+          @'
+          import runpy
+          import sys
+
+          def local_only(event, args):
+              if event.startswith("socket.") or event == "subprocess.Popen":
+                  raise RuntimeError("External access is forbidden during the fixture rehearsal")
+
+          sys.addaudithook(local_only)
+          runpy.run_path("docs/desktop/rehearse-draft-attachment.py", run_name="__main__")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Offline attachment rehearsal failed' }
   disposable-pin-proof:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-next-post-029'
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-next-post-029' &&
+      !(github.event.before == '85a4cc99060161eb5c631d2d5a45b210eb4ffd39' && startsWith(github.event.head_commit.message, 'Rehearse 0.29.1 attachment validation on Windows'))
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:

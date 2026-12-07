@@ -1464,3 +1464,7 @@ The renderer distinguishes journal failures from commit failures so successful d
 ### 2026-12-07 — Windows 0.29.1 candidate preparation
 
 Synchronized the Next npm, Cargo and Tauri versions and bundled the exact proposed GitHub release body for the installed What's New view. The existing Vaultor Next Help article and What's New catalogue entry still describe the route and offline behavior. Six updater and installed-notes renderer tests passed, alongside TypeScript and Help validation. The release notes match the bundle byte-for-byte. There is no architecture or updater trust change. See the [candidate acceptance checklist](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md#windows-0291-candidate-acceptance).
+
+### 2026-12-07 — Windows draft attachment fixture
+
+The follow-up CI can run the reviewed attachment helper against in-memory state and temporary files. The one-shot job blocks networking and subprocess calls inside the Python fixture and skips installer packaging for this exact rehearsal. Local YAML and fixture validation passed. The test code has no effect on application behavior or release activation.
