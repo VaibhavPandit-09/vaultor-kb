@@ -5,7 +5,11 @@ import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
 import type {Draft, SearchOptions} from './client';
 import type {WorkspaceSession} from './desktopState';
-const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string)=>command==='transfer'?[]:''));
+const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:string}):Promise<string|unknown[]>=>{
+ if(command==='transfer')return [];
+ if(command==='native_resource'&&args?.action==='clipboardReadResource')return 'test-receipt';
+ return '';
+}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke}));
 vi.mock('@tauri-apps/api/event',()=>({listen:async()=>()=>{}}));
 const invoke=vi.hoisted(()=>vi.fn());
@@ -584,7 +588,6 @@ it('leaves Cut and Paste unclaimed outside a collection while Copy still uses th
 it('keeps Cut and Paste available inside a collection',async()=>{
  setup(undefined,{version:1,documents:[],activePane:0,ratio:50,browse:{screen:'resources',collection:'destination',criteria:{query:'',content:false,order:'created'}},sidebar:true,companion:'shortcuts'});
  const note=await screen.findByRole('button',{name:'Note 1'});
- nativeInvoke.mockImplementationOnce(async()=> 'test-receipt');
  expect(fireEvent.keyDown(note,{key:'v',ctrlKey:true})).toBe(false);
  await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'media',workspace:'fixture',request:{op:'paste',receipt:'test-receipt',collection:'destination'}}));
  expect(fireEvent.keyDown(note,{key:'x',ctrlKey:true})).toBe(false);
