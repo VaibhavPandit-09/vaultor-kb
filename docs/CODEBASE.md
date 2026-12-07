@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Dismiss Next context menus when another control takes focus
+
+Next context menus now match shared overflow dismissal on focus transfer. The renderer regression reproduced a Library row menu staying open when Search gained focus and verifies that dismissal preserves Search focus and lets Ctrl+K open the command palette in smooth and reduced motion. Escape, Help, catalogue and storage contracts are unchanged.
+
 ### 2026-12-07 — Align Settings and editor overflow action rows
 
 Settings reset and editor block actions use the same MenuAction presentation as Library. In a headless Chromium stylesheet fixture, single-line rows went from 21 to 32 CSS pixels and became left aligned in both motion modes. Renderer checks cover menu focus, Escape, and Settings reset confirmation. Help, catalogue and storage are unchanged.

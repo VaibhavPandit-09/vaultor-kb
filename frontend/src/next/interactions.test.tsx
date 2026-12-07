@@ -1233,3 +1233,20 @@ it('uses shared action rows in Settings overflow and preserves reset confirmatio
  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Reset appearance?'})).toBeNull());
  expect(screen.getByRole('dialog',{name:'Settings'})).toBe(settings);
 });
+
+it.each(['smooth','reduced'] as const)('dismisses the row menu when focus moves to search in %s motion',async motion=>{
+ setup(undefined,undefined,motion==='reduced'?{motion}:undefined);
+ const row=await screen.findByRole('button',{name:'Note 1'});
+ await waitFor(()=>expect(document.documentElement.dataset.animation).toBe(motion));
+ row.focus();
+ fireEvent.keyDown(row,{key:'F10',shiftKey:true});
+ const menu=await screen.findByRole('menu');
+ expect(menu.contains(document.activeElement)).toBe(true);
+
+ const search=screen.getByRole('searchbox',{name:'Search items'});
+ act(()=>search.focus());
+ expect(screen.queryByRole('menu')).toBeNull();
+ expect(document.activeElement).toBe(search);
+ fireEvent.keyDown(search,{key:'k',ctrlKey:true});
+ await screen.findByRole('combobox',{name:'Search commands'});
+});

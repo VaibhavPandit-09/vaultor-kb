@@ -28,9 +28,13 @@ export default function ContextMenu({ request, dismiss }: { request: ContextRequ
     const outside=(e:PointerEvent)=>{if(!panel.current?.contains(e.target as Node))dismiss();};
     const scroll=(e:Event)=>{const menu=panel.current;if(menu&&!menu.contains(e.target as Node))close(menu.contains(document.activeElement));};
     const blur=()=>dismiss();
+    const transferFocus=(event:FocusEvent)=>{
+      if(event.target instanceof Node&&!panel.current?.contains(event.target)&&!request.source.contains(event.target))dismiss();
+    };
+    document.addEventListener('focusin',transferFocus);
     document.addEventListener('pointerdown',outside);document.addEventListener('scroll',scroll,true);window.addEventListener('blur',blur);
-    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('scroll',scroll,true);window.removeEventListener('blur',blur);};
-  },[dismiss,close]);
+    return()=>{document.removeEventListener('focusin',transferFocus);document.removeEventListener('pointerdown',outside);document.removeEventListener('scroll',scroll,true);window.removeEventListener('blur',blur);};
+  },[dismiss,close,request.source]);
   return createPortal(<div ref={panel} role="menu" aria-label={request.label} className="library-popover application-menu next-context-menu" style={{position:'fixed',left:position?.left??request.x,top:position?.top??request.y,zIndex:85,width:position?.width??280,maxHeight:position?.maxHeight??'calc(100vh - 16px)',transform:position?.placement==='top'?'translateY(-100%)':undefined}} onKeyDown={event=>{
     if(event.nativeEvent.isComposing||event.keyCode===229||event.repeat||
       (event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
