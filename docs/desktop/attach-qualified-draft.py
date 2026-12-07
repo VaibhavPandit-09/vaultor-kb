@@ -1,4 +1,4 @@
-"""Dormant Actions last-job helper. Inputs must come from private qualified retention."""
+"""Attach only same-runner qualified bytes to an explicitly approved draft."""
 import hashlib
 import json
 import os
@@ -11,25 +11,42 @@ from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 REPO = 'VaibhavPandit-09/vaultor-kb'
-DRAFT = 471839172
-SOURCE = '38b81e5fee668e707f2dc9dfef524b67410724f3'
-INSTALLER = 'Vaultor-Next-0.29.0-windows-x64-setup.exe'
+VERSION = '0.29.1'
+SOURCE = '85a4cc99060161eb5c631d2d5a45b210eb4ffd39'
+NOTES = '73dafbdea4dcbfaa612f95ad35e45dcdeb15dc5c7fd89e21a426081fbcb06869'
+INSTALLER = f'Vaultor-Next-{VERSION}-windows-x64-setup.exe'
 ASSETS = {INSTALLER, INSTALLER + '.sig', 'SHA256SUMS', 'verification-manifest.json'}
-UPLOAD = f'https://uploads.github.com/repos/{REPO}/releases/{DRAFT}/assets'
+
+
+def upload_url(draft):
+    return f'https://uploads.github.com/repos/{REPO}/releases/{draft}/assets'
+
 
 def require(ok, message):
     if not ok:
         raise ValueError(message)
 
-def read_draft():
-    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/releases/{DRAFT}']))
+def read_draft(draft):
+    tag = f'refs/tags/v{VERSION}'
+    matches = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/git/matching-refs/tags/v{VERSION}']))
+    require(all(ref['ref'] != tag for ref in matches), 'Candidate tag already exists')
+    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/releases/{draft}']))
 
-def send_asset(name, path):
+
+def validate_draft(draft, state):
+    require(state['id'] == draft and state['draft'] is True and state['prerelease'] is False
+            and state['tag_name'] == f'v{VERSION}' and state['target_commitish'] == SOURCE
+            and state['upload_url'] == upload_url(draft) + '{?name,label}', 'Draft identity or target changed')
+    body = state['body']
+    require(isinstance(body, str) and hashlib.sha256(body.encode('utf-8')).hexdigest() == NOTES,
+            'Draft release body does not match the canonical notes')
+
+def send_asset(draft, name, path):
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
 
-    request = Request(UPLOAD + '?' + urlencode({'name': name}), data=path.read_bytes(),
+    request = Request(upload_url(draft) + '?' + urlencode({'name': name}), data=path.read_bytes(),
                       method='POST', headers={
                           'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
                           'Accept': 'application/vnd.github+json',
@@ -42,24 +59,24 @@ def send_asset(name, path):
     except HTTPError as error:
         raise ValueError(f'GitHub draft asset upload returned HTTP {error.code}') from None
 
-def attach(directory, expected, read=read_draft, send=send_asset, enabled=False):
+def attach(draft, directory, expected, read=read_draft, send=send_asset, enabled=False):
     require(set(expected) == ASSETS and all(re.fullmatch('[0-9a-f]{64}', v) for v in expected.values()),
             'Invalid independently verified digest manifest')
+    sizes = {}
     for name, digest in expected.items():
         path = directory / name
         require(path.is_file() and not path.is_symlink(), 'Missing or invalid local asset')
+        sizes[name] = path.stat().st_size
         with path.open('rb') as stream:
             require(hashlib.file_digest(stream, 'sha256').hexdigest() == digest, 'Local digest mismatch')
 
     def current():
-        state = read()
-        require(state['id'] == DRAFT and state['draft'] is True and state['prerelease'] is False
-                and state['tag_name'] == 'v0.29.0' and state['target_commitish'] == SOURCE
-                and state['upload_url'] == UPLOAD + '{?name,label}', 'Draft identity or target changed')
-        assets = {item['name']: item['digest'] for item in state['assets']}
+        state = read(draft)
+        validate_draft(draft, state)
+        assets = {item['name']: (item['digest'], item['size']) for item in state['assets']}
         require(len(assets) == len(state['assets']) and
-                all(name in expected and digest == 'sha256:' + expected[name] for name, digest in assets.items()),
-                'Draft contains unexpected or mismatching assets')
+                all(name in expected and receipt == ('sha256:' + expected[name], sizes[name])
+                    for name, receipt in assets.items()), 'Draft contains unexpected or mismatching assets')
         return assets
 
     assets = current()
@@ -68,13 +85,22 @@ def attach(directory, expected, read=read_draft, send=send_asset, enabled=False)
     for name in sorted(ASSETS):
         if name in assets:
             continue
-        response = send(name, directory / name)
-        require(response['name'] == name and response['digest'] == 'sha256:' + expected[name],
+        response = send(draft, name, directory / name)
+        require(response['name'] == name and response['digest'] == 'sha256:' + expected[name]
+                and response['size'] == sizes[name],
                 'Upload response differs from qualified bytes')
         assets = current()
         require(name in assets, 'Uploaded file absent on readback')
     require(set(assets) == ASSETS, 'Incomplete draft asset set')
 
 if __name__ == '__main__':
-    require(len(sys.argv) in (3, 4) and (len(sys.argv) == 3 or sys.argv[3] == '--attach'), 'Invalid invocation')
-    attach(Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text()), enabled=len(sys.argv) == 4)
+    args = sys.argv[1:]
+    require(len(args) >= 2 and re.fullmatch('[1-9][0-9]*', args[0]), 'An approved numeric draft ID is required')
+    draft = int(args[0])
+    if args[1:] == ['--check-empty']:
+        state = read_draft(draft)
+        validate_draft(draft, state)
+        require(state['assets'] == [], 'Fresh qualification requires an empty draft')
+    else:
+        require(len(args) == 4 and args[3] == '--attach', 'Invalid invocation')
+        attach(draft, Path(args[1]), json.loads(Path(args[2]).read_text()), enabled=True)

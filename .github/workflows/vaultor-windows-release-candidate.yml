@@ -1,4 +1,4 @@
-name: "Windows x64 candidate — protected build and draft attachment"
+name: "Windows x64 candidate — protected qualification and draft attachment"
 
 on:
   push:
@@ -14,11 +14,11 @@ concurrency:
 
 jobs:
   candidate:
-    # Activate only after the disposable attachment rehearsal passes.
+    # Activate only after approval of the exact source and existing draft.
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '57e393e0596c20d07c43f69c9ca18776bc84e753' &&
+      github.event.before == 'b7be70943b929a98ac5444c9b5badb6e5197578b' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,8 +29,10 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '38b81e5fee668e707f2dc9dfef524b67410724f3'
-      CANDIDATE_VERSION: '0.29.0'
+      SOURCE_SHA: '85a4cc99060161eb5c631d2d5a45b210eb4ffd39'
+      CANDIDATE_VERSION: '0.29.1'
+      APPROVED_DRAFT_ID: '473201761'
+      APPROVED_NOTES_SHA256: '73dafbdea4dcbfaa612f95ad35e45dcdeb15dc5c7fd89e21a426081fbcb06869'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -42,6 +44,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+              $env:APPROVED_DRAFT_ID -cnotmatch '^[1-9][0-9]*$' -or
               $env:SOURCE_SHA -cnotmatch '^[a-f0-9]{40}$' -or
               $env:CANDIDATE_VERSION -cnotmatch '^\d+\.\d+\.\d+$' -or
               $env:APPROVED_SIGNER_SHA256 -cnotmatch '^[a-f0-9]{64}$') {
@@ -80,12 +83,21 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      - name: Verify the approved empty draft before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python candidate-evidence/docs/desktop/attach-qualified-draft.py $env:APPROVED_DRAFT_ID --check-empty
+          if ($LASTEXITCODE -ne 0) { throw 'Draft approval or preflight failed' }
+
       - name: Verify source, version and signer pin before building
         working-directory: candidate-source
         run: |
           $ErrorActionPreference = 'Stop'
           node next/scripts/stage-windows-release.mjs --check-source $env:SOURCE_SHA $env:CANDIDATE_VERSION
           if ($LASTEXITCODE -ne 0) { throw 'Source/version preflight failed' }
+          node -e 'const {execFileSync}=require("node:child_process"); const {createHash}=require("node:crypto"); const sha=path=>createHash("sha256").update(execFileSync("git",["show","HEAD:"+path])).digest("hex"); const v=process.env.CANDIDATE_VERSION; for (const path of ["docs/desktop/releases/v"+v+".md","frontend/src/next/installed-release-notes/"+v+".txt"]) if(sha(path)!==process.env.APPROVED_NOTES_SHA256) throw Error("Canonical notes digest mismatch");'
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned release notes preflight failed' }
           $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json
           $key = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($config.plugins.updater.pubkey))
           $lines = $key.TrimEnd() -split '\r?\n'
@@ -177,8 +189,20 @@ jobs:
           $installer = "Vaultor-Next-$env:CANDIDATE_VERSION-windows-x64-setup.exe"
           Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
-          node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA *> $null
+          $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
+          $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA 2>$null
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
+          $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
+          $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
+          $preservation = @($receipts | Where-Object { $_.predecessor -ceq 'fresh' })
+          if ($notes.Count -ne 1 -or $preservation.Count -ne 1) { throw 'Required qualification receipts missing or ambiguous' }
+          foreach ($item in @($notes[0], $preservation[0])) {
+            if ($item.sourceCommit -cne $env:SOURCE_SHA -or $item.version -cne $env:CANDIDATE_VERSION -or
+                $item.installerSHA256 -cne $env:INSTALLER_SHA256) { throw 'Qualification receipt identity mismatch' }
+          }
+          if ($notes[0].notesSHA256 -cne $env:APPROVED_NOTES_SHA256 -or $notes[0].historyLinkPresent -ne $true -or
+              $preservation[0].exactColdReadback -ne $true -or $preservation[0].repeatedInstallPreservedData -ne $true -or
+              $preservation[0].ordinaryUninstallPreservedWorkspace -ne $true) { throw 'Qualification receipt checks incomplete' }
 
           $installed = Join-Path $env:LOCALAPPDATA 'Vaultor Next/vaultor-next.exe'
           $uninstall = Join-Path $env:LOCALAPPDATA 'Vaultor Next/uninstall.exe'
@@ -206,6 +230,8 @@ jobs:
           $report = $evidence | ConvertFrom-Json
           $report | Add-Member -NotePropertyName activationCommit -NotePropertyValue $env:GITHUB_SHA
           $report | Add-Member -NotePropertyName runId -NotePropertyValue $env:GITHUB_RUN_ID
+          $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
+          $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
           $digests = [ordered]@{}
           foreach ($name in @($installer,"$installer.sig",'verification-manifest.json')) {
@@ -217,7 +243,7 @@ jobs:
           $digests.GetEnumerator() | ForEach-Object { "$($_.Value)  $($_.Key)" } | Set-Content -LiteralPath $sums -Encoding utf8NoBOM
           $digests['SHA256SUMS'] = (Get-FileHash -LiteralPath $sums -Algorithm SHA256).Hash.ToLowerInvariant()
           $digests | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') -Encoding utf8NoBOM
-          Write-Output $evidence
+          Write-Output ($report | ConvertTo-Json -Depth 8 -Compress)
 
       - name: Attach qualified files to the existing draft
         if: success() && steps.qualified.outcome == 'success'
@@ -227,5 +253,5 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Signing inputs reached attachment' }
-          python candidate-evidence/docs/desktop/attach-qualified-draft.py (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
+          python candidate-evidence/docs/desktop/attach-qualified-draft.py $env:APPROVED_DRAFT_ID (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
           if ($LASTEXITCODE -ne 0) { throw 'Draft attachment or digest readback failed' }
