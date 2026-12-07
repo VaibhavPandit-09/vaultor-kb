@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Respect file preview dismissal during a pending lookup
+
+Closing a Next file preview invalidates pending replacement preview results. The renderer fixture reproduced a delayed file lookup reopening the preview over the still-mounted editor. A fresh request can still open it, and the guard does not cancel note navigation. Help, catalogue and storage are unchanged.
+
 ### 2026-12-07 — Keep menu entrance relative to live placement
 
 Menu entrance animates opacity and an independent translation. The animated keyframes no longer replace the placement transform or read a stale transform during setup. The regression checks the generated frames and reduced-motion cancellation. Menu dismissal, Help, catalogue and storage are unchanged.

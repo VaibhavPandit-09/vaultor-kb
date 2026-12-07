@@ -1250,3 +1250,35 @@ it.each(['smooth','reduced'] as const)('dismisses the row menu when focus moves 
  fireEvent.keyDown(search,{key:'k',ctrlKey:true});
  await screen.findByRole('combobox',{name:'Search commands'});
 });
+
+it('does not reopen a closed file preview on a delayed replacement response',async()=>{
+ setup();
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ const editor=await screen.findByRole('textbox',{name:'Editor body'});
+ const original=invoke.getMockImplementation()!;
+ let lookups=0;
+ let finishDelayed:((value:unknown)=>void)|undefined;
+ invoke.mockImplementation(async request=>{
+  if(request.kind==='media'&&request.request.op==='summaries'){
+   if(++lookups===2)return new Promise(resolve=>{finishDelayed=resolve;});
+   return [{id:'2',title:'Fixture file',kind:'file'}];
+  }
+  if(request.kind==='media'&&request.request.op==='info')return {name:'fixture.bin',bytes:12};
+  return original(request);
+ });
+ const trigger=screen.getByRole('button',{name:'Follow note 2'});
+ fireEvent.click(trigger);
+ await screen.findByRole('region',{name:'Fixture file'});
+ fireEvent.click(trigger);
+ expect(finishDelayed).toBeTypeOf('function');
+
+ fireEvent.click(screen.getByRole('button',{name:'Close file preview'}));
+ await waitFor(()=>expect(screen.queryByRole('region',{name:'Fixture file'})).toBeNull());
+ await act(async()=>finishDelayed?.([{id:'2',title:'Delayed file',kind:'file'}]));
+ expect(screen.queryByRole('region',{name:'Delayed file'})).toBeNull();
+ expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);
+
+ fireEvent.click(trigger);
+ await screen.findByRole('region',{name:'Fixture file'});
+ expect(lookups).toBe(3);
+});

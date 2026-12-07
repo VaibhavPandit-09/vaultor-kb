@@ -290,7 +290,9 @@ export default function NextApp() {
   const [dragLabel,setDragLabel]=useState('');
   const previewTrigger=useRef<HTMLElement|null>(null);
   const openRequest=useRef(0);
+  const previewDismissals=useRef(0);
   const closePreview=useStableEvent(()=>{
+    previewDismissals.current++;
     const focused=document.activeElement;
     const restoreFocus=focused===document.body||focused?.closest('.next-resource-preview');
     setFilePreview(undefined);
@@ -304,6 +306,7 @@ export default function NextApp() {
   const openNote=(id:string,beside=preferencesRef.current.openBeside,keyboard=false,targetPane?:number,kindHint?:string)=>(async()=>{
     if(operating.current)return;
     const request=++openRequest.current;
+    const dismissals=previewDismissals.current;
     const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;
     const kind=kindHint??page.items.find(item=>item.id===id)?.kind??session.get(id)?.kind;
     try{
@@ -311,6 +314,7 @@ export default function NextApp() {
         const pdf=await linkedCommand<{name:string;source:string}|null>({op:'pdfInfo',id:id.slice(7)});
         if(request!==openRequest.current||operating.current)return;
         if(pdf){
+          if(dismissals!==previewDismissals.current)return;
           if(!filePreview)previewTrigger.current=trigger;
           setError('');setHelp(false);setFilePreview({id,title:pdf.name,source:pdf.source});
           return;
@@ -323,6 +327,7 @@ export default function NextApp() {
         if(request!==openRequest.current||operating.current)return;
         const file=items?.find?.(item=>item.id===id&&item.kind==='file');
         if(file){
+          if(dismissals!==previewDismissals.current)return;
           if(!filePreview)previewTrigger.current=trigger;
           setError('');setHelp(false);setFilePreview({id,title:file.title});
           updateRecent({op:'recent',id,title:file.title,source:null,path:null});
