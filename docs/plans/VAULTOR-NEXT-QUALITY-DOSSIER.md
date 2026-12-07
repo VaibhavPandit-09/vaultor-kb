@@ -88,3 +88,6 @@ Next actions: audit the Q1 recovery matrix first; inventory recurring Q3/Q5 inco
 
 
 [Run 47791801126, job 146535604130](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/47791801126/job/146535604130) passed at pushed source `5f3f4272e489ca0e1c472e44e051c8cf0e9c2d71` with disposable source `6b92f68d6d17909e9a6776a17fea56090f5d2447`. The 18,887,723-byte fixture installer had SHA-256 `6b68bac667751fcc4f1e23888f495afb2595670d3dcc6a8f9b4fedb6cb904f50`. The log confirms exact cold readback, reinstall and uninstall data preservation, installed image, disposable pin, detached signature and signed version. The failed Activity handoff and Retry open interaction were covered by a separate renderer test.
+
+
+[Run 47796816837, job 146552537826](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/47796816837/job/146552537826) passed at pushed source `9203c16d5ec4193b7304879b993f4a24abfd4831` with disposable source `3cc9445c4c4a13de39865c0daa3ca327d048cba7`. The 18,888,839-byte fixture installer had SHA-256 `1a402b1e5fc21568365295486ba18c48b29bf6ca85cfad9bb0d4165cb35850c9`. The log confirms cold readback, reinstall and uninstall data preservation, exact installed image, disposable pin, detached test signature and signed version. The Library Delete targeting regression is separate renderer evidence.

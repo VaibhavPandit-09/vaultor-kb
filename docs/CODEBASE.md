@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Match Library Duplicate shortcut and row menu
+
+Ctrl+D uses the context-menu targeting rule. The renderer regression reproduced a duplicate task targeting the previously selected note instead of the focused unselected row. It verifies the focused target and selected-group behavior. Next Help documents the shortcut; catalogue and storage contracts are unchanged.
+
 ### 2026-12-07 — Match Delete targets to the focused Library row
 
 Delete uses row-menu selection rules. The renderer fixture reproduced the old selection being sent to Trash after keyboard focus moved to a different row, and checks that a focused member of a group still opens group confirmation. Help describes focus and selection targeting. Lifecycle storage and the feature catalogue are unchanged.

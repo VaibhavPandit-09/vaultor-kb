@@ -677,7 +677,7 @@ export default function NextApp() {
     if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){event.preventDefault();if(row&&id)resourceMenu(id,event);else backgroundMenu(event);return;}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a'){event.preventDefault();event.stopPropagation();selection.all();return;}
     if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==='d'&&criteria.view!=='trash'){
-      const ids=selection.state.ids.length?selection.state.ids:id?[id]:[];
+      const {ids}=id?contextSelection(selection.state,order,id):selection.state;
       if(ids.length&&ids.every(id=>!id.startsWith('linked:'))){event.preventDefault();duplicateResources(ids);}
       return;
     }
