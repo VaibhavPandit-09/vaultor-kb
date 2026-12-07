@@ -571,7 +571,8 @@ async function verifyInstalledNotes() {
       };
     })()`);
     assert.equal(notes.heading, 'Vaultor Next '+expectedVersion);
-    assert.equal(notes.body, proposedBody.toString('utf8').trim());
+    // The Windows build can bundle CRLF from its checkout, while Git stores LF.
+    assert.equal(notes.body?.replaceAll('\r\n', '\n'), proposedBody.toString('utf8').trim());
     assert.equal(notes.history, 'https://github.com/VaibhavPandit-09/vaultor-kb/releases');
   } finally {
     await app.send('Network.emulateNetworkConditions', {...network, offline:false});
