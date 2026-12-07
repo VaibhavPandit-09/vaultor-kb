@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Rehearse Windows draft attachment
+
+The branch- and predecessor-guarded Windows rehearsal uses disposable bytes and simulated draft responses. It uses read-only repository permissions, with no signing environment, release calls or retained artifacts. Local checks passed for dry run, all four asset digests, preservation of already matched assets, wrong target and changed bytes. The dormant helper attaches by draft ID and cannot tag or publish. Help applicability is unchanged.
+
 ### 2026-12-06 — Prepare Windows Next 0.29.0 candidate
 
 Synchronized the Next version and bundled Help and pinned the owner-approved Windows updater public key. The hosted fixture still swaps in its disposable signer. Source and signature fixture checks, Help validation and version reconciliation cover this preparation. Exact production installer acceptance remains open.

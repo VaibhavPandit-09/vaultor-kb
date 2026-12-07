@@ -1,0 +1,27 @@
+name: Windows 0.29.0 draft attachment rehearsal
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-draft-rehearsal.yml]
+permissions:
+  contents: read
+jobs:
+  disposable:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == '43c0141b34af5cadd415b557ecfce24134664b98' &&
+      github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            docs/desktop/attach-qualified-draft.py
+            docs/desktop/rehearse-draft-attachment.py
+          sparse-checkout-cone-mode: false
+      - name: Validate draft attachment with disposable files
+        run: python docs/desktop/rehearse-draft-attachment.py
