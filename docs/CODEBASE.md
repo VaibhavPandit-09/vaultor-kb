@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Match Delete targets to the focused Library row
+
+Delete uses row-menu selection rules. The renderer fixture reproduced the old selection being sent to Trash after keyboard focus moved to a different row, and checks that a focused member of a group still opens group confirmation. Help describes focus and selection targeting. Lifecycle storage and the feature catalogue are unchanged.
+
 ### 2026-12-07 — Retry an archived-workspace handoff from Activity
 
 An open failure keeps the restored-workspace dialog and retries the original destination through the workspace Save barrier. The renderer regression reproduced the incorrect Export resources dialog and verifies the retry never starts an export or asks for a destination. Updated Next Help; catalogue availability and archive format are unchanged.

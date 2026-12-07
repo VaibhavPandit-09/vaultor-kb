@@ -704,7 +704,7 @@ export default function NextApp() {
       return;
     }
     if(event.key==='Delete'&&id){
-      const ids=selection.state.ids.length?selection.state.ids:[id];
+      const {ids}=contextSelection(selection.state,order,id);
       if(criteria.view!=='trash'&&ids.some(target=>target.startsWith('linked:')))return;
       event.preventDefault();
       lifecycleChange(ids,criteria.view==='trash'?'purge':'trash');

@@ -996,3 +996,28 @@ it('ignores a late linked recovery list from the workspace just closed',async()=
  expect(screen.queryByRole('button',{name:'Recovery (1)'})).toBeNull();
  expect(invoke.mock.calls.some(([r])=>r.kind==='linked'&&r.request.op==='save')).toBe(false);
 });
+
+it('targets the focused unselected row for Delete just as its context menu does',async()=>{
+ setup();
+ const first=await screen.findByRole('checkbox',{name:'Select Note 1'});
+ const second=screen.getByRole('button',{name:'Note 2'});
+ fireEvent.click(first);
+ second.focus();
+ expect(fireEvent.keyDown(second,{key:'Delete'})).toBe(false);
+ const review=await screen.findByRole('dialog',{name:'Move resources to Trash'});
+ expect(invoke.mock.calls.some(([r])=>r.kind==='organization'&&r.request?.op==='trash')).toBe(false);
+ fireEvent.click(within(review).getByRole('button',{name:'Confirm'}));
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'organization',request:{op:'trash',ids:['2'],restore:false}}));
+ expect(invoke.mock.calls.filter(([r])=>r.kind==='organization'&&r.request?.op==='trash').map(([r])=>r.request.ids)).toEqual([['2']]);
+
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ fireEvent.click(first);
+ fireEvent.click(screen.getByRole('checkbox',{name:'Select Note 3'}));
+ first.focus();
+ expect(fireEvent.keyDown(first,{key:'Delete'})).toBe(false);
+ const batch=await screen.findByRole('dialog',{name:'Move resources to Trash'});
+ expect(within(batch).getByText(/Move 2 managed resources/)).toBeTruthy();
+ fireEvent.click(within(batch).getByRole('button',{name:'Cancel'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ expect(invoke.mock.calls.filter(([r])=>r.kind==='organization'&&r.request?.op==='trash')).toHaveLength(1);
+});
