@@ -50,16 +50,19 @@ it('labels a skipped-version offer as target-only and names the history range', 
   expect(offer.textContent).toContain('after 0.28.0 through 0.28.4');
 });
 
-it('shows bundled notes for the installed version without checking for an update',async()=>{
+it.each([
+ ['0.29.0','Linked Markdown preserves a newer draft'],
+ ['0.29.1','Three-dot menus in the Library, editor, and Settings are more consistent.'],
+])('shows bundled notes for installed version %s without checking for an update',async(version, expectedNote)=>{
  invoke.mockImplementation(async command=>{
-  if(command==='next_update_info')return ['0.29.0',true];
+  if(command==='next_update_info')return [version,true];
   throw Error('Unexpected command: '+command);
  });
  render(<WindowsUpdates/>);
  fireEvent.click(screen.getByText("What's New"));
  const section=screen.getByRole('region',{name:'Installed release notes'});
- expect(await within(section).findByRole('heading',{name:'Vaultor Next 0.29.0'})).toBeTruthy();
- expect(section.textContent).toContain('Linked Markdown preserves a newer draft');
+ expect(await within(section).findByRole('heading',{name:'Vaultor Next '+version})).toBeTruthy();
+ expect(section.textContent).toContain(expectedNote);
  expect(within(section).getByRole('link',{name:'Earlier release notes on GitHub'}))
   .toHaveProperty('href','https://github.com/VaibhavPandit-09/vaultor-kb/releases');
  expect(invoke.mock.calls.map(([command])=>command)).toEqual(['next_update_info']);
