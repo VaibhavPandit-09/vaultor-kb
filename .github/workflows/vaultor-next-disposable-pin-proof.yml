@@ -123,6 +123,7 @@ jobs:
           $first = Join-Path $fixture 'first.exe'
           Copy-Item -LiteralPath (Join-Path $staged $name) -Destination $first
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
+          $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
           node next/scripts/qualify-windows.mjs fresh $fixture $digest $env:VERSION $source
           if ($LASTEXITCODE -ne 0) { throw 'Disposable exact installer qualification failed' }
 

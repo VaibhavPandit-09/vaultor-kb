@@ -15,6 +15,11 @@ assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.equal(process.platform, 'win32');
 const {predecessor, dir, installerHash:expectedInstallerHash, version:expectedVersion, sourceCommit}
   = await qualificationIdentity(process.argv.slice(2));
+const verifyOfflineNotes = process.env.VAULTOR_VERIFY_INSTALLED_NOTES === 'true';
+if (verifyOfflineNotes) {
+  assert(expectedInstallerHash && predecessor === 'fresh' && process.env.VAULTOR_VERIFY_PUBLIC_FEED !== 'true',
+    'Offline notes require a fresh exact installer with no public feed check');
+}
 let expectedHelpVersion;
 if (expectedInstallerHash) {
   assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT, 'Exact installer checks must not use the disposable update feed');
@@ -150,7 +155,7 @@ async function connect(number, electron) {
 
 function debuggerClient(number, socket) {
   let sequence = 0;
-  const evaluate = (expression, timeoutMs = 30_000) => new Promise((done, fail) => {
+  const send = (method, params, timeoutMs = 30_000) => new Promise((done, fail) => {
     const id = ++sequence;
     const timeout = setTimeout(() => {
       socket.removeEventListener('message', response);
@@ -165,12 +170,16 @@ function debuggerClient(number, socket) {
         const exception=payload.result?.exceptionDetails?.exception;
         fail(Error(exception?.description ?? exception?.value ?? JSON.stringify(payload.error)));
       }
-      else done(payload.result.result.value);
+      else done(payload.result);
     }
     socket.addEventListener('message', response);
-    socket.send(JSON.stringify({id, method:'Runtime.evaluate', params:{expression, returnByValue:true, awaitPromise:true}}));
+    socket.send(JSON.stringify({id, method, params}));
   });
-  return {number, socket, evaluate, invoke:(command,args={}) => evaluate('window.__TAURI_INTERNALS__.invoke('+JSON.stringify(command)+','+JSON.stringify(args)+')')};
+  const evaluate = async (expression, timeoutMs) => {
+    const {result} = await send('Runtime.evaluate', {expression, returnByValue:true, awaitPromise:true}, timeoutMs);
+    return result.value;
+  };
+  return {number, socket, send, evaluate, invoke:(command,args={}) => evaluate('window.__TAURI_INTERNALS__.invoke('+JSON.stringify(command)+','+JSON.stringify(args)+')')};
 }
 
 async function attach(executable, electron = false) {
@@ -541,6 +550,35 @@ async function uninstallNext() {
   },'uninstaller removed the application, shortcut and registration');
   assert(await exists(join(workspacePath,'vaultor-next.json')));
 }
+async function verifyInstalledNotes() {
+  const repo = fileURLToPath(new URL('../..', import.meta.url));
+  const proposedBody = execFileSync('git', ['show', sourceCommit+':docs/desktop/releases/v'+expectedVersion+'.md'], {cwd:repo});
+  const bundledBody = execFileSync('git', ['show', sourceCommit+':frontend/src/next/installed-release-notes/'+expectedVersion+'.txt'], {cwd:repo});
+  assert.deepEqual(bundledBody, proposedBody, 'Bundled and proposed GitHub release notes must match');
+
+  const network = {latency:0, downloadThroughput:-1, uploadThroughput:-1};
+  await app.send('Network.emulateNetworkConditions', {...network, offline:true});
+  try {
+    await eventually(() => app.evaluate('navigator.onLine === false'), 'installed WebView offline');
+    await app.evaluate(`[...document.querySelectorAll('details > summary')]
+      .find(summary => summary.textContent.trim() === "What's New").click()`);
+    const notes = await app.evaluate(`(() => {
+      const panel = document.querySelector('details[open] section[aria-label="Installed release notes"]');
+      return {
+        heading:panel?.querySelector('h3')?.textContent,
+        body:panel?.querySelector('p')?.textContent,
+        history:panel?.querySelector('a')?.getAttribute('href')
+      };
+    })()`);
+    assert.equal(notes.heading, 'Vaultor Next '+expectedVersion);
+    assert.equal(notes.body, proposedBody.toString('utf8').trim());
+    assert.equal(notes.history, 'https://github.com/VaibhavPandit-09/vaultor-kb/releases');
+  } finally {
+    await app.send('Network.emulateNetworkConditions', {...network, offline:false});
+  }
+  console.log(JSON.stringify({sourceCommit, version:expectedVersion, installerSHA256:expectedInstallerHash,
+    notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
+}
 if (expectedInstallerHash) {
   await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library');
   if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_PUBLIC_FEED === 'true') {
@@ -556,6 +594,7 @@ if (expectedInstallerHash) {
   await app.evaluate("document.querySelector('button[title=Settings]').click()");
   await app.evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Application and Storage').click()");
   await eventually(() => app.evaluate(`document.body.innerText.split('\\n').some(line=>line.trim()===${JSON.stringify('Vaultor Next '+expectedVersion)}) && [...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='Check for updates')`), 'installed version and update controls');
+  if (verifyOfflineNotes) await verifyInstalledNotes();
   await app.evaluate("document.querySelector('button[aria-label=\"Help with settings\"]').click()");
   await eventually(() => app.evaluate(`document.body.innerText.includes('Settings and keyboard commands') && document.querySelector('.help-platform')?.textContent.trim()===${JSON.stringify('Windows · Help '+expectedHelpVersion)}`), 'installed Help');
   const exportNote = await request({kind:'createNote',title:'Installed rich PDF fixture',collection:collection.id});
