@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Match the linked editor Pin command to its menu
+
+The command palette can pin the active linked Markdown pane through the existing organization command. The renderer regression reproduced Pin being unavailable after focus moved to linked Markdown and verifies the linked and managed targets when switching between panes. Next Help describes the command. Export, storage and feature catalogue availability are unchanged.
+
 ### 2026-12-07 — Reuse the Next Library drag hover hit
 
 Companion discovery and target resolution share the same pointer hit during a drag update. Release still checks the current target. A disposable renderer fixture measured 72 hit tests across 24 pointer moves before the change and 48 afterward. It also checks target highlighting and the collection membership request. Help, catalogue and storage contracts are unchanged.

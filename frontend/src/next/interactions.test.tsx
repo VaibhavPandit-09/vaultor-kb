@@ -1117,3 +1117,33 @@ it('reuses the Library hover hit for target resolution on each pointer move',asy
   document.elementFromPoint=originalHit;
  }
 });
+
+it('offers Pin in the command palette when a linked Markdown pane is active',async()=>{
+ const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
+ setup(undefined,{version:1,documents:[{id:'1'},{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:0,ratio:50,browse,sidebar:true,companion:'sessions'});
+ const original=invoke.getMockImplementation()!;
+ const doc={id:'linked:plan',documentId:'plan',sourceId:'source',path:'Plan.md',identity:'file',revision:'initial',title:'Plan.md',base:'Plan',content:{type:'doc',content:[{type:'paragraph'}]},editable:true,reason:null,frontmatter:'',draft:null,current:null};
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='linked'&&r.request.op==='sources')return [{id:'source',path:'fixture-source',available:true}];
+  if(r.kind==='linked'&&(r.request.op==='openId'||r.request.op==='check'))return doc;
+  return original(r);
+ });
+ const linked=await screen.findByRole('region',{name:'Linked editor pane 2'});
+ act(()=>within(linked).getByRole('textbox',{name:'Editor body'}).focus());
+ const palette=async(query:string)=>{
+  fireEvent.click(screen.getByRole('button',{name:'Commands'}));
+  const input=await screen.findByRole('combobox',{name:'Search commands'});
+  fireEvent.change(input,{target:{value:query}});
+  return input;
+ };
+ let input=await palette('Pin current resources');
+ fireEvent.keyDown(input,{key:'Enter'});
+ const expectedPin=(id:string)=>({kind:'organization',request:{op:'pin',ids:[id],value:true}});
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith(expectedPin('linked:plan')));
+ await waitFor(()=>expect(screen.queryByRole('combobox',{name:'Search commands'})).toBeNull());
+ const managed=screen.getByRole('region',{name:'Editor pane 1'});
+ act(()=>within(managed).getByRole('textbox',{name:'Editor body'}).focus());
+ input=await palette('Pin current resources');
+ fireEvent.keyDown(input,{key:'Enter'});
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith(expectedPin('1')));
+});
