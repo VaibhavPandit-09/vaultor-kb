@@ -12,7 +12,7 @@ const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('./client',()=>({command:invoke,org:(request:Record<string,unknown>)=>invoke({kind:'organization',request})}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({onCloseRequested:async()=>()=>{},onDragDropEvent:async()=>()=>{},onResized:async()=>()=>{},isMaximized:async()=>false,show:async()=>{},destroy:vi.fn()})}));
 vi.mock('@tauri-apps/plugin-dialog',()=>({open:vi.fn()}));
-vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');return {default:function MockEditor({openResource,focusWhenReady,focusHandled,locked}:{openResource?:(id:string,beside?:boolean)=>void;focusWhenReady?:boolean;focusHandled?:()=>void;locked?:boolean}){const ref=useRef<HTMLDivElement>(null);useEffect(()=>{if(focusWhenReady&&!locked){ref.current?.focus();focusHandled?.();}},[focusWhenReady,focusHandled,locked]);return <div ref={ref} data-locked={!!locked} contentEditable suppressContentEditableWarning role="textbox" aria-label="Editor body">Editor text<button contentEditable={false} onClick={()=>openResource?.('2')}>Follow note 2</button><button contentEditable={false} onClick={()=>openResource?.('2',true)}>Open note 2 beside</button></div>;}};});
+vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');return {default:function MockEditor({openResource,focusWhenReady,focusHandled,locked,changed}:{changed?:(capture:()=>{type:string;content:{type:string}[]})=>void;openResource?:(id:string,beside?:boolean)=>void;focusWhenReady?:boolean;focusHandled?:()=>void;locked?:boolean}){const ref=useRef<HTMLDivElement>(null);useEffect(()=>{if(focusWhenReady&&!locked){ref.current?.focus();focusHandled?.();}},[focusWhenReady,focusHandled,locked]);return <div ref={ref} data-locked={!!locked} onInput={()=>changed?.(()=>({type:'doc',content:[{type:'paragraph'}]}))} contentEditable suppressContentEditableWarning role="textbox" aria-label="Editor body">Editor text<button contentEditable={false} onClick={()=>openResource?.('2')}>Follow note 2</button><button contentEditable={false} onClick={()=>openResource?.('2',true)}>Open note 2 beside</button></div>;}};});
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
@@ -124,6 +124,49 @@ it('warns when recent edits are not protected and clears the warning after a suc
  await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull());
  expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Important unsaved title');
 });
+it('saves a linked draft from either control while an unrelated managed commit is refused',async()=>{
+ const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
+ setup(undefined,{version:1,documents:[{id:'1'},{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'});
+ const original=invoke.getMockImplementation()!;
+ const doc={id:'linked:plan',documentId:'plan',sourceId:'source',path:'Plan.md',identity:'file',revision:'initial',title:'Plan.md',base:'Plan',content:{type:'doc',content:[{type:'paragraph'}]},editable:true,reason:null,frontmatter:'',draft:null,current:null};
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='commitDraft')throw Error('Managed note commit refused');
+  if(r.kind==='linked'){
+   if(r.request.op==='sources')return [{id:'source',path:'fixture-source',available:true}];
+   if(r.request.op==='openId'||r.request.op==='check')return doc;
+   if(r.request.op==='save')return {...doc,revision:'saved-'+r.request.sequence};
+  }
+  return original(r);
+ });
+ const linked=await screen.findByRole('region',{name:'Linked editor pane 2'});
+ const body=within(linked).getByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Note title 1'}));
+ const title=screen.getByRole('textbox',{name:'Note title 1'});
+ fireEvent.change(title,{target:{value:'Protected managed title'}});
+ fireEvent.keyDown(title,{key:'Enter'});
+ await screen.findByText(/stored in a recovery draft/);
+ const managedAttempts=invoke.mock.calls.filter(([r])=>r.kind==='commitDraft').length;
+ const saves=()=>invoke.mock.calls.filter(([r])=>r.kind==='linked'&&r.request.op==='save');
+ const captures=()=>invoke.mock.calls.filter(([r])=>r.kind==='linked'&&r.request.op==='protect');
+ body.focus();
+ fireEvent.input(body);
+ fireEvent.keyDown(body,{key:'s',ctrlKey:true,isComposing:true});
+ expect(saves()).toHaveLength(0);
+ fireEvent.keyDown(body,{key:'s',ctrlKey:true});
+ await waitFor(()=>expect(saves()).toHaveLength(1));
+ await waitFor(()=>expect(within(linked).getByText('source unchanged')).toBeTruthy());
+ expect(saves()[0][0].request).toEqual({op:'save',id:'plan',token:captures()[0][0].request.token,sequence:1});
+ const save=within(linked).getByRole('button',{name:'Save linked Markdown'});
+ await waitFor(()=>expect(save).toHaveProperty('disabled',false));
+ fireEvent.input(within(linked).getByRole('textbox',{name:'Editor body'}));
+ fireEvent.click(save);
+ await waitFor(()=>expect(saves()).toHaveLength(2));
+ expect(saves()[1][0].request).toEqual({op:'save',id:'plan',token:captures()[1][0].request.token,sequence:2});
+ expect(invoke.mock.calls.filter(([r])=>r.kind==='commitDraft')).toHaveLength(managedAttempts);
+ expect(screen.getByRole('button',{name:'Note title 1'})).toHaveProperty('value','Protected managed title');
+ expect(screen.getByText(/stored in a recovery draft/)).toBeTruthy();
+});
+
 it('resolves one note without requiring a second conflicted note to commit first',async()=>{
  const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
  setup(undefined,{version:1,documents:[{id:'1'},{id:'2'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'});
