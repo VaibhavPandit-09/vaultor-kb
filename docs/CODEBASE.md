@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Keep clipboard text literal inside Next code blocks
+
+The managed editor routes code-context text to ProseMirror before inspecting Vaultor resource receipts or Markdown syntax. The table paste handler also yields when the cursor is inside a code block within a cell. A two-view renderer fixture verifies same-document paste and keyboard Undo, including tabs and line breaks and an untouched neighboring cell. No storage contract changed.
+
 ### 2026-12-07 — Skip pane-wide popover scans during ordinary text mutations
 
 The pane observer inspects changed trigger attributes and inserted element subtrees before freezing unheld geometry. It still checks for dismissal while geometry is held. A two-pane 128 KiB text fixture dropped from 24 pane-wide queries across 24 text insertions to zero, in both ordinary and reduced motion. Help and storage behavior are unchanged.

@@ -119,7 +119,7 @@ export function pasteTable(view: EditorView, text: string) {
   view.dispatch(tr.setMeta(tableViewKey, { notice: '' }));
 }
 export function handleTablePaste(view: EditorView, event: ClipboardEvent) {
-  if (!isInTable(view.state)) return false;
+  if (view.state.selection.$from.parent.type.spec.code || !isInTable(view.state)) return false;
   const text = event.clipboardData?.getData('text/plain');
   if (!text || (!text.includes('\t') && !text.includes('\n') && !(view.state.selection instanceof CellSelection))) return false;
   event.preventDefault();

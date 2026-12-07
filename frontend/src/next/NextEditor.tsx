@@ -63,8 +63,11 @@ export default function NextEditor({ active=true,note, workspace, documents, cha
     editorProps: {
       attributes: { class: 'tiptap outline-none min-h-[50vh]', 'aria-label': `Note body ${pane + 1}` },
       handleDrop: (_view, event) => Boolean(event.dataTransfer?.files.length),
-      handlePaste: (view,event) => {if(!view.editable)return true;if(!managed)return Boolean(event.clipboardData?.files.length);const files=Array.from(event.clipboardData?.files??[]);if(files.length){event.preventDefault();if(files.every(file=>file.type.startsWith('image/')))view.dom.dispatchEvent(new CustomEvent('vaultor:image-picker',{detail:{files}}));else setOperationError('Use Import files for managed attachments');return true;}if(pasteLinks(editor!,event,workspace)||handleTablePaste(view,event))return true;
-        const markdown=event.clipboardData&&!editor?.isActive('codeBlock')&&markdownClipboard(event.clipboardData);
+      handlePaste: (view,event) => {if(!view.editable)return true;if(!managed)return Boolean(event.clipboardData?.files.length);const files=Array.from(event.clipboardData?.files??[]);if(files.length){event.preventDefault();if(files.every(file=>file.type.startsWith('image/')))view.dom.dispatchEvent(new CustomEvent('vaultor:image-picker',{detail:{files}}));else setOperationError('Use Import files for managed attachments');return true;}
+        // Match ProseMirror's literal clipboard path before interpreting rich receipts or tabular text.
+        if(view.state.selection.$from.parent.type.spec.code)return false;
+        if(pasteLinks(editor!,event,workspace)||handleTablePaste(view,event))return true;
+        const markdown=event.clipboardData&&markdownClipboard(event.clipboardData);
         if(!markdown)return false;
         event.preventDefault();view.dom.dispatchEvent(new CustomEvent('vaultor:markdown-paste',{detail:markdown}));return true;},
     },
