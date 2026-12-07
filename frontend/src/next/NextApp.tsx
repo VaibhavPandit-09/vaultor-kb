@@ -692,7 +692,13 @@ export default function NextApp() {
       if(target){event.preventDefault();selection.context(target);renameResource(target);}
       return;
     }
-    if(event.key==='Delete'&&id){event.preventDefault();lifecycleChange(selection.state.ids.length?selection.state.ids:[id],criteria.view==='trash'?'purge':'trash');return;}
+    if(event.key==='Delete'&&id){
+      const ids=selection.state.ids.length?selection.state.ids:[id];
+      if(criteria.view!=='trash'&&ids.some(target=>target.startsWith('linked:')))return;
+      event.preventDefault();
+      lifecycleChange(ids,criteria.view==='trash'?'purge':'trash');
+      return;
+    }
     if(event.ctrlKey||event.metaKey){if(!event.shiftKey)return;}
     if(event.key==='ArrowDown'||event.key==='ArrowUp'||event.key==='Home'||event.key==='End'){
       event.preventDefault();event.stopPropagation();const index=order.indexOf(id??order[0]);const direction=event.key==='Home'?-order.length:event.key==='End'?order.length:event.key==='ArrowDown'?1:-1;

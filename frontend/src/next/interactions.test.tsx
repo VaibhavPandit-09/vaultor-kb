@@ -939,3 +939,28 @@ it('claims pane focus shortcuts only when a second editor is available',async()=
  expect(fireEvent.keyDown(left,{key:'ArrowRight',altKey:true})).toBe(false);
  await waitFor(()=>expect(document.activeElement).toBe(right));
 });
+
+it('keeps Delete and the Trash menu consistent for mixed Library selections',async()=>{
+ setup(async()=>({items:[rows(1)[0],{...rows(4)[0],id:'linked:4',title:'Linked plan'}],total:2,next:null}));
+ await screen.findByRole('button',{name:'Note 1'});
+ fireEvent.change(screen.getByRole('searchbox',{name:'Search items'}),{target:{value:'plan'}});
+ const linked=await screen.findByRole('checkbox',{name:'Select Linked plan'});
+ const managed=screen.getByRole('checkbox',{name:'Select Note 1'});
+ fireEvent.click(managed);
+ fireEvent.click(linked);
+ managed.focus();
+ fireEvent.keyDown(managed,{key:'F10',shiftKey:true});
+ expect(within(await screen.findByRole('menu')).queryByText('Move to Trash…')).toBeNull();
+ fireEvent.keyDown(document,{key:'Escape'});
+ expect(fireEvent.keyDown(managed,{key:'Delete'})).toBe(true);
+ expect(screen.queryByRole('dialog',{name:'Move resources to Trash'})).toBeNull();
+ expect(screen.getByText('2 selected · this page only')).toBeTruthy();
+ expect(document.activeElement).toBe(managed);
+ fireEvent.click(linked);
+ expect(fireEvent.keyDown(managed,{key:'Delete'})).toBe(false);
+ const review=await screen.findByRole('dialog',{name:'Move resources to Trash'});
+ expect(within(review).getByText(/Move 1 managed resources/)).toBeTruthy();
+ fireEvent.click(within(review).getByRole('button',{name:'Cancel'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ expect(invoke.mock.calls.some(([r])=>r.kind==='organization'&&r.request?.op==='trash')).toBe(false);
+});

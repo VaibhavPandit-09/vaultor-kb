@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Match Delete eligibility to the Next Library Trash menu
+
+Delete leaves a selection containing linked resources intact, matching the row menu. The renderer regression reproduced the claimed shortcut on a mixed filtered page and checks the managed-only confirmation and cancellation. Next Help documents eligibility. Data, draft protection and catalogue availability are unchanged.
+
 ### 2026-12-07 — Scope keyboard pane focus to visible splits
 
 Next admits previous/next pane commands only when two or more editors are visible. A renderer regression demonstrates that one editor keeps the unclaimed Alt+Arrow input and that two editors still exchange focus. Next Help documents the default shortcut scope. The feature catalogue and storage contracts are unchanged.
