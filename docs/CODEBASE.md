@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Keep linked recovery lists scoped to the active workspace
+
+Next invalidates pending linked recovery refreshes after a successful workspace switch. A renderer fixture protects an unsaved linked edit, switches to a second workspace, and delivers the old list late. The late response cannot show the previous workspace’s Recovery entry, and switching does not save to the linked source. Storage, recovery instructions and Help catalogue availability are unchanged.
+
 ### 2026-12-07 — Qualify pushed Windows follow-up source
 
 The read-only disposable Windows workflow follows runtime, build, Help and qualification changes on the allowlisted post-0.29 branch. It checks out the pushed SHA and verifies that its runner-local child differs only by the generated disposable signing pin. It uses the existing fresh-install and installed-image fixtures. There is no release or installer upload. Help and product behavior are unchanged.

@@ -964,3 +964,35 @@ it('keeps Delete and the Trash menu consistent for mixed Library selections',asy
  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
  expect(invoke.mock.calls.some(([r])=>r.kind==='organization'&&r.request?.op==='trash')).toBe(false);
 });
+
+it('ignores a late linked recovery list from the workspace just closed',async()=>{
+ const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
+ setup(undefined,{version:1,documents:[{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:0,ratio:50,browse,sidebar:true,companion:'sessions'});
+ const original=invoke.getMockImplementation()!;
+ const doc={id:'linked:plan',documentId:'plan',sourceId:'source',path:'Plan.md',identity:'file',revision:'initial',title:'Plan.md',base:'Plan',content:{type:'doc',content:[{type:'paragraph'}]},editable:true,reason:null,frontmatter:'',draft:null,current:null};
+ const nextWorkspace={path:'other-fixture',settings:{theme:'light'},collections:[]};
+ let openOther=false,protectedDraft=false;
+ let finishOldRecovery:((value:unknown)=>void)|undefined;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='open'){expect(protectedDraft).toBe(true);openOther=true;return nextWorkspace;}
+  if(openOther&&r.kind==='snapshot')return nextWorkspace;
+  if(openOther&&r.kind==='list')return {items:rows(20),total:3,next:null};
+  if(r.kind==='linked'){
+   if(r.request.op==='sources')return openOther?[]:[{id:'source',path:'fixture-source',available:true}];
+   if(r.request.op==='openId'||r.request.op==='check')return doc;
+   if(r.request.op==='protect'){expect(openOther).toBe(false);protectedDraft=true;return {};}
+   if(r.request.op==='drafts'&&protectedDraft&&!openOther)return new Promise(resolve=>{finishOldRecovery=resolve;});
+  }
+  return original(r);
+ });
+ vi.mocked((await import('@tauri-apps/plugin-dialog')).open).mockResolvedValue('other-fixture');
+ const editor=await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.input(editor);
+ fireEvent.click(screen.getByRole('button',{name:'Open workspace'}));
+ await screen.findByRole('button',{name:'Note 20'});
+ expect(finishOldRecovery).toBeTypeOf('function');
+ expect(screen.queryByRole('button',{name:'Recovery (1)'})).toBeNull();
+ await act(async()=>finishOldRecovery?.([{id:'plan',path:'Plan.md',sequence:1,status:null}]));
+ expect(screen.queryByRole('button',{name:'Recovery (1)'})).toBeNull();
+ expect(invoke.mock.calls.some(([r])=>r.kind==='linked'&&r.request.op==='save')).toBe(false);
+});
