@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Keep background refresh attached to its workspace
+
+A completed workspace switch invalidates pending background snapshots before they update workspace metadata, recovery lists or sources. The renderer example delays a hosted-change refresh, switches workspaces and verifies that only the current workspace can update the Library. Help, catalogue and storage are unchanged.
+
 ### 2026-12-07 — Respect file preview dismissal during a pending lookup
 
 Closing a Next file preview invalidates pending replacement preview results. The renderer fixture reproduced a delayed file lookup reopening the preview over the still-mounted editor. A fresh request can still open it, and the guard does not cancel note navigation. Help, catalogue and storage are unchanged.

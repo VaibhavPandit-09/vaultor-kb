@@ -166,15 +166,15 @@ export default function NextApp() {
   const [linkedReview,setLinkedReview]=useState<{doc:LinkedDocument;inspection:LinkedInspection;recovering:boolean;beside:boolean}>();
   const linkedRecoveryRefresh=useRef<()=>Promise<void>>(async()=>{});
   const [external]=useState(()=>new LinkedEditingSession(persisted=>{render(v=>v+1);if(persisted)void linkedRecoveryRefresh.current().catch(e=>setError(String(e)));}));
-  const linkedRecoveryWorkspace = useRef(0);
+  const workspaceGeneration = useRef(0);
   useEffect(()=>{
     linkedRecoveryRefresh.current=async()=>{
-      const workspace=linkedRecoveryWorkspace.current;
+      const workspace=workspaceGeneration.current;
       try{
         const drafts=await linkedCommand<LinkedDraftSummary[]>({op:'drafts'});
-        if(workspace===linkedRecoveryWorkspace.current)setExternalDrafts(drafts);
+        if(workspace===workspaceGeneration.current)setExternalDrafts(drafts);
       }catch(error){
-        if(workspace===linkedRecoveryWorkspace.current)throw error;
+        if(workspace===workspaceGeneration.current)throw error;
       }
     };
   },[]);
@@ -216,8 +216,10 @@ export default function NextApp() {
     void org<typeof recents>(request).then(value=>{if(sequence===recentRequest.current)setRecents(value);}).catch(()=>{});
   },[]);
   const refresh=useCallback(async(reset=true, preserveMenu=false)=>{
+    const generation=workspaceGeneration.current;
     const epoch=++loadEpoch.current;setQueryBusy(false);
     const [state,list,recovery,linkedSources,linkedRecovery]=await Promise.all([command<Snapshot>({kind:'snapshot'}),requestPage(currentCollection.current,reset?null:cursorRef.current),command<DraftSummary[]>({kind:'drafts'}),linkedCommand<LinkedSource[]>({op:'sources'}),linkedCommand<LinkedDraftSummary[]>({op:'drafts'})]);
+    if(generation!==workspaceGeneration.current)return;
     if(behaviorWorkspace.current!==state.path){behaviorWorkspace.current=state.path;setRecents([]);setPreferences(old=>({...old,...Object.fromEntries(behaviorKeys.map(key=>[key,state.settings.behavior?.[key]??defaults[key]]))}));}
     setSnapshot(state);setOrgVersion(v=>v+1);setDrafts(recovery);setSources(linkedSources);setExternalDrafts(linkedRecovery);
     updateRecent({op:'recents'});
@@ -438,7 +440,7 @@ export default function NextApp() {
     if(criteriaRef.current.view==='trash')changeCriteria(defaultCriteria);
     requestAnimationFrame(()=>searchInput.current?.focus());
   });
-  const switchWorkspace=async(path:string,create=false)=>{openRequest.current++;await persistSession();await preferencesQueue.current;const opened=await command<Snapshot>({kind:create?'new':'open',path});if(opened?.path===snapshot?.path)return;linkedRecoveryWorkspace.current++;setExternalDrafts([]);setFilePreview(undefined);previewTrigger.current=null;setSessionReady(false);setSettingsOpen(false);setHelp(false);setInbox(undefined);setDragExport(undefined);setArchivedSourceWorkspace(undefined);setScreen('resources');browserMemories.current={};browseContext.current=null;restoring.current=null;criteriaRef.current=defaultCriteria;setCriteria(defaultCriteria);for(const id of session.ids())session.forget(id);for(const id of external.ids())external.forget(id);documents.clear();historyMove.current=true;setHistory(initialHistory);navigation.reset();setNoteMetadata(new Map());setPanes([]);currentCollection.current=null;setCollection(null);await refresh();};
+  const switchWorkspace=async(path:string,create=false)=>{openRequest.current++;await persistSession();await preferencesQueue.current;const opened=await command<Snapshot>({kind:create?'new':'open',path});if(opened?.path===snapshot?.path)return;workspaceGeneration.current++;setExternalDrafts([]);setFilePreview(undefined);previewTrigger.current=null;setSessionReady(false);setSettingsOpen(false);setHelp(false);setInbox(undefined);setDragExport(undefined);setArchivedSourceWorkspace(undefined);setScreen('resources');browserMemories.current={};browseContext.current=null;restoring.current=null;criteriaRef.current=defaultCriteria;setCriteria(defaultCriteria);for(const id of session.ids())session.forget(id);for(const id of external.ids())external.forget(id);documents.clear();historyMove.current=true;setHistory(initialHistory);navigation.reset();setNoteMetadata(new Map());setPanes([]);currentCollection.current=null;setCollection(null);await refresh();};
   const commitPreferences=(next:Preferences,origin?:HTMLElement)=>{if(origin&&next.theme!==preferences.theme)theme.apply(next.theme==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):next.theme,themeOriginAt(origin));if(next.sidebarOpen!==preferences.sidebarOpen)setSidebarOpen(next.sidebarOpen);setPreferences(next);setPreferencesError('');setSavingPreferences(true);const generation=++preferenceGeneration.current;preferencesQueue.current=preferencesQueue.current.catch(()=>{}).then(async()=>{await command({kind:'preferences',value:Object.fromEntries(Object.entries(next).filter(([key])=>!behaviorKeys.some(k=>k===key)))});if(snapshot?.path)await command({kind:'behavior',path:snapshot.path,value:Object.fromEntries(behaviorKeys.map(key=>[key,next[key]]))});}).catch(e=>setPreferencesError(String(e))).finally(()=>{if(generation===preferenceGeneration.current)setSavingPreferences(false);});};
   const savePreferences=(next:Preferences,origin?:HTMLElement)=>{if(next.maxVisiblePanes<panes.length){void run(async()=>{try{await navigation.setCapacity(next.maxVisiblePanes);commitPreferences(next,origin);}catch(e){setPreferencesError(String(e));throw e;}});}else commitPreferences(next);};
   useEffect(()=>{session.setAutosaveDelay(preferences.autosaveDelay);},[session,preferences.autosaveDelay]);

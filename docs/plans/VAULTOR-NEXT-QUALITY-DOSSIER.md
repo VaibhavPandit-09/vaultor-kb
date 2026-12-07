@@ -111,3 +111,6 @@ Next actions: audit the Q1 recovery matrix first; inventory recurring Q3/Q5 inco
 
 
 **Preview dismissal and delayed lookup.** At `a48a1d3866c4025fcbb7b1882450748a2361db54` a pending replacement file lookup reopened the side preview after Close. A disposable renderer fixture delays the reply, verifies the still-mounted editor and confirms a fresh open works. File and linked-PDF lookup results now respect an intervening dismissal. Native file pickers and Windows rendering timings were outside this fixture.
+
+
+**Background hosted refresh and workspace switch.** At `a8d23e6287fbe8a0f5ea6a31d79b360f97209cfd`, a deferred hosted-change refresh restored old workspace metadata and Recovery entries after a successful switch. The disposable renderer fixture holds the old snapshot until the new Library is visible and confirms that a new-workspace notification still refreshes normally. The guard uses the existing workspace generation shared with linked recovery. It does not change storage or native event delivery.

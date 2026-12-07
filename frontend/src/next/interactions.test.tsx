@@ -11,7 +11,11 @@ const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:stri
  return '';
 }));
 vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke}));
-vi.mock('@tauri-apps/api/event',()=>({listen:async()=>()=>{}}));
+const hostEvents=vi.hoisted(()=>({changed:undefined as ((event:{payload:string})=>void)|undefined}));
+vi.mock('@tauri-apps/api/event',()=>({listen:async(name:string,callback:(event:{payload:string})=>void)=>{
+ if(name==='next-host-workspace-changed')hostEvents.changed=callback;
+ return ()=>{if(hostEvents.changed===callback)hostEvents.changed=undefined;};
+}}));
 const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('./client',()=>({command:invoke,org:(request:Record<string,unknown>)=>invoke({kind:'organization',request})}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({onCloseRequested:async()=>()=>{},onDragDropEvent:async()=>()=>{},onResized:async()=>()=>{},isMaximized:async()=>false,show:async()=>{},destroy:vi.fn()})}));
@@ -1281,4 +1285,41 @@ it('does not reopen a closed file preview on a delayed replacement response',asy
  fireEvent.click(trigger);
  await screen.findByRole('region',{name:'Fixture file'});
  expect(lookups).toBe(3);
+});
+
+it('ignores a delayed hosted refresh after switching to another workspace',async()=>{
+ setup();
+ await screen.findByRole('button',{name:'Note 1'});
+ await waitFor(()=>expect(hostEvents.changed).toBeTypeOf('function'));
+ const original=invoke.getMockImplementation()!;
+ const destination={path:'new-fixture',settings:{theme:'light'},collections:[]};
+ let capture=false,switched=false;
+ let newListStart=20;
+ let releaseOldSnapshot:((value:unknown)=>void)|undefined;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='open'){switched=true;return destination;}
+  if(r.kind==='snapshot'){
+   if(switched)return destination;
+   if(capture)return new Promise(resolve=>{releaseOldSnapshot=resolve;});
+  }
+  if(switched&&r.kind==='list')return {items:rows(newListStart),total:3,next:null};
+  if(capture&&!switched&&r.kind==='drafts')return [{id:'1',title:'Old workspace draft'}];
+  return original(r);
+ });
+ capture=true;
+ act(()=>hostEvents.changed?.({payload:'fixture'}));
+ expect(releaseOldSnapshot).toBeTypeOf('function');
+
+ vi.mocked((await import('@tauri-apps/plugin-dialog')).open).mockResolvedValue('new-fixture');
+ fireEvent.click(screen.getByRole('button',{name:'Open workspace'}));
+ await screen.findByRole('button',{name:'Note 20'});
+ expect(screen.queryByRole('button',{name:'Recovery (1)'})).toBeNull();
+ const oldSnapshot=await original({kind:'snapshot'});
+ await act(async()=>releaseOldSnapshot?.(oldSnapshot));
+ expect(screen.queryByRole('button',{name:'Recovery (1)'})).toBeNull();
+ expect(screen.getByRole('button',{name:'Note 20'})).toBeTruthy();
+ expect(screen.getAllByText('new-fixture').length).toBeGreaterThan(0);
+ newListStart=30;
+ act(()=>hostEvents.changed?.({payload:'new-fixture'}));
+ await screen.findByRole('button',{name:'Note 30'});
 });
