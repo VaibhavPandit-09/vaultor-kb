@@ -1,4 +1,4 @@
-name: "Windows x64 candidate — protected build and ciphertext retention"
+name: "Windows x64 candidate — protected build and draft attachment"
 
 on:
   push:
@@ -14,12 +14,14 @@ concurrency:
 
 jobs:
   candidate:
-    # One corrected attempt after the reviewed activation. SOURCE_SHA remains pinned.
+    # Activate only after the disposable attachment rehearsal passes.
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'ccc2f2f8b43148fbcd4647ffbc5b217b4531bcf4' &&
+      github.event.before == '57e393e0596c20d07c43f69c9ca18776bc84e753' &&
       github.run_attempt == 1
+    permissions:
+      contents: write
     environment: Vaultor_windows_release
     runs-on: windows-2022
     timeout-minutes: 55
@@ -30,8 +32,6 @@ jobs:
       SOURCE_SHA: '38b81e5fee668e707f2dc9dfef524b67410724f3'
       CANDIDATE_VERSION: '0.29.0'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
-      TRANSPORT_RECIPIENT: 'age1hqakd47vrewmkf5nfqxkrkv2nxt3wcaj65rw62t0mjdynwrceucs20phyk'
-      RETENTION_DESTINATION: 'VaibhavPandit-09/vaultor-kb:actions-ciphertext-only'
     steps:
       - name: Set up Node 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -48,10 +48,6 @@ jobs:
             throw 'Approved execution, source, version and signer are required'
           }
           if (Test-Path -LiteralPath candidate-source) { throw 'Expected a fresh workspace' }
-          if ($env:TRANSPORT_RECIPIENT -cnotmatch '^age1[0-9a-z]{58}$' -or
-              $env:RETENTION_DESTINATION -cne 'VaibhavPandit-09/vaultor-kb:actions-ciphertext-only') {
-            throw 'Expected an approved ciphertext destination and public recipient'
-          }
           $zip = Join-Path $env:RUNNER_TEMP 'vaultor-minisign-0.12.zip'
           $tools = Join-Path $env:RUNNER_TEMP 'vaultor-candidate-tools'
           Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $zip
@@ -65,18 +61,6 @@ jobs:
             throw 'Pinned Minisign executable missing'
           }
           $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          $ageZip = Join-Path $env:RUNNER_TEMP 'vaultor-age-1.3.1.zip'
-          Invoke-WebRequest -Uri 'https://github.com/FiloSottile/age/releases/download/v1.3.1/age-v1.3.1-windows-amd64.zip' -OutFile $ageZip
-          if ((Get-FileHash -LiteralPath $ageZip -Algorithm SHA256).Hash.ToLowerInvariant() -cne
-              'c56e8ce22f7e80cb85ad946cc82d198767b056366201d3e1a2b93d865be38154') {
-            throw 'age distribution hash mismatch'
-          }
-          Expand-Archive -LiteralPath $ageZip -DestinationPath $tools
-          $ageBin = Join-Path $tools 'age'
-          if (!(Test-Path -LiteralPath (Join-Path $ageBin 'age.exe') -PathType Leaf)) {
-            throw 'Pinned age executable missing'
-          }
-          $ageBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: Check out approved source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -92,7 +76,7 @@ jobs:
           path: candidate-evidence
           sparse-checkout: |
             docs/desktop/windows-candidate-evidence.mjs
-            docs/desktop/retain-windows-candidate.mjs
+            docs/desktop/attach-qualified-draft.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -170,8 +154,8 @@ jobs:
             Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY,Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
           }
 
-      - name: Verify, qualify and encrypt the exact signed bytes on this runner
-        id: qualified-ciphertext
+      - name: Verify and qualify the exact signed bytes on this runner
+        id: qualified
         working-directory: candidate-source
         env:
           INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
@@ -216,33 +200,32 @@ jobs:
           }
           $finalReceipt = node next/scripts/verify-windows-candidate.mjs $staged $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256
           if ($LASTEXITCODE -ne 0 -or $finalReceipt -cne $receipt) { throw 'Staged candidate changed during qualification' }
-          $receiptPath = Join-Path $staged 'candidate-evidence.json'
-          $evidence | Set-Content -LiteralPath $receiptPath -Encoding utf8NoBOM
-          $signaturePath = Join-Path $staged "$installer.sig"
-          $signatureHash = (Get-FileHash -LiteralPath $signaturePath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $policy = Join-Path $env:RUNNER_TEMP 'vaultor-retention-approval.json'
-          @{
-            destination = $env:RETENTION_DESTINATION
-            recipient = $env:TRANSPORT_RECIPIENT
-            sourceCommit = $env:SOURCE_SHA
-            version = $env:CANDIDATE_VERSION
-            installerSHA256 = $env:INSTALLER_SHA256
-            signatureSHA256 = $signatureHash
-            signerSHA256 = $env:APPROVED_SIGNER_SHA256
-          } | ConvertTo-Json -Compress | Set-Content -LiteralPath $policy -Encoding utf8NoBOM
-          $ciphertext = Join-Path $env:RUNNER_TEMP 'vaultor-next-0.29.0-windows-x64-qualified.tar.age'
-          node ../candidate-evidence/docs/desktop/retain-windows-candidate.mjs $staged $policy $ciphertext
-          if ($LASTEXITCODE -ne 0) { throw 'Qualified ciphertext packaging failed' }
+          $handoff = Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets'
+          New-Item -ItemType Directory -Path $handoff | Out-Null
+          Copy-Item -LiteralPath (Join-Path $staged $installer),(Join-Path $staged "$installer.sig") -Destination $handoff
+          $report = $evidence | ConvertFrom-Json
+          $report | Add-Member -NotePropertyName activationCommit -NotePropertyValue $env:GITHUB_SHA
+          $report | Add-Member -NotePropertyName runId -NotePropertyValue $env:GITHUB_RUN_ID
+          $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
+          $digests = [ordered]@{}
+          foreach ($name in @($installer,"$installer.sig",'verification-manifest.json')) {
+            $digests[$name] = (Get-FileHash -LiteralPath (Join-Path $handoff $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          if ($digests[$installer] -cne $report.installerSHA256 -or
+              $digests["$installer.sig"] -cne $report.signatureSHA256) { throw 'Qualified handoff digest mismatch' }
+          $sums = Join-Path $handoff 'SHA256SUMS'
+          $digests.GetEnumerator() | ForEach-Object { "$($_.Value)  $($_.Key)" } | Set-Content -LiteralPath $sums -Encoding utf8NoBOM
+          $digests['SHA256SUMS'] = (Get-FileHash -LiteralPath $sums -Algorithm SHA256).Hash.ToLowerInvariant()
+          $digests | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') -Encoding utf8NoBOM
           Write-Output $evidence
 
-      - name: Retain only the qualified ciphertext
-        if: success() && steps.qualified-ciphertext.outcome == 'success'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: vaultor-next-0.29.0-windows-x64-qualified-ciphertext
-          path: ${{ runner.temp }}/vaultor-next-0.29.0-windows-x64-qualified.tar.age
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-          overwrite: false
-          include-hidden-files: false
+      - name: Attach qualified files to the existing draft
+        if: success() && steps.qualified.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Signing inputs reached attachment' }
+          python candidate-evidence/docs/desktop/attach-qualified-draft.py (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
+          if ($LASTEXITCODE -ne 0) { throw 'Draft attachment or digest readback failed' }
