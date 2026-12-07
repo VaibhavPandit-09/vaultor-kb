@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Anchor Library and editor overflow to the invoking button
+
+Button-triggered Next menus use shared end-aligned placement. Right-click and context-key placement still use the existing context position. The renderer fixture measured a button click positioning the panel at the click coordinate, then verified aligned Library and editor panels and Escape focus return. No panel animation, Help, catalogue or storage change.
+
 ### 2026-12-07 — Add installed What's New and align Library menu shortcuts
 
 Next Settings presents version-matched bundled release notes independently of the updater offer. Earlier notes use the existing native browser opener with a fixed GitHub Releases URL. Library context menus now dispatch their advertised shortcuts through the same enabled action buttons. Renderer tests cover discoverability, version fallback, history routing and F2 without intercepting IME. Help, catalogue and release documentation were updated. Storage and updater offer handling are unchanged.

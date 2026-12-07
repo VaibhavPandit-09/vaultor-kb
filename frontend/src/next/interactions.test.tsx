@@ -1173,3 +1173,27 @@ it('honors the advertised F2 command in the Library context menu',async()=>{
  await screen.findByRole('dialog',{name:'Rename resource'});
  expect(invoke).toHaveBeenCalledWith({kind:'read',id:'1'});
 });
+
+it('anchors Library and editor overflow to the button edge regardless of click position',async()=>{
+ setup();
+ const place=(button:HTMLElement)=>vi.spyOn(button,'getBoundingClientRect').mockReturnValue({
+  x:400,y:40,left:400,right:440,top:40,bottom:60,width:40,height:20,toJSON(){return {};}
+ });
+ const clickOverflow=async(button:HTMLElement)=>{
+  const rect=place(button);
+  button.focus();
+  fireEvent.click(button,{clientX:418,clientY:47});
+  const menu=await screen.findByRole('menu');
+  expect(menu.style.left).toBe('160px');
+  expect(menu.style.top).toBe('68px');
+  expect(menu.contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(button);
+  rect.mockRestore();
+ };
+ await clickOverflow(await screen.findByRole('button',{name:'Actions for Note 1'}));
+ fireEvent.click(screen.getByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ await clickOverflow(screen.getByRole('button',{name:'Organize note'}));
+});

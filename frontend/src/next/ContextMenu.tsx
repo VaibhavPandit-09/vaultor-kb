@@ -1,21 +1,26 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { MenuAction, MenuSeparator } from '../components/MenuAction';
 import { useEscapeLayer, ESCAPE_PRIORITIES } from '../lib/escape/escape';
 import { useDialogPortal } from '../lib/dialogFocus';
 import { shortcutMatchesEvent } from '../lib/shortcuts';
+import { useAnchoredPortalPosition } from '../lib/useAnchoredPortalPosition';
 import type { LucideIcon } from 'lucide-react';
 export type ContextAction = { label: string; run: () => void; disabled?: boolean; icon?: LucideIcon; separator?: boolean; hint?: string };
-export type ContextRequest = { x: number; y: number; source: HTMLElement; scope: string; label: string; actions: ContextAction[] };
+export type ContextRequest = { x: number; y: number; source: HTMLElement; anchor?: HTMLElement; scope: string; label: string; actions: ContextAction[] };
 export default function ContextMenu({ request, dismiss }: { request: ContextRequest; dismiss: () => void }) {
   const panel=useRef<HTMLDivElement>(null),source=useRef<HTMLElement|null>(request.source);
+  const anchor=useMemo(()=>({current:request.anchor??null}),[request.anchor]);
+  const {position}=useAnchoredPortalPosition(Boolean(request.anchor),anchor,{width:280,align:'end'});
   useDialogPortal(panel,true,source);
   const close=useCallback((restore=true)=>{dismiss();if(restore){const target=request.source.isConnected?request.source:document.querySelector<HTMLElement>('[data-list-focus]');target?.focus({preventScroll:true});}},[dismiss,request.source]);
   useEscapeLayer({active:true,priority:ESCAPE_PRIORITIES.popover,close:()=>close(),restoreFocusOnEscape:false});
   useLayoutEffect(()=>{
     const node=panel.current;if(!node)return;
+    node.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
+    if(request.anchor)return;
     const place=()=>{node.style.left=Math.max(8,Math.min(request.x,innerWidth-node.offsetWidth-8))+'px';node.style.top=Math.max(8,Math.min(request.y,innerHeight-node.offsetHeight-8))+'px';};
-    place();node.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
+    place();
     const observer=new ResizeObserver(place);observer.observe(node);window.addEventListener('resize',place);
     return()=>{observer.disconnect();window.removeEventListener('resize',place);};
   },[request]);
@@ -26,7 +31,7 @@ export default function ContextMenu({ request, dismiss }: { request: ContextRequ
     document.addEventListener('pointerdown',outside);document.addEventListener('scroll',scroll,true);window.addEventListener('blur',blur);
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('scroll',scroll,true);window.removeEventListener('blur',blur);};
   },[dismiss,close]);
-  return createPortal(<div ref={panel} role="menu" aria-label={request.label} className="library-popover application-menu next-context-menu" style={{position:'fixed',left:request.x,top:request.y,zIndex:85,width:280,maxHeight:'calc(100vh - 16px)'}} onKeyDown={event=>{
+  return createPortal(<div ref={panel} role="menu" aria-label={request.label} className="library-popover application-menu next-context-menu" style={{position:'fixed',left:position?.left??request.x,top:position?.top??request.y,zIndex:85,width:position?.width??280,maxHeight:position?.maxHeight??'calc(100vh - 16px)',transform:position?.placement==='top'?'translateY(-100%)':undefined}} onKeyDown={event=>{
     if(event.nativeEvent.isComposing||event.keyCode===229||event.repeat||
       (event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
     const shortcut=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-menu-shortcut]:not(:disabled)')]

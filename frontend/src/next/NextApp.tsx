@@ -517,8 +517,9 @@ export default function NextApp() {
   const manage=(c:Collection)=>{if(preferences.autoCompanion)setCompanion('collections');setSidebarOpen(true);setForm({id:c.id,name:c.name,parentId:c.parentId});};
   const createNote=(target:string|null=collection)=>void run(async()=>{setHelp(false);setScreen('resources');const note=await command<Note>({kind:'createNote',title:'Untitled note',collection:target});currentCollection.current=target;setCollection(target);selection.clear();session.adopt(note);setPanes([note.id]);setFocusNote(note.id);await refresh();});
   const showMenu=useCallback((label:string,event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,actions:ContextAction[],source?:HTMLElement)=>{
-    const target=source??event.currentTarget;const rect=target.getBoundingClientRect();
-    setMenu({label,scope:selectionScope,source:target,x:'clientX'in event&&event.clientX?event.clientX:rect.left,y:'clientY'in event&&event.clientY?event.clientY:rect.bottom,actions});
+    const anchor=event.type==='click'?event.currentTarget:undefined;
+    const target=anchor??source??event.currentTarget;const rect=target.getBoundingClientRect();
+    setMenu({label,scope:selectionScope,source:target,anchor,x:'clientX'in event&&event.clientX?event.clientX:rect.left,y:'clientY'in event&&event.clientY?event.clientY:rect.bottom,actions});
   },[selectionScope]);
   const linkedFileActions=(id:()=>Promise<string>):ContextAction[]=>[
     {label:'Open externally',run:()=>void run(async()=>{await linkedCommand({op:'external',id:(await id()).slice(7),reveal:false});},false)},
