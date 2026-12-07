@@ -903,3 +903,21 @@ it('searches active notes from Trash and finds a restored note again',async()=>{
  fireEvent.click(await screen.findByRole('button',{name:'Note 2'}));
  await screen.findByRole('textbox',{name:'Editor body'});
 });
+
+it('returns keyboard focus to the Help launcher when dismissed from Library',async()=>{
+ setup();
+ await screen.findByRole('button',{name:'Note 1'});
+ const launcher=screen.getByRole('button',{name:'Help Center'});
+ launcher.focus();
+ fireEvent.click(launcher);
+ await screen.findByRole('dialog',{name:'Help Center'});
+ fireEvent.keyDown(document,{key:'Escape'});
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Help Center'})).toBeNull());
+ await act(async()=>{await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));});
+ expect(document.activeElement).toBe(launcher);
+ fireEvent.click(launcher);
+ fireEvent.click(await screen.findByRole('button',{name:'Close modal'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Help Center'})).toBeNull());
+ await act(async()=>{await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));});
+ expect(document.activeElement).toBe(launcher);
+});

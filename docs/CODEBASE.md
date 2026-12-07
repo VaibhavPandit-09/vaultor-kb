@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Restore focus after closing Next Help
+
+Next Help uses the shared dialog’s focus restoration when it closes. The renderer regression reproduced Library row focus stealing from the Help launcher, then verified restoration through Escape and the Close button. Contextual Settings Help also passed. Next Help documents the behavior. The feature catalogue and storage contracts are unchanged.
+
 ### 2026-12-07 — Scope split-editor membership actions to the note
 
 The Next editor offers Cut, Move and Remove only when the displayed note belongs to the underlying Library collection. Add does not carry a source collection. The interaction fixture adds and removes a split note and checks its editor menu and Library visibility. Existing membership transactions and draft storage are unchanged. Next Help and catalogue describe the editor scope.

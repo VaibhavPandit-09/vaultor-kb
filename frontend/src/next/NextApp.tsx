@@ -221,7 +221,7 @@ export default function NextApp() {
     if(operating.current){onFailure?.('Finish the current workspace operation and try again.');return;}operating.current=true;setBusy(true);setError('');
     try{if(flush){await flushAttachments();await session.flushAll();await external.protectAll();session.releaseViews();external.releaseViews();setNoteMetadata(old=>{const changed=[...session.ids()].map(id=>session.get(id)!).filter(note=>old.get(note.id)?.title!==note.title);if(!changed.length)return old;const next=new Map(old);for(const note of changed)next.set(note.id,{...next.get(note.id),title:note.title});while(next.size>64)next.delete(next.keys().next().value!);return next;});}await action();}catch(e){if(onFailure)onFailure(e);else setError(String(e));}finally{operating.current=false;setBusy(false);}
   },[session,external]);
-  const toggleHelp=useStableEvent(()=>void run(async()=>{if(!help)setHelpTopic('');setHelp(value=>!value);if(help){if(panes.length)setFocusNote(panes[activePane]);else requestAnimationFrame(()=>focusRow());}}));
+  const toggleHelp=useStableEvent(()=>void run(async()=>{if(!help)setHelpTopic('');setHelp(value=>!value);}));
   useEscapeLayer({active:help,priority:200,close:toggleHelp,restoreFocusOnEscape:false});
   const inspectDraft=useCallback(async(id:string)=>{
     if(session.dirty(id))await session.protect(id);
