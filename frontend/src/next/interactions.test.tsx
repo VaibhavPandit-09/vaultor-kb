@@ -20,7 +20,7 @@ vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
-function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean},tags:{id:string;name:string;color:string}[]=[]){
+function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean;motion?:'reduced'},tags:{id:string;name:string;color:string}[]=[]){
  invoke.mockReset();invoke.mockImplementation(async(r:{kind:string;cursor?:unknown;id?:string;options?:SearchOptions;request?:{op:string;id:string;ids:string[];mode:string}})=>{
   if(r.kind==='preferences')return settings??{};
   if(r.kind==='reviews')return {items:[],page:0,size:50,totalItems:0,totalPages:0,counts:{open:0,resolved:0,dismissed:0},generation:'fixture-generation'};
@@ -1196,4 +1196,17 @@ it('anchors Library and editor overflow to the button edge regardless of click p
  fireEvent.click(screen.getByRole('button',{name:'Note 1'}));
  await screen.findByRole('textbox',{name:'Editor body'});
  await clickOverflow(screen.getByRole('button',{name:'Organize note'}));
+});
+
+it('marks Library, editor and Settings overflow triggers as menus with reduced motion enabled',async()=>{
+ setup(undefined,undefined,{motion:'reduced'});
+ const library=await screen.findByRole('button',{name:'Actions for Note 1'});
+ await waitFor(()=>expect(document.documentElement.dataset.animation).toBe('reduced'));
+ expect(library.getAttribute('aria-haspopup')).toBe('menu');
+ fireEvent.click(screen.getByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ expect(screen.getByRole('button',{name:'Organize note'}).getAttribute('aria-haspopup')).toBe('menu');
+ fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+ const settings=await screen.findByRole('dialog',{name:'Settings'});
+ expect(within(settings).getByRole('button',{name:'Settings actions'}).getAttribute('aria-haspopup')).toBe('menu');
 });

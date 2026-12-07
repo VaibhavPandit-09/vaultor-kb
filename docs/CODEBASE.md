@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Keep Next overflow triggers still on hover
+
+Library and editor overflow buttons declare their menu semantics. The shared hover rule now wins against generic button lift. A headless Chromium CSS fixture measured a two-pixel lift on Library, editor and Settings triggers before the fix and no translation after it. The renderer checks menu semantics under reduced motion and existing dismissal and focus behavior. Help, catalogue and storage are unchanged.
+
 ### 2026-12-07 — Anchor Library and editor overflow to the invoking button
 
 Button-triggered Next menus use shared end-aligned placement. Right-click and context-key placement still use the existing context position. The renderer fixture measured a button click positioning the panel at the click coordinate, then verified aligned Library and editor panels and Escape focus return. No panel animation, Help, catalogue or storage change.
