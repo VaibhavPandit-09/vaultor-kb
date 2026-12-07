@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Add installed What's New and align Library menu shortcuts
+
+Next Settings presents version-matched bundled release notes independently of the updater offer. Earlier notes use the existing native browser opener with a fixed GitHub Releases URL. Library context menus now dispatch their advertised shortcuts through the same enabled action buttons. Renderer tests cover discoverability, version fallback, history routing and F2 without intercepting IME. Help, catalogue and release documentation were updated. Storage and updater offer handling are unchanged.
+
 ### 2026-12-07 — Match the linked editor Pin command to its menu
 
 The command palette can pin the active linked Markdown pane through the existing organization command. The renderer regression reproduced Pin being unavailable after focus moved to linked Markdown and verifies the linked and managed targets when switching between panes. Next Help describes the command. Export, storage and feature catalogue availability are unchanged.

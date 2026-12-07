@@ -64,6 +64,8 @@ Keep the staged installer, detached signature, manifest, source record, checksum
 
 #### Versioned Windows changelog
 
+Keep Settings → Application and Storage → What's New available without an update offer. Before building, bundle the reviewed user-facing release body as plain text in `frontend/src/next/installed-release-notes/<version>.txt`. Use the exact packaged version as the filename. Reconcile it with the GitHub release body, then verify the installed view offline and its fixed release-history link. A build without reviewed bundled notes shows an explicit fallback for its own version.
+
 See the [Windows fresh-identity notes draft](releases/windows-next-fresh-identity-draft.md) for the manual install notice and candidate review gaps.
 
 Every Windows release must have a plain-English changelog tied to its version and exact release source. Show it in the Windows updater before the user chooses to install, and publish the same versioned notes on GitHub. Explain what changed, how it affects everyday use, and any user action or material limitation. The signing-identity transition must say clearly that the first release needs a manual clean reinstall, link the installation steps, and explain how to preserve profiles, linked originals, and independent backups. Include that notice on GitHub and in any applicable updater notice without offering automatic installation across signing identities.

@@ -49,3 +49,29 @@ it('labels a skipped-version offer as target-only and names the history range', 
   expect(offer.textContent).toContain('target version only');
   expect(offer.textContent).toContain('after 0.28.0 through 0.28.4');
 });
+
+it('shows bundled notes for the installed version without checking for an update',async()=>{
+ invoke.mockImplementation(async command=>{
+  if(command==='next_update_info')return ['0.29.0',true];
+  throw Error('Unexpected command: '+command);
+ });
+ render(<WindowsUpdates/>);
+ fireEvent.click(screen.getByText("What's New"));
+ const section=screen.getByRole('region',{name:'Installed release notes'});
+ expect(await within(section).findByRole('heading',{name:'Vaultor Next 0.29.0'})).toBeTruthy();
+ expect(section.textContent).toContain('Linked Markdown preserves a newer draft');
+ expect(within(section).getByRole('link',{name:'Earlier release notes on GitHub'}))
+  .toHaveProperty('href','https://github.com/VaibhavPandit-09/vaultor-kb/releases');
+ expect(invoke.mock.calls.map(([command])=>command)).toEqual(['next_update_info']);
+});
+
+it('does not substitute older bundled notes for an unknown installed version',async()=>{
+ invoke.mockResolvedValue(['0.30.0',true]);
+ render(<WindowsUpdates/>);
+ fireEvent.click(screen.getByText("What's New"));
+ await screen.findByRole('heading',{name:'Vaultor Next 0.30.0'});
+ expect(screen.getByText('Notes for this version are not bundled.')).toBeTruthy();
+ expect(screen.queryByText(/Linked Markdown preserves a newer draft/)).toBeNull();
+ fireEvent.click(screen.getByRole('link',{name:'Earlier release notes on GitHub'}));
+ await vi.waitFor(()=>expect(invoke).toHaveBeenCalledWith('workspace',{request:{kind:'linked',request:{op:'web',url:'https://github.com/VaibhavPandit-09/vaultor-kb/releases'}}}));
+});

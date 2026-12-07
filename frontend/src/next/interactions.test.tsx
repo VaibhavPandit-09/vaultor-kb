@@ -1147,3 +1147,29 @@ it('offers Pin in the command palette when a linked Markdown pane is active',asy
  fireEvent.keyDown(input,{key:'Enter'});
  await waitFor(()=>expect(invoke).toHaveBeenCalledWith(expectedPin('1')));
 });
+
+it("finds What's New through Settings search without checking for an update",async()=>{
+ setup();
+ await screen.findByRole('button',{name:'Note 1'});
+ const before=nativeInvoke.mock.calls.length;
+ fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+ const settings=await screen.findByRole('dialog',{name:'Settings'});
+ fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:"What's New"}});
+ fireEvent.click(within(settings).getByText("What's New"));
+ expect(within(settings).getByRole('link',{name:'Earlier release notes on GitHub'})).toBeTruthy();
+ expect(nativeInvoke.mock.calls.slice(before).map(([command])=>command)).not.toContain('stage_next_update');
+});
+
+it('honors the advertised F2 command in the Library context menu',async()=>{
+ setup();
+ const row=await screen.findByRole('button',{name:'Note 1'});
+ row.focus();
+ fireEvent.keyDown(row,{key:'F10',shiftKey:true});
+ const rename=within(await screen.findByRole('menu')).getByRole('menuitem',{name:'Rename…'});
+ expect(rename.getAttribute('aria-keyshortcuts')).toBe('F2');
+ fireEvent.keyDown(rename,{key:'F2',isComposing:true});
+ expect(screen.queryByRole('dialog',{name:'Rename resource'})).toBeNull();
+ fireEvent.keyDown(rename,{key:'F2'});
+ await screen.findByRole('dialog',{name:'Rename resource'});
+ expect(invoke).toHaveBeenCalledWith({kind:'read',id:'1'});
+});

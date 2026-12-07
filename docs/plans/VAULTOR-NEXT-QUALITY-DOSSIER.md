@@ -94,3 +94,17 @@ Next actions: audit the Q1 recovery matrix first; inventory recurring Q3/Q5 inco
 
 
 **Library pointer hit-test measurement.** At `1d8b68b2360632c7bfa39cc120a5d807715cd343` the renderer called `elementFromPoint` 72 times during 24 steady drag pointer moves. Reusing the hover hit for companion discovery and target resolution reduced the same fixture to 48 calls. The fixture verifies a valid target and successful collection drop. A separate regression verifies that release still uses the target under the final pointer location. This is a call count in a disposable renderer fixture, with no native frame-time or refresh-rate inference.
+
+
+### Owner feedback after installing stable Windows 0.29.0
+
+- **Installed release notes.** The owner could not find what changed in the installed version or earlier versions. At published source `38b81e5fee668e707f2dc9dfef524b67410724f3`, Settings showed the native version and only displayed release notes after staging an available target. Acceptance is an obvious, searchable Settings entry, exact installed-version notes available offline, a safe route to earlier releases, explicit fallback for missing notes, and preserved pre-install updater notes. Verify through both renderer tests and the exact next installed build.
+- **Overflow consistency.** The owner reported inconsistent three-dot appearance/opening and rough motion. Acceptance is consistent trigger size and focus affordance, predictable anchoring and dismissal, immediate keyboard access, Escape returning to the invoking control, outside dismissal respecting the new focus target, and no motion dependency under reduced motion. Compare editor, Library and Settings at normal and narrow widths on Windows. Continue the existing reliability and data-safety checks alongside this work.
+
+| Surface | Current implementation and evidence |
+| --- | --- |
+| Application header and Library More | Anchored shared menu portal with scheduled first focus and common menu styling. Group/collection actions also use the Next context menu. Compare icon and anchor alignment in installed Windows. |
+| Library rows, managed and linked note organization | Next context portal uses pointer or trigger coordinates, viewport clamps, layout-effect first focus and immediate dismissal. Escape returns focus to its source. Existing renderer tests cover keyboard and pointer triggers, Escape and scrolling. An advertised F2 was inert in this portal while shared menus handle their advertised shortcuts. The renderer regression reproduces the mismatch and the fix invokes the enabled action. |
+| Collections, Quick Access, Pins, Linked Sources and Workspace transfers | Mix of shared anchored portals and Next context triggers with different icon sizes. Inventory these separately under narrow and scaled layouts. |
+| Editor block and link menu; Settings actions | Shared anchored portals with 14px and 18px icons respectively. Shared renderer tests cover Escape, outside pointer and focus transfer. Settings menu is nested in its dialog. |
+| Timing and reduced motion | The two menu implementations mount and dismiss without a dedicated panel animation. Context placement uses a layout effect; shared first focus is scheduled on the next frame. Shared surface styling includes blur and trigger hover rules. These code paths and renderer checks establish ownership and scheduling only. Hands-on Windows traces with reduced motion and the actual display mode remain required to attribute the rough motion. No refresh-rate measurement was made. |

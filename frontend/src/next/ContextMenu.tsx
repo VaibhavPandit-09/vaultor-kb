@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { MenuAction, MenuSeparator } from '../components/MenuAction';
 import { useEscapeLayer, ESCAPE_PRIORITIES } from '../lib/escape/escape';
 import { useDialogPortal } from '../lib/dialogFocus';
+import { shortcutMatchesEvent } from '../lib/shortcuts';
 import type { LucideIcon } from 'lucide-react';
 export type ContextAction = { label: string; run: () => void; disabled?: boolean; icon?: LucideIcon; separator?: boolean; hint?: string };
 export type ContextRequest = { x: number; y: number; source: HTMLElement; scope: string; label: string; actions: ContextAction[] };
@@ -26,6 +27,11 @@ export default function ContextMenu({ request, dismiss }: { request: ContextRequ
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('scroll',scroll,true);window.removeEventListener('blur',blur);};
   },[dismiss,close]);
   return createPortal(<div ref={panel} role="menu" aria-label={request.label} className="library-popover application-menu next-context-menu" style={{position:'fixed',left:request.x,top:request.y,zIndex:85,width:280,maxHeight:'calc(100vh - 16px)'}} onKeyDown={event=>{
+    if(event.nativeEvent.isComposing||event.keyCode===229||event.repeat||
+      (event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
+    const shortcut=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-menu-shortcut]:not(:disabled)')]
+      .find(button=>shortcutMatchesEvent(button.dataset.menuShortcut!,event));
+    if(shortcut){event.preventDefault();event.stopPropagation();shortcut.click();return;}
     if(event.key==='Tab'){close();return;}
     if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
     event.preventDefault();event.stopPropagation();const buttons=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')],index=buttons.indexOf(document.activeElement as HTMLButtonElement);

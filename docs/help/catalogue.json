@@ -2105,6 +2105,7 @@
         "Vaultor Next"
       ],
       "tasks": [
+        "Read installed-version changes in Settings and browse earlier release notes",
         "Read Windows update release notes and check GitHub release history before installing",
         "Create edit and recover a note after an unexpected close",
         "Review competing saved and protected versions",
