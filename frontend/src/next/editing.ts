@@ -1,6 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import { command, type Draft, type Note } from './client';
-type Entry = { note: Note; token: string; sequence: number; committed: number; protected: number; capture?: () => JSONContent; protection?: Promise<void>; saving?: Promise<void>; timer?: ReturnType<typeof setTimeout>; deadline?: ReturnType<typeof setTimeout>; saveTimer?: ReturnType<typeof setTimeout>; error?: string; conflict: boolean };
+type Entry = { note: Note; token: string; sequence: number; committed: number; protected: number; capture?: () => JSONContent; protection?: Promise<void>; saving?: Promise<void>; timer?: ReturnType<typeof setTimeout>; deadline?: ReturnType<typeof setTimeout>; saveTimer?: ReturnType<typeof setTimeout>; error?: 'journal' | 'commit'; conflict: boolean };
 /** One journal and writer per document, independent of view lifetime. No idle work. */
 export class EditingSession {
   private entries = new Map<string, Entry>();
@@ -51,10 +51,11 @@ export class EditingSession {
         const snapshot: Draft = { id, title: e.note.title, baseRevision: e.note.revision, token: e.token, sequence: e.sequence, content: e.capture?.() ?? e.note.content };
         await this.invoke({ kind: 'draft', ...snapshot });
         e.note.content = snapshot.content; e.protected = snapshot.sequence;
+        if (e.error === 'journal') e.error = undefined;
         this.changed();
       }
     })();
-    try { await e.protection; } catch (error) { e.error = String(error); this.changed(); throw error; }
+    try { await e.protection; } catch (error) { e.error = 'journal'; this.changed(); throw error; }
     finally { e.protection = undefined; }
   }
   async flush(id: string): Promise<void> {
@@ -67,14 +68,17 @@ export class EditingSession {
       while (e.committed !== e.sequence) {
         await this.protect(id, true);
         const sequence = e.protected;
-        const receipt = await this.invoke<{ revision: number }>({ kind: 'commitDraft', id, revision: e.note.revision, proof: { token: e.token, sequence } });
+        const receipt = await this.invoke<{ revision: number }>({ kind: 'commitDraft', id, revision: e.note.revision, proof: { token: e.token, sequence } }).catch(error => {
+          e.error = 'commit';
+          if (/revision conflict/.test(String(error))) { e.conflict = true; this.conflicted(id); }
+          throw error;
+        });
         e.note.revision = receipt.revision; e.committed = sequence; e.error = undefined;
         this.changed(id);
       }
     })();
     this.changed();
     try { await e.saving; }
-    catch (error) { e.error = String(error); if (/revision conflict/.test(e.error)) { e.conflict = true; this.conflicted(id); } throw error; }
     finally { e.saving = undefined; this.changed(); }
   }
   async flushAll() { await Promise.all([...this.entries.keys()].map(id => this.flush(id))); }

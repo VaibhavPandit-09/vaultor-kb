@@ -1456,3 +1456,7 @@ Reused already validated journal content for desktop autosave publication, elimi
 ### 2026-11-23 — Next M25 Windows, emulator and Linux performance qualification
 
 Extended the existing Tauri/Rust runner for packaged Electron versus optimized Next managed prose, stable-interval CPU accounting, linked indexing, preview churn and standalone/connected-host scopes. Built both exact-source optimized Windows executables and the local Linux/amd64 image. Native Windows WebView2 regressions and verified Docker/Chromium and API 36 emulator fixtures passed their scoped checks. Added 2,767 canonical records, preserving all 11,936 historical observations and 475 workbook formulas. This qualification and benchmark tooling update has no further runtime architectural effect. See the [M25 report](plans/VAULTOR-NEXT-M25.md) for comparison limits and M26 gates.
+
+### 2026-12-07 — Managed draft retry status
+
+The renderer distinguishes journal failures from commit failures so successful draft protection clears its own warning and leaves a save refusal visible. Journal proofs, scheduling, and host storage are unchanged. The quality dossier records the focused regression.

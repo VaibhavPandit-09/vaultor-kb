@@ -65,3 +65,27 @@ it('evicts only inactive clean bodies while keeping shared active views and dirt
 it('zero-delay autosave still journals before committing and leaves no idle work',async()=>{
  vi.useFakeTimers();const calls:string[]=[];const invoke=vi.fn(async(r:{kind:string})=>{calls.push(r.kind);return {revision:2};});const session=new EditingSession(()=>{},()=>{},invoke as unknown as typeof command);session.adopt(note());session.setAutosaveDelay(0);session.edit('a',{capture:()=>doc('immediate')});await vi.advanceTimersByTimeAsync(1);expect(calls).toEqual(['draft','commitDraft']);expect(session.status('a')).toBe('saved');await vi.advanceTimersByTimeAsync(30000);expect(calls).toEqual(['draft','commitDraft']);
 });
+
+it('reports a protected draft after retrying a journal failure, and keeps publication failures visible',async()=>{
+  vi.useFakeTimers();
+  const invoke=vi.fn()
+    .mockRejectedValueOnce(Error('journal unavailable'))
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(Error('commit unavailable'))
+    .mockResolvedValueOnce({revision:2});
+  const s=new EditingSession(()=>{},()=>{},invoke as unknown as typeof command);
+  s.adopt(note());
+  s.edit('a',{capture:()=>doc('keep this draft')});
+  await expect(s.flush('a')).rejects.toThrow('journal unavailable');
+  expect(s.saveFailure()).toBe('unprotected');
+  await s.protect('a');
+  expect(s.get('a')?.content).toEqual(doc('keep this draft'));
+  expect(s.status('a')).toBe('draft protected');
+  expect(s.saveFailure()).toBeNull();
+  await expect(s.flush('a')).rejects.toThrow('commit unavailable');
+  await s.protect('a');
+  expect(s.status('a')).toBe('failed');
+  expect(s.saveFailure()).toBe('protected');
+  await s.flush('a');
+  expect(s.status('a')).toBe('saved');
+});
