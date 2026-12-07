@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Match Next history command availability to the active scope
+
+With a pane open, Navigate Back and Forward are enabled only for steps in that pane’s journey. The separate Workspace Back and Forward commands still follow workspace history. The renderer regression covers a filtered Library round trip and switching between split panes with different journey histories. No history persistence contract changed.
+
 ### 2026-12-07 — Scope explicit linked Markdown Save to its pane
 
 The button and keyboard command use the same editable, unlocked linked-document guard and targeted protect-and-save path. An unrelated managed save failure no longer blocks this publication or triggers a retry of the other note. The regression uses a two-pane fixture and checks both acknowledged Save sequences, IME suppression, and retention of the other draft and warning. No host or storage contract changed.
