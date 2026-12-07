@@ -14,11 +14,11 @@ concurrency:
 
 jobs:
   candidate:
-    # One attempt on the first push immediately after the exact approved candidate.
+    # One corrected attempt after the reviewed activation. SOURCE_SHA remains pinned.
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '38b81e5fee668e707f2dc9dfef524b67410724f3' &&
+      github.event.before == 'ccc2f2f8b43148fbcd4647ffbc5b217b4531bcf4' &&
       github.run_attempt == 1
     environment: Vaultor_windows_release
     runs-on: windows-2022
@@ -27,7 +27,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: ${{ github.event.before }}
+      SOURCE_SHA: '38b81e5fee668e707f2dc9dfef524b67410724f3'
       CANDIDATE_VERSION: '0.29.0'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
       TRANSPORT_RECIPIENT: 'age1hqakd47vrewmkf5nfqxkrkv2nxt3wcaj65rw62t0mjdynwrceucs20phyk'
@@ -141,7 +141,10 @@ jobs:
           $digest = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           "installer_sha256=$digest" >> $env:GITHUB_OUTPUT
           $image = 'next/src-tauri/target/release/vaultor-next.exe'
-          $imageHash = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
+          $imageHash = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs --nsis-image-sha256 $image
+          if ($LASTEXITCODE -ne 0 -or $imageHash -cnotmatch '^[a-f0-9]{64}$') {
+            throw 'Expected NSIS payload digest failed'
+          }
           "image_sha256=$imageHash" >> $env:GITHUB_OUTPUT
 
       - name: Sign the recorded installer with the locked Tauri CLI
