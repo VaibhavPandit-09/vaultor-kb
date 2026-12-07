@@ -921,3 +921,20 @@ it('returns keyboard focus to the Help launcher when dismissed from Library',asy
  await act(async()=>{await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));});
  expect(document.activeElement).toBe(launcher);
 });
+
+it('claims pane focus shortcuts only when a second editor is available',async()=>{
+ setup();
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ const first=await screen.findByRole('textbox',{name:'Editor body'});
+ first.focus();
+ expect(fireEvent.keyDown(first,{key:'ArrowRight',altKey:true})).toBe(true);
+ expect(document.activeElement).toBe(first);
+ fireEvent.click(screen.getByRole('button',{name:'Split active note'}));
+ await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));
+ const [left,right]=screen.getAllByRole('textbox',{name:'Editor body'});
+ await waitFor(()=>expect(document.activeElement).toBe(right));
+ expect(fireEvent.keyDown(right,{key:'ArrowLeft',altKey:true})).toBe(false);
+ await waitFor(()=>expect(document.activeElement).toBe(left));
+ expect(fireEvent.keyDown(left,{key:'ArrowRight',altKey:true})).toBe(false);
+ await waitFor(()=>expect(document.activeElement).toBe(right));
+});

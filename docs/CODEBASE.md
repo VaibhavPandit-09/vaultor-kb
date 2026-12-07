@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Scope keyboard pane focus to visible splits
+
+Next admits previous/next pane commands only when two or more editors are visible. A renderer regression demonstrates that one editor keeps the unclaimed Alt+Arrow input and that two editors still exchange focus. Next Help documents the default shortcut scope. The feature catalogue and storage contracts are unchanged.
+
 ### 2026-12-07 — Restore focus after closing Next Help
 
 Next Help uses the shared dialog’s focus restoration when it closes. The renderer regression reproduced Library row focus stealing from the Help launcher, then verified restoration through Escape and the Close button. Contextual Settings Help also passed. Next Help documents the behavior. The feature catalogue and storage contracts are unchanged.
