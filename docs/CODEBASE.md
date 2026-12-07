@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Retry an archived-workspace handoff from Activity
+
+An open failure keeps the restored-workspace dialog and retries the original destination through the workspace Save barrier. The renderer regression reproduced the incorrect Export resources dialog and verifies the retry never starts an export or asks for a destination. Updated Next Help; catalogue availability and archive format are unchanged.
+
 ### 2026-12-07 — Keep linked recovery lists scoped to the active workspace
 
 Next invalidates pending linked recovery refreshes after a successful workspace switch. A renderer fixture protects an unsaved linked edit, switches to a second workspace, and delivers the old list late. The late response cannot show the previous workspace’s Recovery entry, and switching does not save to the linked source. Storage, recovery instructions and Help catalogue availability are unchanged.

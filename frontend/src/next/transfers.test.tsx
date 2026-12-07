@@ -215,3 +215,26 @@ it('hands off a restored workspace from Activity, then returns to the original a
  expect(workspace).toBe(existing);
  expect(barrier).toHaveBeenCalledTimes(5);
 });
+
+it('keeps a failed archive workspace handoff on the same open action when retried',async()=>{
+ const restored='C:\\fixture\\restored';
+ mock.invoke.mockImplementation(async(_name:string,{request})=>{
+  if(request.op==='tasks')return [];
+  throw Error('Unexpected transfer '+request.op);
+ });
+ const switchWorkspace=vi.fn(async(_path:string)=>{}).mockRejectedValueOnce(Error('Workspace could not be opened'));
+ const barrier=vi.fn(async(action:()=>Promise<void>,onFailure?:(error:unknown)=>void)=>{
+  try{await action();}catch(error){onFailure?.(error);}
+ });
+ render(<EscapeManagerProvider><TransferControls collection={null} collections={[]} barrier={barrier}
+  switchWorkspace={switchWorkspace} committed={vi.fn()}/></EscapeManagerProvider>);
+ act(()=>showTransfer({op:'open',path:restored}));
+ expect((await screen.findByRole('alert')).textContent).toContain('Workspace could not be opened');
+ expect(screen.getByRole('dialog',{name:'Open restored workspace'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Retry open'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ expect(switchWorkspace.mock.calls).toEqual([[restored],[restored]]);
+ expect(barrier).toHaveBeenCalledTimes(2);
+ expect(mock.open).not.toHaveBeenCalled();
+ expect(mock.invoke.mock.calls.map(([,args])=>args.request.op)).toEqual(['tasks']);
+});
