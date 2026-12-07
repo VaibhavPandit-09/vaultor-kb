@@ -525,6 +525,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+
+### 2026-12-07 — Search active notes from Next Trash
+
+Search workspace leaves the Trash view before focusing the search field. Trash retains its own filter and restore confirmation. A renderer interaction test opens an active note, checks visibility in both scopes, confirms restore, and opens the restored note via workspace search. Help and the search catalogue reflect the scope. Storage and recovery contracts are unchanged.
+
 ### 2026-12-07 — Keep clipboard text literal inside Next code blocks
 
 The managed editor routes code-context text to ProseMirror before inspecting Vaultor resource receipts or Markdown syntax. The table paste handler also yields when the cursor is inside a code block within a cell. A two-view renderer fixture verifies same-document paste and keyboard Undo, including tabs and line breaks and an untouched neighboring cell. No storage contract changed.

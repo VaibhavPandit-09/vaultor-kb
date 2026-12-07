@@ -2,7 +2,7 @@
 
 ## Find resources
 
-Use Library search or **Search workspace** (default Ctrl+K on Windows, Cmd+K on Mac; configurable). Titles only is the default. Search options enables **Include saved content** and chooses the entire workspace or a collection. Pending drafts are excluded. Content search ranks saved notes and supported PDF/UTF-8 file text by relevance; ordinary title mode keeps its browsing sort.
+Use Library search or **Search workspace** (default Ctrl+K on Windows, Cmd+K on Mac; configurable). Titles only is the default. Search options enables **Include saved content** and chooses the entire workspace or a collection. Pending drafts are excluded. In Next, **Search workspace** leaves Trash and searches active resources. To find a deleted resource, use the search field inside Trash. Content search ranks saved notes and supported PDF/UTF-8 file text by relevance; ordinary title mode keeps its browsing sort.
 
 Content search matches word prefixes, not arbitrary substrings or fuzzy synonyms. All entered terms must match. PDF extraction has limits (20 MiB, first 100 pages); text extraction caps input at 4 MiB. Image-only/encrypted/unsupported files may remain title-only. Inspect visible coverage rather than treating no result as proof that every original was searched. No OCR or Office body extraction is provided.
 

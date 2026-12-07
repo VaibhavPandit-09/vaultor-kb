@@ -136,7 +136,7 @@
     {
       "id": "resource-browse",
       "name": "Browse notes and files",
-      "description": "Find resources type title filter recent pinned",
+      "description": "Find resources by title, filter recent or pinned, search inside Trash",
       "article": "library",
       "areas": [
         "Library"
@@ -145,7 +145,7 @@
         "Library"
       ],
       "tasks": [
-        "Find resources type title filter recent pinned"
+        "Find resources by title, filter recent or pinned, search inside Trash"
       ],
       "keywords": [
         "Find",

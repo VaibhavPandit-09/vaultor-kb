@@ -800,3 +800,46 @@ it('opening a linked file preview keeps the mounted editor editable and restores
  expect(document.activeElement).toBe(editor);
  observer.disconnect();
 });
+it('searches active notes from Trash and finds a restored note again',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ let trashed=true;
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='organization'&&r.request?.op==='trash'){
+   expect(r.request).toMatchObject({ids:['2'],restore:true});
+   trashed=false;
+   return [];
+  }
+  if(r.kind==='list'||r.kind==='search'){
+   const inTrash=r.options?.view==='trash';
+   const items=(inTrash?(trashed?[rows(1)[1]]:[]):rows(1).filter(row=>row.id!=='2'||!trashed))
+    .filter(row=>row.title.toLowerCase().includes((r.options?.query??'').toLowerCase()));
+   return {items,total:items.length,next:null};
+  }
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+ const openTrash=()=>fireEvent.click(screen.getByRole('button',{name:'Trash'}));
+ const workspaceSearch=()=>fireEvent.click(screen.getByRole('button',{name:/^Search workspace/}));
+ openTrash();
+ await screen.findByRole('heading',{name:'Trash',level:1});
+ await screen.findByRole('button',{name:'Note 2'});
+ workspaceSearch();
+ const input=screen.getByRole('searchbox',{name:'Search items'});
+ fireEvent.change(input,{target:{value:'Note'}});
+ await screen.findByRole('button',{name:'Note 1'});
+ expect(screen.queryByRole('button',{name:'Note 2'})).toBeNull();
+ openTrash();
+ const row=await screen.findByRole('button',{name:'Note 2'});
+ fireEvent.contextMenu(row);
+ fireEvent.click(await screen.findByRole('menuitem',{name:'Restore resources'}));
+ const review=await screen.findByRole('dialog',{name:'Restore resources'});
+ expect(trashed).toBe(true);
+ fireEvent.click(within(review).getByRole('button',{name:'Confirm'}));
+ await waitFor(()=>expect(screen.queryByRole('button',{name:'Note 2'})).toBeNull());
+ workspaceSearch();
+ fireEvent.change(screen.getByRole('searchbox',{name:'Search items'}),{target:{value:'Note 2'}});
+ fireEvent.click(await screen.findByRole('button',{name:'Note 2'}));
+ await screen.findByRole('textbox',{name:'Editor body'});
+});
