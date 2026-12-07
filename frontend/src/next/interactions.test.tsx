@@ -1089,3 +1089,31 @@ it('refuses drops back into the source collection without clearing selection',as
   document.elementFromPoint=originalHit;
  }
 });
+
+it('reuses the Library hover hit for target resolution on each pointer move',async()=>{
+ const originalPointer=window.PointerEvent;
+ const originalHit=document.elementFromPoint;
+ window.PointerEvent=MouseEvent as typeof PointerEvent;
+ try{
+  setup();
+  const row=await screen.findByRole('button',{name:'Note 1'});
+  await waitFor(()=>expect(row.closest('.next-shell')?.getAttribute('data-session-ready')).toBe('true'));
+  fireEvent.click(screen.getByRole('tab',{name:'Collections'}));
+  const target=document.querySelector<HTMLElement>('[data-collection-id="destination"]')!;
+  const hit=vi.fn(()=>target);
+  document.elementFromPoint=hit;
+  fireEvent.pointerDown(row,{button:0,clientX:400,clientY:240});
+  fireEvent.pointerMove(row,{buttons:1,clientX:430,clientY:240});
+  hit.mockClear();
+  for(let sample=0;sample<24;sample++){
+   fireEvent.pointerMove(row,{buttons:1,clientX:440+sample,clientY:240});
+  }
+  expect(hit).toHaveBeenCalledTimes(48);
+  expect(target.dataset.dropState).toBe('valid');
+  fireEvent.pointerUp(row,{clientX:463,clientY:240});
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'bulkMembership',ids:['1'],add:'destination',remove:null}));
+ }finally{
+  window.PointerEvent=originalPointer;
+  document.elementFromPoint=originalHit;
+ }
+});

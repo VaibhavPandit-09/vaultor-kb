@@ -602,8 +602,7 @@ export default function NextApp() {
   const rowPick=useStableEvent((id:string,event:PickModifiers,checkbox:boolean=false)=>{if(!busy&&!queryBusy)selection.pick(id,event,checkbox);});
   const rowOpen=useStableEvent((id:string,beside:boolean=false)=>{if(!busy&&!queryBusy&&criteria.view!=='trash')openNote(id,beside);});
   const clearDragHighlight=()=>{const node=dragHighlight.current;if(node){delete node.dataset.drop;delete node.dataset.dropState;delete node.dataset.dropIntent;}dragHighlight.current=undefined;};
-  const dragTarget=(data:InternalDrag,point:DragPoint)=>{
-    const under=document.elementFromPoint(point.x,point.y);
+  const dragTarget=(data:InternalDrag,point:DragPoint,under:Element|null)=>{
     const editorTarget=data.collectionId?undefined:editorDropTarget(under);
     const node=(editorTarget?.editor.view.dom??under?.closest<HTMLElement>(data.collectionId?'[data-collection-id],[data-collection-root]':'[data-collection-id],[data-pin-drop],[data-tag-drop],[data-pane-drop],[data-session-pane]'))??undefined;
     let reason='',label='Choose a collection, tag, Pins or pane';
@@ -637,13 +636,13 @@ export default function NextApp() {
     move:(data,point)=>{
       const under=document.elementFromPoint(point.x,point.y),category=under?.closest<HTMLElement>('[data-companion-target]');
       if(category){const view=category.dataset.companionTarget as CompanionView;hoverDiscovery.enter(view,point.x,point.y,'Pause to show '+view,()=>setDragCompanion(view));}else{hoverDiscovery.clear();setDragDiscovery('');}
-      const {node,reason,label,editorTarget}=dragTarget(data,point);if(dragHighlight.current!==node)clearDragHighlight();
+      const {node,reason,label,editorTarget}=dragTarget(data,point,under);if(dragHighlight.current!==node)clearDragHighlight();
       if(node){dragHighlight.current=node;node.dataset.dropState=reason?'invalid':'valid';node.dataset.dropIntent=reason||label;if(!reason)node.dataset.drop='true';else delete node.dataset.drop;}
       if(editorTarget&&!reason)editorDropCaret.show(editorTarget,point.x,point.y);else editorDropCaret.clear();
       internalDrag.feedback(reason||label,!!reason);setDragLabel(reason||label);
     },
     drop:(data,point)=>{
-      const {node:target,reason,editorTarget}=dragTarget(data,point);if(reason||!target){setDropError(reason||'Drop was not applied');return;}
+      const {node:target,reason,editorTarget}=dragTarget(data,point,document.elementFromPoint(point.x,point.y));if(reason||!target){setDropError(reason||'Drop was not applied');return;}
       if(data.collectionId){const item=snapshot?.collections.find(c=>c.id===data.collectionId);if(item)void run(async()=>{await command({kind:'updateCollection',id:item.id,name:item.name,parentId:target.dataset.collectionId??null});await refresh();setNotice('Collection parent updated');});return;}
       if(editorTarget){
         try{

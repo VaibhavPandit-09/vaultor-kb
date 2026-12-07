@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Reuse the Next Library drag hover hit
+
+Companion discovery and target resolution share the same pointer hit during a drag update. Release still checks the current target. A disposable renderer fixture measured 72 hit tests across 24 pointer moves before the change and 48 afterward. It also checks target highlighting and the collection membership request. Help, catalogue and storage contracts are unchanged.
+
 ### 2026-12-07 — Refuse a resource drop back into its source collection
 
 The Next drag target marks same-source drops invalid with and without Shift. The renderer regression reproduced the successful highlight for a no-op and verifies selection retention, no membership command and an accepted Shift-move to another collection. Next Help documents the behavior. Catalogue and storage contracts are unchanged.

@@ -91,3 +91,6 @@ Next actions: audit the Q1 recovery matrix first; inventory recurring Q3/Q5 inco
 
 
 [Run 47796816837, job 146552537826](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/47796816837/job/146552537826) passed at pushed source `9203c16d5ec4193b7304879b993f4a24abfd4831` with disposable source `3cc9445c4c4a13de39865c0daa3ca327d048cba7`. The 18,888,839-byte fixture installer had SHA-256 `1a402b1e5fc21568365295486ba18c48b29bf6ca85cfad9bb0d4165cb35850c9`. The log confirms cold readback, reinstall and uninstall data preservation, exact installed image, disposable pin, detached test signature and signed version. The Library Delete targeting regression is separate renderer evidence.
+
+
+**Library pointer hit-test measurement.** At `1d8b68b2360632c7bfa39cc120a5d807715cd343` the renderer called `elementFromPoint` 72 times during 24 steady drag pointer moves. Reusing the hover hit for companion discovery and target resolution reduced the same fixture to 48 calls. The fixture verifies a valid target and successful collection drop. A separate regression verifies that release still uses the target under the final pointer location. This is a call count in a disposable renderer fixture, with no native frame-time or refresh-rate inference.
