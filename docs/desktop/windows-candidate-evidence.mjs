@@ -7,6 +7,21 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = /^[0-9a-f]{64}$/;
 const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
+// tauri-bundler 2.10.4 patches the first marker before writing the NSIS
+// payload, then restores the original build file after packaging.
+const bundleMarker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK', 'ascii');
+const nsisMarker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_NSS', 'ascii');
+
+export function nsisPayloadSHA256(buildImage) {
+  const offset = buildImage.indexOf(bundleMarker);
+  assert(offset !== -1, 'Expected Tauri bundle marker is absent from the build executable');
+  return createHash('sha256')
+    .update(buildImage.subarray(0, offset))
+    .update(nsisMarker)
+    .update(buildImage.subarray(offset + bundleMarker.length))
+    .digest('hex');
+}
+
 export const qualificationChecks = Object.freeze({
   exactInstall:'passed', installedImage:'matched', embeddedPin:'matched', detachedSignature:'verified', signedVersion:'matched',
 });
@@ -44,6 +59,7 @@ export async function candidateEvidence({
 
 const evidenceFailureCodes = new Map([
   ['Invalid argument count', 'ARGUMENT_COUNT'],
+  ['Expected Tauri bundle marker is absent from the build executable', 'BUILD_BUNDLE_MARKER_MISSING'],
   ['Invalid candidate identity', 'CANDIDATE_IDENTITY'],
   ['Invalid digest', 'DIGEST_FORMAT'],
   ['Invalid public pin', 'PUBLIC_PIN_FORMAT'],
@@ -64,13 +80,18 @@ export function evidenceFailureCode(error) {
 
 if (import.meta.main) {
   try {
-    const [source, version, installerSHA256, signerSHA256, imageSHA256, checkout, installedImage, installer] = process.argv.slice(2);
-    assert(process.argv.length === 10, 'Invalid argument count');
-    const publicConfig = join(checkout, 'next/src-tauri/tauri.windows-release.conf.json');
-    const report = await candidateEvidence({
-      source, version, installerSHA256, signerSHA256, imageSHA256, publicConfig, installedImage, installer,
-    });
-    console.log(JSON.stringify(report));
+    if (process.argv[2] === '--nsis-image-sha256') {
+      assert(process.argv.length === 4, 'Invalid argument count');
+      console.log(nsisPayloadSHA256(await readFile(process.argv[3])));
+    } else {
+      const [source, version, installerSHA256, signerSHA256, imageSHA256, checkout, installedImage, installer] = process.argv.slice(2);
+      assert(process.argv.length === 10, 'Invalid argument count');
+      const publicConfig = join(checkout, 'next/src-tauri/tauri.windows-release.conf.json');
+      const report = await candidateEvidence({
+        source, version, installerSHA256, signerSHA256, imageSHA256, publicConfig, installedImage, installer,
+      });
+      console.log(JSON.stringify(report));
+    }
   } catch (error) {
     console.error('Installed candidate evidence failed: ' + evidenceFailureCode(error));
     process.exitCode = 1;

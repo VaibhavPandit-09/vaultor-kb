@@ -91,7 +91,11 @@ jobs:
               Remove-Item -LiteralPath $overlay
             }
             $digest = (Get-FileHash -LiteralPath $bundled -Algorithm SHA256).Hash.ToLowerInvariant()
-            $imageDigest = (Get-FileHash -LiteralPath 'next/src-tauri/target/release/vaultor-next.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+            $buildImage = 'next/src-tauri/target/release/vaultor-next.exe'
+            $imageDigest = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs --nsis-image-sha256 $buildImage
+            if ($LASTEXITCODE -ne 0 -or $imageDigest -cnotmatch '^[a-f0-9]{64}$') {
+              throw 'Expected NSIS payload digest failed'
+            }
             node $cli signer sign --private-key-path $key --app-version $env:VERSION $bundled *> $null
             if ($LASTEXITCODE -ne 0) { throw 'Disposable detached signing failed' }
           } finally {
