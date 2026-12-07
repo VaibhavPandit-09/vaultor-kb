@@ -1,12 +1,27 @@
-name: Windows 0.29.0 disposable installed-pin proof
+name: Windows follow-up disposable installer qualification
 
 on:
   push:
     branches: [codex/vaultor-next-post-029]
-    paths: [.github/workflows/vaultor-next-disposable-pin-proof.yml]
+    paths:
+      - .github/workflows/vaultor-next-disposable-pin-proof.yml
+      - docs/desktop/windows-candidate-evidence.mjs
+      - docs/help/**
+      - frontend/src/**
+      - frontend/package*.json
+      - frontend/vite*.config.*
+      - frontend/tsconfig*.json
+      - frontend/*next*.html
+      - next/**
+      - '!**/*.test.*'
+      - '!**/*.spec.*'
 
 permissions:
   contents: read
+
+concurrency:
+  group: vaultor-windows-follow-up-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   disposable-pin-proof:
@@ -16,35 +31,25 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env:
-      BASELINE: '38b81e5fee668e707f2dc9dfef524b67410724f3'
-      VERSION: '0.29.0'
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ env.BASELINE }}
-          path: candidate-source
-          persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
           ref: ${{ github.sha }}
-          path: candidate-evidence
-          sparse-checkout: docs/desktop/windows-candidate-evidence.mjs
-          sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Reproduce the Windows packaging and installed pin checks with a disposable signer
-        working-directory: candidate-source
+      - name: Qualify the pushed Windows source with a disposable signer
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
             throw 'Expected a disposable hosted Windows runner without signing inputs'
           }
-          if ((git rev-parse HEAD) -cne $env:BASELINE) { throw 'Fixture baseline mismatch' }
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Pushed source mismatch' }
+          $env:VERSION = (Get-Content -LiteralPath next/package.json -Raw | ConvertFrom-Json).version
+          if ($env:VERSION -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Invalid checked-out package version' }
           $tools = Join-Path $env:RUNNER_TEMP 'disposable-minisign'
           $zip = "$tools.zip"
           Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $zip
@@ -80,6 +85,11 @@ jobs:
             git -c user.name=fixture -c user.email=fixture@example.invalid commit -m 'Disposable pin for installed evidence fixture'
             if ($LASTEXITCODE -ne 0) { throw 'Disposable source checkpoint failed' }
             $source = (git rev-parse HEAD).Trim()
+            if ((git rev-parse HEAD^).Trim() -cne $env:GITHUB_SHA -or
+                (git diff-tree --no-commit-id --name-only -r HEAD) -cne $configPath) {
+              throw 'Fixture source differs from the push beyond the disposable pin'
+            }
+            Write-Output "Pushed source: $env:GITHUB_SHA; disposable source: $source; version: $env:VERSION"
             node next/scripts/stage-windows-release.mjs --check-source $source $env:VERSION
             if ($LASTEXITCODE -ne 0) { throw 'Fixture preflight failed' }
 
@@ -92,7 +102,7 @@ jobs:
             }
             $digest = (Get-FileHash -LiteralPath $bundled -Algorithm SHA256).Hash.ToLowerInvariant()
             $buildImage = 'next/src-tauri/target/release/vaultor-next.exe'
-            $imageDigest = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs --nsis-image-sha256 $buildImage
+            $imageDigest = node docs/desktop/windows-candidate-evidence.mjs --nsis-image-sha256 $buildImage
             if ($LASTEXITCODE -ne 0 -or $imageDigest -cnotmatch '^[a-f0-9]{64}$') {
               throw 'Expected NSIS payload digest failed'
             }
@@ -124,7 +134,7 @@ jobs:
             $process = Start-Process -FilePath $first -ArgumentList '/S' -PassThru
             if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Disposable reinstall timed out' }
             if ($process.ExitCode -ne 0) { throw 'Disposable reinstall failed' }
-            node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs $source $env:VERSION $digest $fingerprint $imageDigest . $installed (Join-Path $staged $name)
+            node docs/desktop/windows-candidate-evidence.mjs $source $env:VERSION $digest $fingerprint $imageDigest . $installed (Join-Path $staged $name)
             if ($LASTEXITCODE -ne 0) { throw 'Disposable installed proof failed' }
           } finally {
             if (Test-Path -LiteralPath $uninstall) {

@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Qualify pushed Windows follow-up source
+
+The read-only disposable Windows workflow follows runtime, build, Help and qualification changes on the allowlisted post-0.29 branch. It checks out the pushed SHA and verifies that its runner-local child differs only by the generated disposable signing pin. It uses the existing fresh-install and installed-image fixtures. There is no release or installer upload. Help and product behavior are unchanged.
+
 ### 2026-12-07 — Match Delete eligibility to the Next Library Trash menu
 
 Delete leaves a selection containing linked resources intact, matching the row menu. The renderer regression reproduced the claimed shortcut on a mixed filtered page and checks the managed-only confirmation and cancellation. Next Help documents eligibility. Data, draft protection and catalogue availability are unchanged.
