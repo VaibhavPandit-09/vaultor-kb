@@ -434,7 +434,7 @@ export default function NextApp() {
   });
   const sourceMenu=useStableEvent((label:string,element:HTMLElement,actions:ContextAction[])=>{const rect=element.getBoundingClientRect();setMenu({label,source:element,scope:selectionScope,x:rect.left,y:rect.bottom,actions});});
   const organize=useCallback((ids:string[],mode:OrganizationRequest['mode']='add')=>void run(async()=>{
-    setOrganizing({ids:[...ids],source:currentCollection.current,mode});
+    setOrganizing({ids:[...ids],source:mode==='add'?null:currentCollection.current,mode});
   }),[run]);
   const changePage=(forward:boolean)=>void run(async()=>{
     const nextTrail=forward?[...trail,page.next]:trail.slice(0,-1);if(!nextTrail.length)return;
@@ -572,13 +572,15 @@ export default function NextApp() {
       if(resource)setReferenceResource({id:resource.id,title:resource.title,type:resource.kind});
     }).catch(error=>setError(String(error)))});
     actions.push({label:'Copy resource references',hint:'Ctrl+C',run:()=>void run(async()=>{await copyResources(next.ids,'copy',collection,snapshot?.path);setNotice('Resource identities copied');},false)},{label:'Copy resource links',run:()=>void run(async()=>{await copyResources(next.ids,'links',collection,snapshot?.path);setNotice('Resource links copied');},false)});
-    if(collection)actions.push({label:'Cut memberships',hint:'Ctrl+X',run:()=>void run(async()=>{await copyResources(next.ids,'cut',collection,snapshot?.path);setNotice('Memberships marked for move');},false)});
+    // A split pane can show a note opened outside the collection behind it.
+    const ownsMembership=collection&&(!inEditor||noteDetails.get(id)?.collections.some(member=>member.id===collection));
+    if(ownsMembership)actions.push({label:'Cut memberships',hint:inEditor?undefined:'Ctrl+X',run:()=>void run(async()=>{await copyResources(next.ids,'cut',collection,snapshot?.path);setNotice('Memberships marked for move');},false)});
     actions.push({label:'Assign tags…',run:()=>setTagging([...next.ids])},{label:next.ids.every(id=>forced?.pinned??resourceDetails.get(id)?.pinned)?'Unpin resources':'Pin resources',run:()=>metadata({op:'pin',ids:next.ids,value:!next.ids.every(id=>forced?.pinned??resourceDetails.get(id)?.pinned)})});
     if(!hasLinked)actions.push({label:'Move to Trash…',run:()=>lifecycleChange(next.ids,'trash')},{label:'Export selected resources…',run:()=>showTransfer({op:'export',ids:next.ids})},{label:'Export selected archive…',run:()=>showTransfer({op:'archiveSelection',ids:next.ids})});
     if(hasLinked)actions.push({label:'Export relationship data…',run:()=>showTransfer({op:'export',ids:next.ids,format:'graph'})});
     if(next.ids.every(id=>id.startsWith('linked:')))actions.push({label:'Export current Markdown files…',run:()=>showTransfer({op:'export',ids:next.ids,format:'original'})});
     actions.push({label:`Add ${next.ids.length===1?(hasLinked?'resource':'note'):next.ids.length+(hasLinked?' resources':' notes')} to collection…`,icon:FolderPlus,separator:true,run:()=>organize(next.ids,'add')});
-    if(collection)actions.push({label:'Move to collection…',icon:FolderInput,run:()=>organize(next.ids,'move')},{label:'Remove from this collection…',icon:FolderMinus,run:()=>organize(next.ids,'remove')});
+    if(ownsMembership)actions.push({label:'Move to collection…',icon:FolderInput,run:()=>organize(next.ids,'move')},{label:'Remove from this collection…',icon:FolderMinus,run:()=>organize(next.ids,'remove')});
     if(!inEditor&&!forced)actions.push({label:'Select this page',icon:CheckSquare,separator:true,hint:'Ctrl+A',run:selection.all},{label:'Clear selection',run:selection.clear});
     showMenu(`${next.ids.length} selected ${next.ids.length===1?'note':'notes'}`,event,actions,source);
   });

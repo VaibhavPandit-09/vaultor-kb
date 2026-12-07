@@ -20,7 +20,7 @@ vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
-function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean},tags:{id:string;name:string;color:string}[]=[]){
+function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean;autosaveDelay?:number},tags:{id:string;name:string;color:string}[]=[]){
  invoke.mockReset();invoke.mockImplementation(async(r:{kind:string;cursor?:unknown;id?:string;options?:SearchOptions;request?:{op:string;id:string;ids:string[];mode:string}})=>{
   if(r.kind==='preferences')return settings??{};
   if(r.kind==='reviews')return {items:[],page:0,size:50,totalItems:0,totalPages:0,counts:{open:0,resolved:0,dismissed:0},generation:'fixture-generation'};
@@ -130,7 +130,8 @@ it('warns when recent edits are not protected and clears the warning after a suc
 });
 it('saves a linked draft from either control while an unrelated managed commit is refused',async()=>{
  const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
- setup(undefined,{version:1,documents:[{id:'1'},{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'});
+ // This checks Save isolation; keep managed autosave below the DOM wait timeout.
+ setup(undefined,{version:1,documents:[{id:'1'},{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'},{autosaveDelay:100});
  const original=invoke.getMockImplementation()!;
  const doc={id:'linked:plan',documentId:'plan',sourceId:'source',path:'Plan.md',identity:'file',revision:'initial',title:'Plan.md',base:'Plan',content:{type:'doc',content:[{type:'paragraph'}]},editable:true,reason:null,frontmatter:'',draft:null,current:null};
  invoke.mockImplementation(async r=>{
@@ -381,6 +382,65 @@ it('shares bulk destinations through the context menu and keeps text shortcuts i
  await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'bulkMembership',ids:['1','2'],add:'destination',remove:null}));await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(screen.queryByText('2 selected · this page only')).toBeNull();
 });
 
+it('offers source membership actions only for split notes actually in the Library collection',async()=>{
+ const browse={screen:'resources',collection:'destination',criteria:{query:'',content:false,order:'created'}};
+ setup(undefined,{version:1,documents:[{id:'1'},{id:'2'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'});
+ const original=invoke.getMockImplementation()!;
+ const members=new Set(['1']);
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='list'&&r.collection==='destination'){
+   const items=rows(1).filter(note=>members.has(note.id));
+   return {items,total:items.length,next:null};
+  }
+  if(r.kind==='media'&&r.request?.op==='presentation'){
+   return r.request.ids.map((id:string)=>({id,pinned:false,tags:[],collections:members.has(id)?[{id:'destination',name:'Research'}]:[]}));
+  }
+  if(r.kind==='bulkMembership'){
+   for(const id of r.ids){
+    if(r.remove==='destination')members.delete(id);
+    if(r.add==='destination')members.add(id);
+   }
+   return {requested:r.ids.length,added:Number(!!r.add),removed:Number(!!r.remove),unchanged:0};
+  }
+  return original(r);
+ });
+ const menuFor=async(id:string)=>{
+  const pane=document.querySelector<HTMLElement>('[data-note-id="'+id+'"]')!;
+  fireEvent.click(within(pane).getByRole('button',{name:'Organize note'}));
+  return within(await screen.findByRole('menu'));
+ };
+ await waitFor(()=>expect(document.querySelector('[data-note-id="2"]')).toBeTruthy());
+ let menu=await menuFor('2');
+ for(const name of ['Cut memberships','Move to collection…','Remove from this collection…']){
+  expect(menu.queryByRole('menuitem',{name})).toBeNull();
+ }
+ fireEvent.click(menu.getByRole('menuitem',{name:'Add note to collection…'}));
+ const add=within(await screen.findByRole('dialog',{name:'Add to collection'}));
+ expect(add.queryByText('From Research')).toBeNull();
+ fireEvent.click(add.getByRole('option',{name:'Research'}));
+ fireEvent.click(add.getByRole('button',{name:'Add to collection'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+ const pane2=document.querySelector<HTMLElement>('[data-note-id="2"]')!;
+ await within(pane2).findByText('Research');
+ menu=await menuFor('2');
+ fireEvent.click(menu.getByRole('menuitem',{name:'Remove from this collection…'}));
+ const remove=within(await screen.findByRole('dialog',{name:'Remove from this collection'}));
+ expect(remove.getByText('From Research')).toBeTruthy();
+ fireEvent.click(remove.getByRole('button',{name:'Remove from this collection'}));
+ await waitFor(()=>expect(within(pane2).queryByText('Research')).toBeNull());
+ menu=await menuFor('2');
+ expect(menu.queryByRole('menuitem',{name:'Remove from this collection…'})).toBeNull();
+ fireEvent.keyDown(document,{key:'Escape'});
+ fireEvent.click(screen.getByRole('button',{name:'Return to Library'}));
+ const row=await screen.findByRole('button',{name:'Note 1'});
+ expect(screen.queryByRole('button',{name:'Note 2'})).toBeNull();
+ fireEvent.keyDown(row,{key:'F10',shiftKey:true});
+ expect(within(await screen.findByRole('menu')).getByRole('menuitem',{name:'Remove from this collection…'})).toBeTruthy();
+ expect(invoke.mock.calls.filter(([r])=>r.kind==='bulkMembership').map(([r])=>r)).toEqual([
+  {kind:'bulkMembership',ids:['2'],add:'destination',remove:null},
+  {kind:'bulkMembership',ids:['2'],add:null,remove:'destination'},
+ ]);
+});
 it('debounces search, ignores stale replies and keeps text/list shortcut ownership separate',async()=>{
  let release:(r:unknown)=>void=()=>{};
  setup(async r=>r.options?.query==='old'?new Promise(resolve=>{release=resolve;}):{items:[{id:'8',title:'Nebula',revision:1,updatedAt:''}],total:1,next:null});
