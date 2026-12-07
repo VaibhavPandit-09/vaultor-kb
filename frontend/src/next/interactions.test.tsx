@@ -20,7 +20,7 @@ vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
-function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean;autosaveDelay?:number},tags:{id:string;name:string;color:string}[]=[]){
+function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean},tags:{id:string;name:string;color:string}[]=[]){
  invoke.mockReset();invoke.mockImplementation(async(r:{kind:string;cursor?:unknown;id?:string;options?:SearchOptions;request?:{op:string;id:string;ids:string[];mode:string}})=>{
   if(r.kind==='preferences')return settings??{};
   if(r.kind==='reviews')return {items:[],page:0,size:50,totalItems:0,totalPages:0,counts:{open:0,resolved:0,dismissed:0},generation:'fixture-generation'};
@@ -130,8 +130,7 @@ it('warns when recent edits are not protected and clears the warning after a suc
 });
 it('saves a linked draft from either control while an unrelated managed commit is refused',async()=>{
  const browse={screen:'resources',collection:null,criteria:{query:'',content:false,order:'created'}};
- // This checks Save isolation; keep managed autosave below the DOM wait timeout.
- setup(undefined,{version:1,documents:[{id:'1'},{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'},{autosaveDelay:100});
+ setup(undefined,{version:1,documents:[{id:'1'},{id:'linked:plan',source:'source',path:'Plan.md'}],activePane:1,ratio:50,browse,sidebar:true,companion:'sessions'});
  const original=invoke.getMockImplementation()!;
  const doc={id:'linked:plan',documentId:'plan',sourceId:'source',path:'Plan.md',identity:'file',revision:'initial',title:'Plan.md',base:'Plan',content:{type:'doc',content:[{type:'paragraph'}]},editable:true,reason:null,frontmatter:'',draft:null,current:null};
  invoke.mockImplementation(async r=>{
@@ -149,6 +148,8 @@ it('saves a linked draft from either control while an unrelated managed commit i
  const title=screen.getByRole('textbox',{name:'Note title 1'});
  fireEvent.change(title,{target:{value:'Protected managed title'}});
  fireEvent.keyDown(title,{key:'Enter'});
+ // Establish the managed failure explicitly before exercising the linked Save controls.
+ fireEvent.keyDown(within(screen.getByRole('region',{name:'Editor pane 1'})).getByRole('textbox',{name:'Editor body'}),{key:'s',ctrlKey:true});
  await screen.findByText(/stored in a recovery draft/);
  const managedAttempts=invoke.mock.calls.filter(([r])=>r.kind==='commitDraft').length;
  const saves=()=>invoke.mock.calls.filter(([r])=>r.kind==='linked'&&r.request.op==='save');
