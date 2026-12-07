@@ -81,7 +81,8 @@ export default function WorkspacePaneLayout({ paneIds, focusedId, animationMode,
     slot.style.marginLeft = style.marginLeft; slot.style.marginRight = style.marginRight;
    });
   };
-  const openPopover = () => Boolean(element.querySelector('[aria-haspopup][aria-expanded="true"]'));
+  const openPopoverSelector = '[aria-haspopup][aria-expanded="true"]';
+  const openPopover = () => Boolean(element.querySelector(openPopoverSelector));
   const down = () => { pointerHeld.current = true; freeze(); };
   const release = () => {
    if (!held.current || pointerHeld.current) return;
@@ -102,10 +103,23 @@ export default function WorkspacePaneLayout({ paneIds, focusedId, animationMode,
    })];
   };
   const up = () => { pointerHeld.current = false; release(); };
-  const popovers = new MutationObserver(() => {
-   if (openPopover()) { if (!held.current) freeze(); } else release();
+  const popovers = new MutationObserver(records => {
+   if (held.current) {
+    if (!openPopover()) release();
+    return;
+   }
+   // An unheld pane can only gain an open trigger through an attribute
+   // change or an inserted node. Text edits need no scan of the pane.
+   const opened = records.some(record => {
+    if (record.type === 'attributes') {
+     return record.target instanceof Element && element.contains(record.target) && record.target.matches(openPopoverSelector);
+    }
+    return Array.from(record.addedNodes).some(node => node instanceof Element && element.contains(node) &&
+      (node.matches(openPopoverSelector) || node.querySelector(openPopoverSelector)));
+   });
+   if (opened) freeze();
   });
-  popovers.observe(element, { subtree:true, attributes:true, attributeFilter:['aria-expanded'], childList:true });
+  popovers.observe(element, { subtree:true, attributes:true, attributeFilter:['aria-expanded','aria-haspopup'], childList:true });
   document.addEventListener('keyup', release, true);
   pointerDown.current = down;
   document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);

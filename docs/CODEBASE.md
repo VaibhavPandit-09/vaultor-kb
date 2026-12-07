@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Skip pane-wide popover scans during ordinary text mutations
+
+The pane observer inspects changed trigger attributes and inserted element subtrees before freezing unheld geometry. It still checks for dismissal while geometry is held. A two-pane 128 KiB text fixture dropped from 24 pane-wide queries across 24 text insertions to zero, in both ordinary and reduced motion. Help and storage behavior are unchanged.
+
 ### 2026-12-07 — Match Next history command availability to the active scope
 
 With a pane open, Navigate Back and Forward are enabled only for steps in that pane’s journey. The separate Workspace Back and Forward commands still follow workspace history. The renderer regression covers a filtered Library round trip and switching between split panes with different journey histories. No history persistence contract changed.

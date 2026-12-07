@@ -109,3 +109,44 @@ it('reorders visual pane positions while retaining the dirty input, focus and se
  const result=render(view(['a','b']));const input=result.getByLabelText('a') as HTMLInputElement,slot=input.closest('[data-slot-id]');input.value='Unsaved draft';input.focus();input.setSelectionRange(2,8);
  result.rerender(view(['b','a'],'a'));expect(result.getByLabelText('a')).toBe(input);expect(input.closest('[data-slot-id]')).toBe(slot);expect(input.value).toBe('Unsaved draft');expect(document.activeElement).toBe(input);expect(input.selectionStart).toBe(2);expect((slot as HTMLElement).style.order).toBe('1');expect(result.container.querySelector<HTMLElement>('[data-slot-id="b"]')!.style.order).toBe('0');
 });
+
+it.each([false,true])('avoids full pane popover scans during large-note text edits (reduced motion %s)', async motionReduced=>{
+ reduced=motionReduced;
+ const paragraphs=Array.from({length:128},(_,index)=><p key={index}>{'x'.repeat(1024)}</p>);
+ const result=render(<><aside aria-label="Library"><button>Large note</button></aside><WorkspacePaneLayout paneIds={['a','b']} focusedId="a" animationMode="smooth">
+  <div className="ProseMirror" contentEditable suppressContentEditableWarning tabIndex={0} aria-label="Large note">{paragraphs}</div>
+  <input aria-label="Second pane" defaultValue="Independent text"/>
+ </WorkspacePaneLayout></>);
+ const body=result.getByLabelText('Large note');
+ const peer=result.getByLabelText('Second pane');
+ const layout=body.closest<HTMLElement>('.workspace-pane-layout')!;
+ body.focus();
+ const caret=body.children[0].firstChild!;
+ const selection=window.getSelection()!;
+ selection.collapse(caret,3);
+ await act(async()=>{});
+ const query=vi.spyOn(layout,'querySelector');
+ for(let i=0;i<24;i++){
+  await act(async()=>{body.children[i].append(document.createTextNode(' edit'));});
+ }
+ expect(query.mock.calls.filter(([selector])=>selector==='[aria-haspopup][aria-expanded="true"]')).toHaveLength(0);
+ expect(result.getByLabelText('Large note')).toBe(body);
+ expect(result.getByLabelText('Second pane')).toBe(peer);
+ expect(document.activeElement).toBe(body);
+ expect(selection.anchorNode).toBe(caret);
+ expect(selection.anchorOffset).toBe(3);
+ expect(body.children[23].textContent).toBe('x'.repeat(1024)+' edit');
+});
+
+it('holds geometry for a newly inserted open picker and releases it when removed', async()=>{
+ const result=render(view(['a','b']));
+ const slot=result.container.querySelector<HTMLElement>('[data-slot-id="b"]')!;
+ slot.getBoundingClientRect=()=>({width:430} as DOMRect);
+ const group=document.createElement('div');
+ group.innerHTML='<button aria-haspopup="dialog" aria-expanded="true">New picker</button>';
+ await act(async()=>{slot.append(group);});
+ expect(slot.style.width).toBe('430px');
+ await act(async()=>{group.remove();});
+ tick();tick();
+ expect(slot.style.width).toBe('');
+});
