@@ -8,8 +8,27 @@ afterEach(()=>{dispose?.();dispose=undefined;running.splice(0).forEach(a=>a.fini
 it('uses bounded expressive durations, quick Snappy and no motion under reduced motion',()=>{
  expect(motionProfile('smooth',false)).toEqual({panel:280,menu:220,page:200,exit:180,stagger:24,lift:2,theme:1100});expect(motionProfile('snappy',false).panel).toBeLessThan(100);expect(Object.values(motionProfile('smooth',true)).every(value=>value===0)).toBe(true);
 });
-it('keeps anchored portal transforms and does not scale page destinations',()=>{
- setup();const element=document.createElement('div');element.style.transform='translateY(-100%)';document.body.append(element);enterSurface(element,'menu');const frames=vi.mocked(element.animate).mock.calls[0][0] as Keyframe[];expect(frames[0].transform).toContain('translateY(-100%)');enterSurface(element,'page');expect(vi.mocked(element.animate).mock.calls[1][0]).toEqual([{opacity:.4},{opacity:1}]);
+it('keeps menu entrance relative to the live anchor and skips it in reduced motion',()=>{
+ setup();
+ const menu=document.createElement('div');menu.className='library-popover';
+ menu.style.transform='translateY(-100%)';document.body.append(menu);
+ const style=vi.spyOn(window,'getComputedStyle');
+ try{
+  enterSurface(menu,'menu');
+  const frames=vi.mocked(menu.animate).mock.calls[0][0] as Keyframe[];
+  expect(frames.every(frame=>frame.transform===undefined)).toBe(true);
+  expect(frames.map(frame=>frame.translate)).toEqual(['0 6px','0 -1px','0 0']);
+  expect(style).not.toHaveBeenCalled();
+  menu.style.transform='';
+  document.documentElement.dataset.animation='reduced';
+  enterSurface(menu,'menu');
+  expect(menu.animate).toHaveBeenCalledTimes(1);
+  expect(running[0].cancel).toHaveBeenCalled();
+ }finally{style.mockRestore();}
+});
+it('does not scale page destinations',()=>{
+ setup();const page=document.createElement('div');enterSurface(page,'page');
+ expect(vi.mocked(page.animate).mock.calls[0][0]).toEqual([{opacity:.4},{opacity:1}]);
 });
 it('never measures exit-ineligible surfaces during registration, replay or input',async()=>{
  setup();dispose=installMotion();

@@ -19,13 +19,23 @@ export function enterSurface(element: HTMLElement, type = kind(element), delay =
   const profile = motionProfile(), duration = type === 'menu' || type === 'command' ? profile.menu : type === 'page' || type === 'category' ? profile.page : profile.panel;
   ghosts.get(owner(element))?.remove(); ghosts.delete(owner(element));
   if (!duration || !element.animate) return;
-  // Page/category entrances only animate opacity. Reading their transform
-  // needlessly flushes style while a newly opened editor is still mounting.
-  const base = type === 'page' || type === 'category' ? 'none' : getComputedStyle(element).transform; const transform = (extra: string) => (base === 'none' ? '' : base + ' ') + extra;
-  const frames: Keyframe[] = type === 'command' ? [{opacity:0,transform:transform('translateY(6px) scale(.99)')},{opacity:1,transform:base}] : type === 'page' || type === 'category' ? [{ opacity: .4 }, { opacity: 1 }] : [
-    { opacity: 0, transform: transform(type === 'side' ? 'translateX(16px)' : type === 'menu' ? 'translateY(6px) scale(.985)' : 'translateY(12px) scale(.985)') },
-    { opacity: 1, transform: transform(type==='side'?'translateX(-1px)':'translateY(-1px) scale(1.002)'), offset: .72 }, { opacity: 1, transform: base },
-  ];
+  let frames: Keyframe[];
+  if(type==='menu'){
+    // Keep the motion independent of the live placement transform.
+    frames=[{opacity:0,translate:'0 6px'},{opacity:1,translate:'0 -1px',offset:.72},{opacity:1,translate:'0 0'}];
+  }else if(type==='page'||type==='category'){
+    frames=[{opacity:.4},{opacity:1}];
+  }else{
+    const base=getComputedStyle(element).transform;
+    const transform=(extra:string)=>(base==='none'?'':base+' ')+extra;
+    frames=type==='command'
+      ? [{opacity:0,transform:transform('translateY(6px) scale(.99)')},{opacity:1,transform:base}]
+      : [
+        {opacity:0,transform:transform(type==='side'?'translateX(16px)':'translateY(12px) scale(.985)')},
+        {opacity:1,transform:transform(type==='side'?'translateX(-1px)':'translateY(-1px) scale(1.002)'),offset:.72},
+        {opacity:1,transform:base},
+      ];
+  }
   const animation=track(element.animate(frames, { duration, delay, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));surfaceAnimations.set(element,animation);return animation;
 }
 /** A deeper/back command stage moves within its existing query-anchored shell. */

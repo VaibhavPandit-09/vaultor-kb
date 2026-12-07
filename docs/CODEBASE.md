@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Keep menu entrance relative to live placement
+
+Menu entrance animates opacity and an independent translation. The animated keyframes no longer replace the placement transform or read a stale transform during setup. The regression checks the generated frames and reduced-motion cancellation. Menu dismissal, Help, catalogue and storage are unchanged.
+
 ### 2026-12-07 — Dismiss Next context menus when another control takes focus
 
 Next context menus now match shared overflow dismissal on focus transfer. The renderer regression reproduced a Library row menu staying open when Search gained focus and verifies that dismissal preserves Search focus and lets Ctrl+K open the command palette in smooth and reduced motion. Escape, Help, catalogue and storage contracts are unchanged.
