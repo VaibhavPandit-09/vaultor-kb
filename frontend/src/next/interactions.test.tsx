@@ -1210,3 +1210,26 @@ it('marks Library, editor and Settings overflow triggers as menus with reduced m
  const settings=await screen.findByRole('dialog',{name:'Settings'});
  expect(within(settings).getByRole('button',{name:'Settings actions'}).getAttribute('aria-haspopup')).toBe('menu');
 });
+
+it('uses shared action rows in Settings overflow and preserves reset confirmation',async()=>{
+ setup();
+ await screen.findByRole('button',{name:'Note 1'});
+ fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+ const settings=await screen.findByRole('dialog',{name:'Settings'});
+ const trigger=within(settings).getByRole('button',{name:'Settings actions'});
+ trigger.focus();
+ fireEvent.click(trigger);
+ const menu=await screen.findByRole('menu',{name:'Settings actions'});
+ const reset=within(menu).getByRole('menuitem',{name:'Reset appearance'});
+ expect(reset.classList.contains('menu-action')).toBe(true);
+ await waitFor(()=>expect(document.activeElement).toBe(reset));
+ fireEvent.keyDown(reset,{key:'Escape'});
+ expect(screen.queryByRole('menu',{name:'Settings actions'})).toBeNull();
+ expect(document.activeElement).toBe(trigger);
+ fireEvent.click(trigger);
+ fireEvent.click(await screen.findByRole('menuitem',{name:'Reset appearance'}));
+ const confirm=await screen.findByRole('dialog',{name:'Reset appearance?'});
+ fireEvent.click(within(confirm).getByRole('button',{name:'Cancel'}));
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Reset appearance?'})).toBeNull());
+ expect(screen.getByRole('dialog',{name:'Settings'})).toBe(settings);
+});

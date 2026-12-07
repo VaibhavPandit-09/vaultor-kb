@@ -525,6 +525,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-07 — Align Settings and editor overflow action rows
+
+Settings reset and editor block actions use the same MenuAction presentation as Library. In a headless Chromium stylesheet fixture, single-line rows went from 21 to 32 CSS pixels and became left aligned in both motion modes. Renderer checks cover menu focus, Escape, and Settings reset confirmation. Help, catalogue and storage are unchanged.
+
 ### 2026-12-07 — Keep Next overflow triggers still on hover
 
 Library and editor overflow buttons declare their menu semantics. The shared hover rule now wins against generic button lift. A headless Chromium CSS fixture measured a two-pixel lift on Library, editor and Settings triggers before the fix and no translation after it. The renderer checks menu semantics under reduced motion and existing dismissal and focus behavior. Help, catalogue and storage are unchanged.
