@@ -1041,3 +1041,51 @@ it('duplicates the focused row or its selected group with Ctrl+D',async()=>{
  expect(fireEvent.keyDown(first,{key:'d',ctrlKey:true})).toBe(false);
  await waitFor(()=>expect(duplicates().slice(before)).toEqual([['2'],['1','3']]));
 });
+
+it('refuses drops back into the source collection without clearing selection',async()=>{
+ const originalPointer=window.PointerEvent;
+ const originalHit=document.elementFromPoint;
+ window.PointerEvent=MouseEvent as typeof PointerEvent;
+ try{
+  const browse={screen:'resources',collection:'destination',criteria:{query:'',content:false,order:'created'}};
+  setup(undefined,{version:1,documents:[],activePane:0,ratio:50,browse,sidebar:true,companion:'collections'});
+  const original=invoke.getMockImplementation()!;
+  invoke.mockImplementation(async r=>{
+   if(r.kind==='snapshot'){
+    const workspace=await original(r);
+    return {...workspace,collections:[...workspace.collections,{id:'other',name:'Other collection',parentId:null}]};
+   }
+   return original(r);
+  });
+  const row=await screen.findByRole('button',{name:'Note 1'});
+  await waitFor(()=>expect(row.closest('.next-shell')?.getAttribute('data-session-ready')).toBe('true'));
+  await screen.findByRole('heading',{name:'Research',level:1});
+  fireEvent.click(screen.getByRole('checkbox',{name:'Select Note 1'}));
+  fireEvent.click(screen.getByRole('tab',{name:'Collections'}));
+  const source=document.querySelector<HTMLElement>('[data-collection-id="destination"]')!;
+  const other=document.querySelector<HTMLElement>('[data-collection-id="other"]')!;
+  const start=()=>{
+   document.elementFromPoint=()=>document.body;
+   fireEvent.pointerDown(row,{button:0,clientX:400,clientY:240});
+   fireEvent.pointerMove(row,{buttons:1,clientX:430,clientY:240});
+  };
+  for(const shiftKey of [false,true]){
+   start();
+   document.elementFromPoint=()=>source;
+   fireEvent.pointerMove(row,{buttons:1,clientX:450,clientY:240,shiftKey});
+   expect(source.dataset.dropState).toBe('invalid');
+   fireEvent.pointerUp(row,{clientX:450,clientY:240,shiftKey});
+   expect(screen.getByText('1 selected · this page only')).toBeTruthy();
+  }
+  expect(invoke.mock.calls.some(([r])=>r.kind==='bulkMembership')).toBe(false);
+  start();
+  document.elementFromPoint=()=>other;
+  fireEvent.pointerMove(row,{buttons:1,clientX:450,clientY:240,shiftKey:true});
+  expect(other.dataset.dropState).toBe('valid');
+  fireEvent.pointerUp(row,{clientX:450,clientY:240,shiftKey:true});
+  await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'bulkMembership',ids:['1'],add:'other',remove:'destination'}));
+ }finally{
+  window.PointerEvent=originalPointer;
+  document.elementFromPoint=originalHit;
+ }
+});

@@ -624,7 +624,11 @@ export default function NextApp() {
     }
     else if(node.dataset.pinDrop)label='Pin '+(data.ids.length===1?data.title:data.ids.length+' resources');
     else if(node.dataset.tagDrop)label='Assign tag to '+(data.ids.length===1?data.title:data.ids.length+' resources');
-    else if(node.dataset.collectionId){label=(point.shiftKey?'Move ':'Add ')+(data.ids.length===1?data.title:data.ids.length+' resources')+' '+(point.shiftKey?'to ':'to collection ')+(snapshot?.collections.find(c=>c.id===node.dataset.collectionId)?.name??'');if(point.shiftKey&&!data.source)reason='Move requires a source collection. Release Shift to add from Library.';}
+    else if(node.dataset.collectionId){
+      label=(point.shiftKey?'Move ':'Add ')+(data.ids.length===1?data.title:data.ids.length+' resources')+' '+(point.shiftKey?'to ':'to collection ')+(snapshot?.collections.find(c=>c.id===node.dataset.collectionId)?.name??'');
+      if(node.dataset.collectionId===data.source)reason='Already in the source collection. Choose another collection.';
+      else if(point.shiftKey&&!data.source)reason='Move requires a source collection. Release Shift to add from Library.';
+    }
     return {node,reason,label,editorTarget};
   };
   const internalDrag=usePointerDrag<InternalDrag>({
