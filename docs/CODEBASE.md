@@ -1364,3 +1364,7 @@ Next desktop managed editors store highlight color and identity and font color a
 ### 2026-12-11 — Workspace Highlights browser
 
 The Next toolbar opens a keyboard-accessible browser using the WH-BE-002 list, facets and target resolution contracts. Exact navigation checks the saved revision, stable mark and block identity, UTF-16 span, and editor text. Stale, legacy, missing, ambiguous and dirty targets fall back without moving the caret to a guessed location. Highlight editing stays in the managed editor. Help documents filtering, navigation and draft recovery.
+
+### 2026-12-11 — Command menu sizing and managed import review
+
+Shared command popovers measure bounded content width and keep their anchor through resize. Library Import starts at its invoking edge. The managed import review gives wrapping file descriptions and native decisions stable columns with inset focus. Renderer tests cover anchoring, keyboard navigation, focus restoration and decision routing. No changes to transfer semantics or user Help procedures.

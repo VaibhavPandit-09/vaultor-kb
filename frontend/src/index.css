@@ -427,7 +427,9 @@ button[aria-busy='true'] { cursor:progress; }
 .library-button:focus-visible, .organization-input:focus-visible, [aria-label="Search and commands"] button:focus-visible, [aria-label="Search and commands"] input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .library-popover { display:flex; flex-direction:column; gap:12px; overflow-y:auto; padding:14px; border:1px solid var(--border-strong); border-radius:14px; background:var(--surface-3); color:var(--text-primary); box-shadow:0 16px 40px #0004; overflow-x:hidden;overscroll-behavior:none;}
-.library-popover.application-menu { gap:2px; padding:5px; border-radius:10px; }
+.library-popover.application-menu { gap:2px; padding:5px; border-radius:10px; min-width:min(120px,calc(100vw - 24px)); max-width:min(320px,calc(100vw - 24px)); }
+.application-menu > button { display:flex; align-items:center; justify-content:flex-start; gap:8px; min-height:32px; padding:5px 9px; text-align:left; white-space:normal; overflow-wrap:anywhere; border-radius:6px; flex-shrink:0; }
+.application-menu > button:hover:not(:disabled) { background:var(--surface-hover); }
 .application-menu .library-button { justify-content:flex-start; width:100%; border-color:transparent; text-align:left; padding:6px 9px; border-radius:6px; }
 .collection-add-option { display:flex; align-items:center; gap:10px; width:100%; padding:10px; border-radius:9px; }
 .collection-add-option[aria-selected="true"], .collection-add-option:hover { background:var(--surface-hover); }

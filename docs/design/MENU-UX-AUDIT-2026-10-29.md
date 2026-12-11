@@ -133,3 +133,9 @@ This pass inspected source for the reported Windows menu and import surfaces. Th
 | Settings, filters and other selects | Settings owns button-based choice controls. Highlights uses native collection and color selects. These are separate presentation paths from the portal menu and import row. | Compare focus visibility and target size in the relevant container. Preserve native select keyboard behavior and dialog focus scope. |
 
 Begin implementation with the two confirmed sources of inconsistent sizing and alignment. Give command menus a shared action-row treatment and a content width constrained by the viewport. Give managed import decisions a stable cell and an inset focus style. Verify with the existing transfer and menu interaction fixtures plus a real Windows viewport check before claiming visual acceptance.
+
+### First implementation checkpoint
+
+- **Import and command menus:** The common command popover now measures its content instead of forcing 280px. The panel is bounded by the viewport, sits 4px from an anchored trigger, and stays end-aligned for icon triggers. Library Import aligns its starting edge. Plain action buttons and existing action rows use left alignment.
+- **Review managed import:** The path and byte count now share a wrapping text cell beside a consistent-width decision cell. The native selector keeps its labels and actions, gains an inset focus outline, and falls back to native appearance in forced-colors mode.
+- **Also covered by the shared change:** Workspace and editor overflow, color palettes, and Library row and collection context commands. Settings choice controls and modal popover content retain their existing layouts. The tests cover measured anchor inputs, menu keyboard and focus handling, and per-file decision receipts. Native Windows placement, motion, forced colors, and physical input remain open.
