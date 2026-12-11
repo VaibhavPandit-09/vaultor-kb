@@ -12,7 +12,7 @@ export type Page = { items: Summary[]; next: Cursor | null; total: number };
 export type MembershipReceipt = { requested: number; added: number; removed: number; unchanged: number };
 export type Draft = { id: string; title: string; content: JSONContent; baseRevision: number; token: string; sequence: number };
 export type DraftSummary = Omit<Draft, 'content'>;
-export type Snapshot = { path: string; collections: Collection[]; settings: { behavior?:Partial<import('./desktopState').Preferences>;theme?: 'light' | 'dark' | 'oled'; session?: unknown } };
+export type Snapshot = { path: string; collections: Collection[]; settings: { highlightAliases?:Record<string,string>; behavior?:Partial<import('./desktopState').Preferences>;theme?: 'light' | 'dark' | 'oled'; session?: unknown } };
 type Request =
   | { kind: 'snapshot' }
   | {kind:'preferences';value?:Record<string,unknown>}

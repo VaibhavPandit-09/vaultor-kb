@@ -2108,6 +2108,7 @@
         "Read installed-version changes in Settings and browse earlier release notes",
         "Read Windows update release notes and check GitHub release history before installing",
         "Create edit and recover a note after an unexpected close",
+        "Highlight selected managed text, change its font color and reuse the last colors",
         "Review competing saved and protected versions",
         "Browse thousands of notes and organize collection memberships",
         "Select a resource page with Ctrl Shift Space and Ctrl+A",

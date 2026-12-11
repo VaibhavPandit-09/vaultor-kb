@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-07. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-11. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1464,3 +1464,7 @@ The renderer distinguishes journal failures from commit failures so successful d
 ### 2026-12-07 — Windows 0.29.1 candidate preparation
 
 Synchronized the Next npm, Cargo and Tauri versions and bundled the exact proposed GitHub release body for the installed What's New view. The existing Vaultor Next Help article and What's New catalogue entry still describe the route and offline behavior. Six updater and installed-notes renderer tests passed, alongside TypeScript and Help validation. The release notes match the bundle byte-for-byte. There is no architecture or updater trust change. See the [candidate acceptance checklist](plans/VAULTOR-NEXT-QUALITY-DOSSIER.md#windows-0291-candidate-acceptance).
+
+### 2026-12-11 — Managed note color controls
+
+Next desktop managed editors store highlight color and identity and font color as Tiptap marks. The selection toolbar offers preset palettes, removal and one-click reuse. Profile preferences use the WH-BE-002 bounded recent-color contract, and the palette reads workspace highlight aliases. Linked Markdown keeps its existing schema. See the Vaultor Next Help article for the entry point.

@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/core';
 import { EscapeManagerProvider } from '../lib/escape/EscapeManagerProvider';
 import { SharedNoteDocuments } from '../lib/sharedNoteDocuments';
 import NextEditor from './NextEditor';
+import {rememberColor} from './editorColors';
 import {resourceLinkPluginKey} from '../components/editor/ResourceLinkDefinition';
 import {captureImportTarget} from '../lib/importTarget';
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
@@ -104,4 +105,56 @@ it.each([false,true])('pastes Vaultor clipboard text literally into code and sha
   expect(codeNode().textContent).toBe(before);
   expect(second.getJSON()).toEqual(first.getJSON());
  }finally{mounted.unmount();}
+});
+
+it('colors selected managed text, remembers both colors, and restores their marks on reopen',async()=>{
+ const documents=new SharedNoteDocuments();
+ const changed=vi.fn(),remember=vi.fn();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'colors',title:'Colors',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'alpha beta'}]}]}};
+ const view=(value=note,linked=false)=><EscapeManagerProvider><NextEditor pane={0} note={value} documents={documents} locked={false} changed={changed} rememberColor={remember} colorPreferences={{lastHighlightColor:'green',lastTextColor:'purple'}} followLink={linked?()=>{}:undefined}/></EscapeManagerProvider>;
+ const mounted=render(view());
+ await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
+ fireEvent.click(await mounted.findByRole('button',{name:'Apply last highlight color'}));
+ fireEvent.click(mounted.getByRole('button',{name:'Choose font color'}));
+ fireEvent.click(await mounted.findByRole('menuitem',{name:'red'}));
+ expect(remember.mock.calls).toEqual([['highlight','green'],['text','red']]);
+ const formatted=editor.getJSON();
+ expect(formatted.content?.[0]?.content?.[0]?.marks).toEqual([
+  expect.objectContaining({type:'highlight',attrs:expect.objectContaining({id:expect.any(String),createdAt:expect.any(String),color:'green'})}),
+  {type:'textStyle',attrs:{color:'red'}},
+ ]);
+ expect(formatted.content?.[0]?.content?.[1]?.marks).toBeUndefined();
+ expect(changed.mock.calls.at(-1)?.[0]()).toEqual(formatted);
+ mounted.unmount();
+ const reopened=render(view({...note,content:formatted as typeof note.content}));
+ await waitFor(()=>expect(editor.getJSON()).toEqual(formatted));
+ expect(editor.view.dom.querySelector('mark')?.textContent).toBe('alpha');
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:7,to:11});});
+ fireEvent.click(await reopened.findByRole('button',{name:'Apply last font color'}));
+ expect(editor.getJSON().content?.[0]?.content?.at(-1)?.marks).toEqual([{type:'textStyle',attrs:{color:'purple'}}]);
+ fireEvent.click(reopened.getByRole('button',{name:'Choose highlight color'}));
+ fireEvent.click(await reopened.findByRole('menuitem',{name:'blue'}));
+ expect([...editor.view.dom.querySelectorAll('mark')].map(mark=>mark.getAttribute('data-color'))).toEqual(['green','blue']);
+ expect(remember.mock.calls.at(-1)).toEqual(['highlight','blue']);
+ act(()=>{editor.commands.undo();});
+ expect(editor.view.dom.querySelector('mark[data-color="blue"]')).toBeNull();
+ expect(editor.view.dom.querySelector('mark[data-color="green"]')).toBeTruthy();
+ reopened.unmount();
+ const linked=render(view({...note,id:'linked:colors'},true));
+ await waitFor(()=>expect(editor.isInitialized).toBe(true));
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
+ expect(linked.queryByRole('button',{name:'Apply last highlight color'})).toBeNull();
+ linked.unmount();
+});
+
+it('keeps independent compatible recent palettes within the profile contract',()=>{
+ const prefs={lastTextColor:'purple',recentHighlightColors:['green','blue','bad','red','orange','purple','pink']};
+ const highlight=rememberColor(prefs,'highlight','blue');
+ expect(highlight).toEqual({lastHighlightColor:'blue',recentHighlightColors:['blue','green','red','orange','purple','pink']});
+ const text=rememberColor({...prefs,...highlight},'text','red');
+ expect(text).toEqual({lastTextColor:'red',recentTextColors:['red']});
 });
