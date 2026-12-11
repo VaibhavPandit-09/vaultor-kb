@@ -1,18 +1,14 @@
 Status: READY
-Handoff-ID: WH-BE-003
-Contract-Version: 3
+Handoff-ID: WH-BE-004
+Contract-Version: 4
+Branch: antigravity/vaultor-writing-highlights-backend
 Base-SHA: b7be70943b929a98ac5444c9b5badb6e5197578b
-Backend-Code-SHA: 5c1ac8ed30161f87fcd091afc2784aa17d5d5b9d
-Handoff-Path: docs/handoffs/vaultor-writing-highlights/003-writing-assistant.md
-Frontend-Action: implement
+Backend-Code-SHA: 785b924faf35a1adc8599ee0e1d874867b1fce29
+Handoff-Path: docs/handoffs/vaultor-writing-highlights/004-occurrence-resolution.md
+Frontend-Action: adapt
+Updated-At: 2026-12-12T04:06:00+05:30
 
-## Summary
-
-Backend Milestone 3 (`WH-BE-003`) completes the backend Writing Assistant implementation (`next/src-tauri/src/writing.rs`, `main.rs`, `domain.rs`, `bin/host.rs`) using `harper-core = "=3.2.0"` (`default-features = false, features = ["concurrent"]`).
-
-- **Implemented (`READY` for frontend integration):**
-  - Dedicated Tauri command `invoke('writing', { request })` (`status`, `check`, `rules`, `dictionaryList`/`Add`/`Remove`, `ignoreLint`/`clearIgnored`, `getNoteConfig`/`setNoteConfig`, `shutdown`).
-  - Reclaimable isolated child worker (`--internal-writing-worker`) with Windows Job Object bounds (`KILL_ON_JOB_CLOSE` + 512 MiB cap): **0 MiB** when `off`, **100% RAM reclamation** on `shutdown` / workspace switch, zero `vaultor-storage` SQLite blocking.
-  - Paragraph-scoped (`blockPaths`) and chunked review (`chunkOffset`/`chunkLimit`/`hasMore`) checking, 5 dialects including `indian`, Tiptap neutral-placeholder masking + exact UTF-16 & multi-segment mapping, workspace + personal dictionaries, SHA-256 `contextHash` ignores, and `checkEpoch` stale-result discard.
-  - Full `next/src-tauri` `cargo test` suite passed (**95/95 tests**, including `writing_worker` subprocess integration test).
-- **Not yet done:** Frontend UI (`frontend/src/next/`) and WebView2 / NSIS integrated qualification belong to Codex; active-mode Harper RAM (~157–217 MiB inside child worker) remains flagged for owner budget review.
+Summary:
+- Added revision-scoped occurrence identifiers (`occurrenceIdx` and `occurrenceId` formatted as `"<committedRevision>:<occurrenceIdx>"`) to `op: "list"` highlight items so multiple rows sharing one `highlightId` are independently addressable.
+- Extended `op: "resolveTarget"` to accept optional `occurrenceId` and/or `occurrenceIdx`, validate consistency against `expectedRevision`, resolve the exact matching occurrence, return `null` locators on `stale_revision` and `highlight_missing` without silent fallback, and preserve dirty-draft (`unsaved_draft`) and old-caller safeguards.
+- Updated `fixtures/contract-v1-fixtures.json` to `contractVersion: 4` with dual shared-ID non-BMP fixture rows and updated target-resolution examples; verified focused Rust checks (`highlights::tests` 7/7, `multicolor_highlights_and_text_colors_export_and_duplicate_safely` 1/1).

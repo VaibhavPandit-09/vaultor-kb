@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-11. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-12. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -224,7 +224,7 @@ backend/
 | Resource / resources | UUID string id, type note/file/linked, title, serialized content, filePath, MIME, size, createdAt/updatedAt/lastOpenedAt, favorite, internal optimistic revision_number/revision_seed, nullable trashed_at/purge_pending/trash_organization, many-to-many tags and collections |
 | Review / review_items | Generation-scoped immutable evidence, target/provenance, open/resolved/dismissed status, private review validator; no resource cascade; portable representation in REVIEWS.md |
 | ResourceCollection / collections | UUID id, nullable parentId, display name, unique parent-scoped normalized_name key, favorite, internal creationFingerprint for retry-safe creation; resource_collections joins resources to multiple collections |
-| note_highlights / highlight_search | Derived SQLite table and FTS5 index of durable managed `highlight` marks (`id`, `color`, nullable `created_at`, block/node path, UTF-16 span, bounded excerpt, heading context); excludes `textStyle` font colors, drafts, and linked Markdown; reconciled transactionally on Save/CommitDraft/Import/Duplicate/Merge/Replace (`highlights.rs`) |
+| note_highlights / highlight_search | Derived SQLite table and FTS5 index of durable managed `highlight` marks (`id`, `occurrence_idx`, revision-scoped `occurrenceId`, `color`, nullable `created_at`, block/node path, UTF-16 span, bounded excerpt, heading context); excludes `textStyle` font colors, drafts, and linked Markdown; `resolveTarget` validates `occurrenceId`/`occurrenceIdx` against `expectedRevision` and returns `null` locators on `stale_revision`/`highlight_missing`/`unsaved_draft`; reconciled transactionally on Save/CommitDraft/Import/Duplicate/Merge/Replace (`highlights.rs`) |
 | writing_dictionary / writing_ignored / writing_note_settings | Workspace-isolated custom dictionary words, SHA-256 `contextHash` ignored lints (`ON DELETE CASCADE`), and lightweight per-note mode/dialect overrides (`writing.rs`); personal dictionary lives in profile `writing-dictionary.json`; Harper runs only in an isolated, reclaimable `--internal-writing-worker` child process via the `writing` Tauri command |
 | Tag / tags | UUID id, normalized unique name, persistent color |
 | Relationship / relationships | fromId/toId/type=link, derived from resourceLink and image nodes; IDs are plain strings |
@@ -526,6 +526,10 @@ Import recognition now separates retained journals from current inventory using 
 Menus use action-specific labels and move technical identifiers/details behind disclosure. Skip hides creation settings it ignores. Activity retains completed warnings, presents friendly workspace names and explicit source reselection. Trash/collection confirmations retain revision and external-file safeguards; discarding an owned local draft requires a separate confirmation. Protocol3, archive schemas, original signer and authorization remain unchanged. [0.24.1 ledger](desktop/releases/v0.24.1.md) owns actual validation and platform status.
 
 ## Maintenance history
+
+### 2026-12-12 — Revision-scoped highlight occurrence resolution (`antigravity/vaultor-writing-highlights-backend`, `WH-BE-004`)
+
+Updated `Request::Highlights` in `highlights.rs` so `op: "list"` emits `occurrenceIdx` and revision-scoped `occurrenceId` (`"<committedRevision>:<occurrenceIdx>"`) for every derived row, and `op: "resolveTarget"` accepts optional `occurrenceId` and/or `occurrenceIdx` to resolve the exact occurrence sharing a `highlightId`. Added consistency checks (`INVALID_OCCURRENCE_ID`, `OCCURRENCE_REVISION_MISMATCH`, `OCCURRENCE_INDEX_MISMATCH`, `EXPECTED_REVISION_REQUIRED`), ensured `stale_revision` and `highlight_missing` return `null` locators with no silent fallback to another occurrence, and preserved dirty-draft (`unsaved_draft`) and legacy-caller compatibility. Updated contract fixtures to `contractVersion: 4` and published `WH-BE-004`. Focused Rust checks (`cargo test highlights::tests` 7/7, `cargo test multicolor_highlights_and_text_colors_export_and_duplicate_safely` 1/1) passed.
 
 ### 2026-12-11 — Writing Assistant isolated Harper worker and IPC (`antigravity/vaultor-writing-highlights-backend`, `WH-BE-003`)
 
