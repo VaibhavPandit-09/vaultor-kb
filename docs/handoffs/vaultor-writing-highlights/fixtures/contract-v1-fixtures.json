@@ -1,11 +1,10 @@
 {
-  "$schema": "vaultor-writing-highlights-fixtures/v1",
-  "contractVersion": 1,
-  "status": "PROPOSED_MOCK_ONLY",
+  "$schema": "vaultor-writing-highlights-fixtures/v2",
+  "contractVersion": 2,
   "baseSha": "b7be70943b929a98ac5444c9b5badb6e5197578b",
   "notes": {
     "managedNoteWithColorsAndHighlights": {
-      "status": "PROPOSED_SHAPE (Highlight currently exists in NextEditor without multicolor; textStyle/color not yet enabled in NextEditor)",
+      "status": "IMPLEMENTED_BACKEND_ONLY (backend indexes highlight attrs.id/color/createdAt, ignores textStyle, validates preferences/aliases, exports Markdown/DOCX/PDF; frontend NextEditor extensions still needed)",
       "note": {
         "id": "11111111-1111-4111-8111-111111111111",
         "title": "Architecture Capture Sample",
@@ -32,7 +31,8 @@
                       "type": "highlight",
                       "attrs": {
                         "id": "hl-8a9b0c1d-0001-4000-8000-000000000001",
-                        "color": "#fef08a"
+                        "color": "yellow",
+                        "createdAt": "2026-12-11T10:30:00Z"
                       }
                     }
                   ]
@@ -59,13 +59,14 @@
                       "type": "highlight",
                       "attrs": {
                         "id": "hl-8a9b0c1d-0002-4000-8000-000000000002",
-                        "color": "#bbf7d0"
+                        "color": "green",
+                        "createdAt": "2026-12-11T10:31:00Z"
                       }
                     },
                     {
                       "type": "textStyle",
                       "attrs": {
-                        "color": "#1d4ed8"
+                        "color": "blue"
                       }
                     }
                   ]
@@ -78,23 +79,60 @@
       }
     },
     "linkedMarkdownRefusal": {
-      "status": "OBSERVED_CURRENT_BEHAVIOR (linked/markdown.rs:328)",
+      "status": "IMPLEMENTED (linked/markdown.rs:328)",
       "error": "highlight formatting is not supported by linked Markdown Save"
     }
   },
+  "preferencesAndSettings": {
+    "status": "IMPLEMENTED (desktop.rs & domain.rs)",
+    "profilePreferencesPatch": {
+      "kind": "preferences",
+      "value": {
+        "lastHighlightColor": "yellow",
+        "lastTextColor": "blue",
+        "recentHighlightColors": ["yellow", "green", "#fef08a"],
+        "recentTextColors": ["default", "blue", "#dc2626"],
+        "writingAssistant": {
+          "mode": "essential",
+          "dialect": "indian",
+          "showExplanations": true,
+          "checkTables": true,
+          "checkHeadings": true,
+          "disabledRules": ["UseTitleCase"]
+        }
+      }
+    },
+    "workspaceHighlightAliases": {
+      "kind": "setting",
+      "key": "highlightAliases",
+      "value": {
+        "yellow": "Important",
+        "green": "Solution",
+        "blue": "Architecture",
+        "red": "Investigate"
+      }
+    }
+  },
   "highlightsBrowser": {
-    "status": "PROPOSED_MOCK_ONLY",
+    "status": "IMPLEMENTED (highlights.rs / Request::Highlights)",
     "listRequest": {
       "kind": "highlights",
       "request": {
         "op": "list",
         "query": "insight",
-        "color": "#fef08a",
+        "searchTitle": false,
+        "searchHeadings": false,
+        "colors": ["yellow", "green"],
         "collection": null,
+        "includeChildCollections": false,
         "tag": null,
+        "tags": [],
+        "anyTag": false,
         "resourceId": null,
+        "dateFrom": null,
+        "dateTo": null,
         "includeTrashed": false,
-        "order": "updated",
+        "order": "newest",
         "cursor": null,
         "limit": 50
       }
@@ -107,11 +145,15 @@
           "resourceTitle": "Architecture Capture Sample",
           "committedRevision": 7,
           "updatedAt": "2026-12-11T10:30:00.000Z",
-          "color": "#fef08a",
-          "excerpt": "Testing 😀 durable key insight and styled font color alongside both marks together.",
-          "excerptHighlight": { "start": 11, "end": 30 },
+          "color": "yellow",
+          "createdAt": "2026-12-11T10:30:00Z",
+          "isLegacy": false,
+          "blockPath": "1",
           "nodePath": "1/1",
           "utf16Span": { "start": 11, "end": 30 },
+          "excerpt": "Testing 😀 durable key insight and styled font color alongside both marks together.",
+          "excerptHighlight": { "start": 11, "end": 30 },
+          "headingContext": "Research Summary",
           "collections": [{ "id": "22222222-2222-4222-8222-222222222222", "name": "Architecture" }],
           "tags": [{ "id": "33333333-3333-4333-8333-333333333333", "name": "research", "color": "#3b82f6" }],
           "hasDraft": false
@@ -119,7 +161,28 @@
       ],
       "next": null,
       "total": 1,
-      "generation": 42
+      "generation": 42,
+      "indexComplete": true
+    },
+    "facetsRequest": {
+      "kind": "highlights",
+      "request": {
+        "op": "facets",
+        "collection": null,
+        "includeChildCollections": false,
+        "resourceId": null,
+        "includeTrashed": false
+      }
+    },
+    "facetsResponse": {
+      "colors": [
+        { "color": "yellow", "count": 1 },
+        { "color": "green", "count": 1 }
+      ],
+      "totalHighlights": 2,
+      "totalNotes": 1,
+      "generation": 42,
+      "indexComplete": true
     },
     "resolveTargetResponses": {
       "resolved": {
@@ -127,33 +190,49 @@
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 7,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "blockPath": "1",
         "nodePath": "1/1",
         "utf16Span": { "start": 11, "end": 30 },
+        "matchedText": "durable key insight",
         "fallbackReason": null
       },
-      "staleRevisionWithUnsavedDraft": {
-        "status": "unsaved_draft",
+      "staleRevision": {
+        "status": "stale_revision",
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 8,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "blockPath": "2",
+        "nodePath": "2/1",
+        "utf16Span": { "start": 11, "end": 30 },
+        "matchedText": "durable key insight",
+        "fallbackReason": "Note revision changed since browse snapshot; highlight resolved at current committed position"
+      },
+      "unsavedDraft": {
+        "status": "unsaved_draft",
+        "resourceId": "11111111-1111-4111-8111-111111111111",
+        "committedRevision": 7,
+        "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "blockPath": null,
         "nodePath": null,
         "utf16Span": null,
-        "fallbackReason": "Note has an unsaved protected draft or newer revision; open note without guaranteed highlight jump"
+        "fallbackReason": "Note has an unsaved protected draft; resolve against live editor document"
       },
-      "movedOrMissingHighlight": {
+      "highlightMissing": {
         "status": "highlight_missing",
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 9,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "blockPath": null,
         "nodePath": null,
         "utf16Span": null,
-        "fallbackReason": "Highlight no longer exists in the committed revision; opening note at default position"
+        "fallbackReason": "Highlight no longer exists in the committed revision; opening note safely"
       },
       "trashed": {
         "status": "trashed",
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 9,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "blockPath": null,
         "nodePath": null,
         "utf16Span": null,
         "fallbackReason": "Note is in Trash; restore before jumping to highlight"
@@ -161,7 +240,7 @@
     }
   },
   "writingAssistant": {
-    "status": "PROPOSED_MOCK_ONLY",
+    "status": "PROPOSED_MOCK_ONLY (scheduled for next backend milestone WH-BE-003)",
     "checkRequest": {
       "kind": "writing",
       "request": {
@@ -169,8 +248,9 @@
         "noteId": "11111111-1111-4111-8111-111111111111",
         "documentRevision": 7,
         "checkEpoch": 12,
-        "dialect": "american",
-        "mode": "onDemand",
+        "dialect": "indian",
+        "mode": "essential",
+        "blockPath": "0",
         "content": {
           "type": "doc",
           "content": [
@@ -190,7 +270,7 @@
       "checkEpoch": 12,
       "engine": "harper-core",
       "engineVersion": "3.2.0",
-      "durationMs": 2.45,
+      "durationMs": 4.93,
       "truncated": false,
       "lints": [
         {
@@ -198,6 +278,7 @@
           "rule": "AnA",
           "kind": "Miscellaneous",
           "message": "Use 'a' instead of 'an'.",
+          "blockPath": "0",
           "nodePath": "0/0",
           "utf16Span": { "start": 11, "end": 13 },
           "problemText": "an",
@@ -211,6 +292,7 @@
           "rule": "The",
           "kind": "Typo",
           "message": "Did you mean 'the'?",
+          "blockPath": "0",
           "nodePath": "0/0",
           "utf16Span": { "start": 23, "end": 26 },
           "problemText": "teh",
@@ -227,18 +309,6 @@
       "checkEpoch": 11,
       "latestEpoch": 12,
       "message": "Superseded by newer check epoch; result discarded"
-    },
-    "dictionaryAddRequest": {
-      "kind": "writing",
-      "request": {
-        "op": "dictionaryAdd",
-        "word": "Vaultor"
-      }
-    },
-    "dictionaryAddResponse": {
-      "word": "Vaultor",
-      "added": true,
-      "totalWords": 1
     }
   }
 }

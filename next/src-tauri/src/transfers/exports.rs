@@ -265,6 +265,37 @@ pub(super) fn render_document(
                         }
                     }
                     Some("underline") => format!("<u>{text}</u>"),
+                    Some("highlight") => {
+                        let hex = crate::highlights::export_highlight_hex(
+                            mark["attrs"]["color"].as_str(),
+                        );
+                        if issues.len() < 100
+                            && !issues.iter().any(|i| i.contains("Highlight colors"))
+                        {
+                            issues.push(
+                                "Highlight colors use HTML <mark> in Markdown; plain viewers may ignore styling"
+                                    .into(),
+                            );
+                        }
+                        format!("<mark style=\"background-color:{hex}\">{text}</mark>")
+                    }
+                    Some("textStyle") => {
+                        if let Some(hex) = crate::highlights::export_text_hex(
+                            mark["attrs"]["color"].as_str(),
+                        ) {
+                            if issues.len() < 100
+                                && !issues.iter().any(|i| i.contains("Font colors"))
+                            {
+                                issues.push(
+                                    "Font colors use HTML <span> in Markdown; plain viewers may ignore styling"
+                                        .into(),
+                                );
+                            }
+                            format!("<span style=\"color:{hex}\">{text}</span>")
+                        } else {
+                            text
+                        }
+                    }
                     Some("link") => {
                         let href = mark["attrs"]["href"].as_str().unwrap_or("");
                         if !href.contains(['\r', '\n', '<', '>'])
@@ -643,15 +674,33 @@ fn word_node(node: &Value, issues: &mut Vec<String>, links: &mut Vec<String>, pi
         let mut style = String::new();
         if let Some(marks) = node["marks"].as_array() {
             for mark in marks {
-                style.push_str(match mark["type"].as_str() {
-                    Some("bold") => "<w:b/>",
-                    Some("italic") => "<w:i/>",
-                    Some("strike") => "<w:strike/>",
-                    Some("underline") => "<w:u w:val=\"single\"/>",
-                    Some("highlight") => "<w:highlight w:val=\"yellow\"/>",
-                    Some("code") => "<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\"/>",
-                    Some("link") => "<w:u w:val=\"single\"/>",
-                    _ => "",
+                style.push_str(&match mark["type"].as_str() {
+                    Some("bold") => "<w:b/>".to_string(),
+                    Some("italic") => "<w:i/>".to_string(),
+                    Some("strike") => "<w:strike/>".to_string(),
+                    Some("underline") => "<w:u w:val=\"single\"/>".to_string(),
+                    Some("highlight") => {
+                        let raw_color = mark["attrs"]["color"].as_str().map(|s| s.trim().to_ascii_lowercase());
+                        match raw_color.as_deref() {
+                            None | Some("") | Some("yellow") | Some("#fff2a8") | Some("#fef08a") => {
+                                "<w:highlight w:val=\"yellow\"/>".to_string()
+                            }
+                            _ => {
+                                let hex = crate::highlights::export_highlight_hex(raw_color.as_deref());
+                                format!("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>", &hex[1..])
+                            }
+                        }
+                    }
+                    Some("textStyle") => {
+                        if let Some(hex) = crate::highlights::export_text_hex(mark["attrs"]["color"].as_str()) {
+                            format!("<w:color w:val=\"{}\"/>", &hex[1..])
+                        } else {
+                            String::new()
+                        }
+                    }
+                    Some("code") => "<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\"/>".to_string(),
+                    Some("link") => "<w:u w:val=\"single\"/>".to_string(),
+                    _ => String::new(),
                 });
             }
         }

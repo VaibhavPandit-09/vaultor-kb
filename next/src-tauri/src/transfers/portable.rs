@@ -335,6 +335,7 @@ pub(super) fn merge(
     }
     for resource in &mut manifest.resources {
         rewrite(&mut resource.content, &mut ids);
+        crate::highlights::remap_highlight_ids(&mut resource.content);
     }
     for original in &mut manifest.originals {
         original.id = ids[&original.id].clone();
@@ -426,8 +427,10 @@ pub(super) fn merge(
                 params![collection.id,name,name.trim().to_lowercase(),collection.parent]).map_err(error)?;
         }
         for resource in &manifest.resources {
+            let content_str = resource.content.to_string();
             tx.execute("INSERT INTO resources(id,title,content,revision,updated_at) VALUES(?1,?2,?3,?4,?5)",
-                params![resource.id,resource.title,resource.content.to_string(),resource.revision,resource.updated]).map_err(error)?;
+                params![resource.id,resource.title,content_str,resource.revision,resource.updated]).map_err(error)?;
+            crate::highlights::reconcile_note_in_tx(&tx, &resource.id, resource.revision, &content_str)?;
         }
         store_descriptors(&tx,&manifest.linked)?;
         for (resource,collection) in &manifest.memberships {

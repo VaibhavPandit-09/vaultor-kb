@@ -170,6 +170,13 @@ impl Workspace {
         ).map_err(error)? != 1 {
             return Err("Note revision conflict. The saved version changed; your protected draft is retained.".into());
         }
+        let committed_content = match content {
+            Some(c) => c,
+            None => tx
+                .query_row("SELECT content FROM resources WHERE id=?1", [&id], |r| r.get(0))
+                .map_err(error)?,
+        };
+        crate::highlights::reconcile_note_in_tx(&tx, &id, revision + 1, &committed_content)?;
         if let Some(proof) = proof {
             tx.execute(
                 "DELETE FROM drafts WHERE resource_id=?1 AND token=?2 AND sequence=?3",

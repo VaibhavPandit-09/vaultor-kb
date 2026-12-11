@@ -6,6 +6,7 @@ mod references;
 pub mod domain;
 pub mod desktop;
 mod editing;
+pub mod highlights;
 mod library;
 mod linked;
 pub use linked::Request as LinkedRequest;

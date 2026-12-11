@@ -389,7 +389,82 @@ fn run_typing_bench<D: Dictionary>(
     summarize(samples)
 }
 
+fn run_memory_audit() {
+    let m0 = process_metrics();
+    let curated = FstDictionary::curated();
+    let m_dict = process_metrics();
+
+    let mut spell_only = LintGroup::new_curated_empty_config(curated.clone(), Dialect::American);
+    spell_only.config.set_rule_enabled("SpellCheck", true);
+    let m_spell_group = process_metrics();
+
+    let doc_tiny = Document::new("Testing an test.", &PlainEnglish, curated.as_ref());
+    let _ = spell_only.organized_lints(&doc_tiny);
+    let m_after_first_doc_brill = process_metrics();
+
+    let mut full_group = LintGroup::new_curated(curated.clone(), Dialect::American);
+    let m_full_group = process_metrics();
+
+    let medium = medium_tech_fixture();
+    let large = large_tech_fixture(&medium);
+    let md_parser = Markdown::new(MarkdownOptions::default());
+
+    let doc_med = Document::new(&medium, &md_parser, curated.as_ref());
+    let _ = full_group.organized_lints(&doc_med);
+    let m_after_med = process_metrics();
+
+    let doc_large = Document::new(&large, &md_parser, curated.as_ref());
+    let _ = full_group.organized_lints(&doc_large);
+    let m_after_large = process_metrics();
+
+    drop(doc_tiny);
+    drop(doc_med);
+    drop(doc_large);
+    drop(spell_only);
+    drop(full_group);
+    let m_after_drop = process_metrics();
+
+    // Paragraph-scoped latency: check 1 paragraph (~512B) + 1 neighbor (~1KB) inside 283KB note
+    let mut para_group = LintGroup::new_curated(curated.clone(), Dialect::American);
+    let para_text = short_prose_fixture();
+    let mut para_ms = Vec::with_capacity(30);
+    for i in 0..30 {
+        let edited = format!("{para_text}\nEdited paragraph iteration {i} with teh typo.");
+        let t0 = Instant::now();
+        let d = Document::new(&edited, &PlainEnglish, curated.as_ref());
+        let _ = para_group.organized_lints(&d);
+        para_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    let para_stats = summarize(para_ms);
+
+    let fmt = |m: (u64, u64, u64, f64, f64)| serde_json::json!({
+        "workingSetBytes": m.0,
+        "peakWorkingSetBytes": m.1,
+        "privateBytes": m.2,
+        "deltaPrivateFromStartMiB": (m.2 as f64 - m0.2 as f64) / (1024.0 * 1024.0),
+    });
+
+    println!("{}", serde_json::to_string_pretty(&serde_json::json!({
+        "mode": "memory-audit (no-thesaurus)",
+        "steps": {
+            "0_baseline": fmt(m0),
+            "1_afterFstDictionaryCurated": fmt(m_dict),
+            "2_afterSpellOnlyLintGroup": fmt(m_spell_group),
+            "3_afterFirstDocumentAndBrillTagger": fmt(m_after_first_doc_brill),
+            "4_afterFullCuratedLintGroup": fmt(m_full_group),
+            "5_afterMedium25KB": fmt(m_after_med),
+            "6_afterLarge283KB": fmt(m_after_large),
+            "7_afterDropLinterAndDocs_LazyLockRetained": fmt(m_after_drop),
+        },
+        "paragraphScopedTypingMs_30edits": para_stats,
+    })).unwrap());
+}
+
 fn main() {
+    if std::env::args().any(|a| a == "--memory-audit") {
+        run_memory_audit();
+        return;
+    }
     let (_, _, priv0, u0, k0) = process_metrics();
 
     // 1. Cold initialization

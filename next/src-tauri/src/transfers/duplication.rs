@@ -129,12 +129,30 @@ pub(super) fn duplicate(
             if revision(&tx, &source.from)? != source.revision {
                 return Err("The saved source changed during duplication. Try again.".into());
             }
-            let title: String = tx.query_row("SELECT title FROM resources WHERE id=?1", [&source.from], |row| row.get(0)).map_err(error)?;
+            let (title, raw_content): (String, String) = tx
+                .query_row(
+                    "SELECT title, content FROM resources WHERE id=?1",
+                    [&source.from],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .map_err(error)?;
             let title = duplicate_title(&tx, &title)?;
+            let content_to_insert = if source.original.as_ref().is_some_and(|f| f.kind == "file") {
+                raw_content
+            } else if let Ok(mut doc) = serde_json::from_str::<Value>(&raw_content) {
+                crate::highlights::remap_highlight_ids(&mut doc);
+                doc.to_string()
+            } else {
+                raw_content
+            };
             tx.execute(
-                "INSERT INTO resources(id,title,content) SELECT ?2,?3,content FROM resources WHERE id=?1",
-                params![source.from,source.to,title],
-            ).map_err(error)?;
+                "INSERT INTO resources(id,title,content) VALUES(?1,?2,?3)",
+                params![source.to, title, content_to_insert],
+            )
+            .map_err(error)?;
+            if !source.original.as_ref().is_some_and(|f| f.kind == "file") {
+                crate::highlights::reconcile_note_in_tx(&tx, &source.to, 1, &content_to_insert)?;
+            }
             tx.execute("INSERT INTO memberships SELECT ?2,collection_id FROM memberships WHERE resource_id=?1",params![source.from,source.to]).map_err(error)?;
             tx.execute("INSERT INTO resource_tags SELECT ?2,tag_id FROM resource_tags WHERE resource_id=?1",params![source.from,source.to]).map_err(error)?;
             if let Some(file) = source.original {

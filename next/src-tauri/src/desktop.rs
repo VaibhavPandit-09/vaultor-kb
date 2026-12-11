@@ -7,9 +7,54 @@ pub fn validate_behavior(value:&Value)->Result<(),String>{
     if value.as_object().is_none_or(|o|o.keys().any(|k|!["maxVisiblePanes","noteOpening","autosaveDelay","focusMode"].contains(&k.as_str()))){return Err("Unsupported workspace behavior".into());}
     Ok(())
 }
+pub fn validate_highlight_aliases(value: &Value) -> Result<(), String> {
+    let obj = value.as_object().ok_or("Highlight aliases must be an object")?;
+    if obj.len() > 8 {
+        return Err("Highlight aliases support at most 8 preset colors".into());
+    }
+    for (k, v) in obj {
+        if !crate::highlights::PRESET_COLORS.contains(&k.as_str()) {
+            return Err(format!("Unsupported preset color alias key: {k}"));
+        }
+        let label = v.as_str().ok_or("Highlight alias must be a string")?.trim();
+        if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
+            return Err("Highlight alias labels must be 1–64 non-control characters".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_writing_config(value: &Value) -> Result<(), String> {
+    let obj = value.as_object().ok_or("Writing config must be an object")?;
+    if value.to_string().len() > 16384 {
+        return Err("Writing config too large".into());
+    }
+    for (key, v) in obj {
+        let valid = match key.as_str() {
+            "mode" => ["off", "spellingOnly", "essential", "enhanced", "reviewOnly"]
+                .contains(&v.as_str().unwrap_or("")),
+            "dialect" => ["american", "british", "australian", "canadian", "indian"]
+                .contains(&v.as_str().unwrap_or("")),
+            "showExplanations" | "checkTables" | "checkHeadings" => v.is_boolean(),
+            "disabledRules" => v.as_array().is_some_and(|arr| {
+                arr.len() <= 500
+                    && arr.iter().all(|item| {
+                        item.as_str()
+                            .is_some_and(|s| !s.is_empty() && s.len() <= 64 && !s.chars().any(char::is_control))
+                    })
+            }),
+            _ => false,
+        };
+        if !valid {
+            return Err(format!("Unsupported writing setting: {key}"));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate(value: &Value) -> Result<(), String> {
     let obj = value.as_object().ok_or("Preferences must be an object")?;
-    if value.to_string().len() > 16384 {
+    if value.to_string().len() > 32768 {
         return Err("Preferences too large".into());
     }
     for (key, v) in obj {
@@ -34,6 +79,27 @@ pub fn validate(value: &Value) -> Result<(), String> {
             "restoreSession" | "sidebarOpen" | "autoCompanion" | "openBeside" | "focusEditor" => {
                 v.is_boolean()
             }
+            "lastHighlightColor" => v
+                .as_str()
+                .is_some_and(|s| crate::highlights::normalize_highlight_color(s).is_ok()),
+            "lastTextColor" => v
+                .as_str()
+                .is_some_and(|s| crate::highlights::normalize_text_color(s).is_ok()),
+            "recentHighlightColors" => v.as_array().is_some_and(|arr| {
+                arr.len() <= 6
+                    && arr.iter().all(|item| {
+                        item.as_str()
+                            .is_some_and(|s| crate::highlights::normalize_highlight_color(s).is_ok())
+                    })
+            }),
+            "recentTextColors" => v.as_array().is_some_and(|arr| {
+                arr.len() <= 6
+                    && arr.iter().all(|item| {
+                        item.as_str()
+                            .is_some_and(|s| crate::highlights::normalize_text_color(s).is_ok())
+                    })
+            }),
+            "writingAssistant" => validate_writing_config(v).is_ok(),
             "shortcuts" => v.as_object().is_some_and(|o| {
                 o.len() <= 32
                     && o.iter()
@@ -60,7 +126,7 @@ pub fn preferences(path: Option<&Path>, value: Option<Value>) -> Result<Value, S
         fs::rename(stage, path).map_err(|e| e.to_string())?;
         Ok(value)
     } else if path.exists() {
-        if fs::metadata(path).map_err(|e| e.to_string())?.len() > 16384 {
+        if fs::metadata(path).map_err(|e| e.to_string())?.len() > 32768 {
             return Err("Preferences too large".into());
         }
         let value = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
