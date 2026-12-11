@@ -1,0 +1,105 @@
+name: Windows 0.29.1 stock updater proof
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-stock-updater-proof.yml]
+permissions:
+  contents: read
+jobs:
+  stock-update:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == '77414f6683ff2e24654601eff3d61b7161a7f51a' &&
+      github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Download pinned inputs with repository read access
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-stock-proof'
+          New-Item -ItemType Directory $fixture | Out-Null
+          $repo = 'VaibhavPandit-09/vaultor-kb'
+          $candidate = 'Vaultor-Next-0.29.1-windows-x64-setup.exe'
+          gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/866900357" > (Join-Path $fixture $candidate)
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft installer with the read-only workflow token' }
+          gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/866900569" > (Join-Path $fixture "$candidate.sig")
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft signature with the read-only workflow token' }
+          $predecessor = 'Vaultor-Next-0.29.0-windows-x64-setup.exe'
+          Invoke-WebRequest "https://github.com/$repo/releases/download/v0.29.0/$predecessor" -OutFile (Join-Path $fixture 'first.exe')
+          $oldSHA = 'e897a7c08c852d6154d6c6ffb46de0fd2653dbc44ab263a4c11535efb5330a3a'
+          if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $oldSHA) { throw 'Published installer digest mismatch' }
+          @{version='0.29.0'; tag='v0.29.0'; installer=$predecessor; sha256=$oldSHA; sourceCommit='38b81e5fee668e707f2dc9dfef524b67410724f3'} |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
+      - name: Exercise stock Settings update on exact installers with an isolated feed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN)) { throw 'Expected isolated runner without a token in this step' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-stock-proof'
+          $tools = Join-Path $PWD 'docs/desktop/stock-updater-qualification'
+          $source = '85a4cc99060161eb5c631d2d5a45b210eb4ffd39'
+          $clone = Join-Path $env:RUNNER_TEMP 'vaultor-stock-harness'
+          git clone --no-checkout --filter=blob:none https://github.com/VaibhavPandit-09/vaultor-kb.git $clone
+          if ($LASTEXITCODE -ne 0) { throw 'Harness source clone failed' }
+          Push-Location $clone
+          $certificate = $null
+          $server = $null
+          try {
+            git config core.autocrlf false
+            git checkout --detach $source
+            if ($LASTEXITCODE -ne 0) { throw 'Pinned harness checkout failed' }
+            git apply --unidiff-zero (Join-Path $tools 'harness.patch')
+            if ($LASTEXITCODE -ne 0) { throw 'Harness patch failed' }
+            $cert = Join-Path $fixture 'fixture.pem'
+            $key = Join-Path $fixture 'fixture.key'
+            $der = Join-Path $fixture 'fixture.cer'
+            $openssl = 'C:/Program Files/Git/usr/bin/openssl.exe'
+            & $openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout $key -out $cert -subj /CN=Vaultor-Stock-Test -addext 'subjectAltName=DNS:github.com,DNS:api.github.com' *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Ephemeral fixture certificate generation failed' }
+            & $openssl x509 -in $cert -outform der -out $der
+            if ($LASTEXITCODE -ne 0) { throw 'Ephemeral fixture certificate conversion failed' }
+            $certificate = Import-Certificate -FilePath $der -CertStoreLocation Cert:\CurrentUser\Root
+            $candidateSHA = '082f7f624095874e2c03f5b6909133fc54f10981ac7197110e587df0e1c90bb7'
+            $signatureSHA = 'f93a0e7645aa5de2130ea3979028576ae6825b3140066b641b1f5c37c6e70f59'
+            $output = Join-Path $fixture 'feed.log'
+            $argsList = @((Join-Path $tools 'feed.py'),$fixture,(Join-Path $PWD 'docs/desktop/releases/v0.29.1.md'),$candidateSHA,$signatureSHA,$cert,$key,'--tamper-first')
+            $quoted = ($argsList | ForEach-Object { '"' + $_ + '"' }) -join ' '
+            $server = Start-Process python -ArgumentList $quoted -PassThru -RedirectStandardOutput $output
+            $proxy = $null
+            for ($i = 0; $i -lt 50 -and !$proxy; $i++) {
+              if ($server.HasExited) { throw 'Loopback fixture exited during startup' }
+              $proxy = Get-Content $output -TotalCount 1
+              if (!$proxy) { Start-Sleep -Milliseconds 200 }
+            }
+            if ($proxy -cnotmatch '^http://127[.]0[.]0[.]1:[1-9][0-9]*$') { throw 'Invalid loopback fixture address' }
+            $env:HTTPS_PROXY = $proxy
+            $env:NO_PROXY = 'localhost,127.0.0.1'
+            $env:VAULTOR_VERIFY_STOCK_UPDATE = 'true'
+            $env:VAULTOR_STOCK_CANDIDATE_SHA256 = $candidateSHA
+            node next/scripts/qualify-windows.mjs fresh $fixture e897a7c08c852d6154d6c6ffb46de0fd2653dbc44ab263a4c11535efb5330a3a 0.29.0 38b81e5fee668e707f2dc9dfef524b67410724f3
+            if ($LASTEXITCODE -ne 0) { throw 'Stock updater transition failed' }
+            $log = Get-Content $output
+            if ($log -cnotcontains 'Served a changed-byte refusal fixture' -or
+                $log -cnotcontains 'Served api.github.com/repos/VaibhavPandit-09/vaultor-kb/releases?per_page=30' -or
+                $log -cnotcontains 'Served github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.1/vaultor-next-windows-update.json' -or
+                @($log | Where-Object { $_ -ceq 'Served github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.1/Vaultor-Next-0.29.1-windows-x64-setup.exe' }).Count -ne 2) {
+              throw 'Stock fixture traffic did not match the expected updater transition'
+            }
+          } finally {
+            if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id }
+            if ($certificate) { Remove-Item "Cert:\CurrentUser\Root\$($certificate.Thumbprint)" }
+            Pop-Location
+            Remove-Item $fixture -Recurse -Force
+          }

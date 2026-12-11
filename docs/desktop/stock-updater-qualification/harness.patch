@@ -1,0 +1,51 @@
+--- a/next/scripts/qualify-windows.mjs
++++ b/next/scripts/qualify-windows.mjs
+@@ -22,0 +23,12 @@
++const verifyStockUpdate = process.env.VAULTOR_VERIFY_STOCK_UPDATE === 'true';
++const stockCandidateDigest = process.env.VAULTOR_STOCK_CANDIDATE_SHA256;
++if (verifyStockUpdate) {
++  assert.match(stockCandidateDigest ?? '', /^[0-9a-f]{64}$/);
++  assert.equal(createHash('sha256').update(await readFile(join(dir,'Vaultor-Next-0.29.1-windows-x64-setup.exe'))).digest('hex'), stockCandidateDigest);
++  assert.equal(predecessor,'fresh');
++  assert.equal(expectedVersion,'0.29.0');
++  assert.equal(expectedInstallerHash,'e897a7c08c852d6154d6c6ffb46de0fd2653dbc44ab263a4c11535efb5330a3a');
++  assert.equal(sourceCommit,'38b81e5fee668e707f2dc9dfef524b67410724f3');
++  assert(!verifyOfflineNotes && process.env.VAULTOR_VERIFY_PUBLIC_FEED !== 'true');
++  assert.match(process.env.HTTPS_PROXY ?? '', /^http:\/\/127[.]0[.]0[.]1:[1-9][0-9]*$/);
++}
+@@ -583 +595 @@
+-if (expectedInstallerHash) {
++if (expectedInstallerHash && !verifyStockUpdate) {
+@@ -657,0 +670,4 @@
++if (verifyStockUpdate) {
++  await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
++}
++else {
+@@ -662,0 +679 @@
++}
+@@ -672,0 +690 @@
++const targetVersion = verifyStockUpdate ? '0.29.1' : '0.28.1';
+@@ -674 +692 @@
+-  const section = document.querySelector('section[aria-label="Release notes for 0.28.1"]');
++  const section = document.querySelector('section[aria-label="Release notes for ${targetVersion}"]');
+@@ -682,0 +701,8 @@
++if (verifyStockUpdate) {
++  await eventually(() => clickButton('Check for updates'), 'stock check from installed Windows Settings');
++  const offer = await eventually(async()=>{const value=await readOffer();return value?.canInstall && value;}, 'signed 0.29.1 update offer');
++  const repo = fileURLToPath(new URL('../..', import.meta.url));
++  const notes = execFileSync('git', ['show', '85a4cc99060161eb5c631d2d5a45b210eb4ffd39:docs/desktop/releases/v0.29.1.md'], {cwd:repo, encoding:'utf8'});
++  assert(offer.paragraphs.includes(notes));
++  assert(!offer.containsMarkup);
++} else {
+@@ -698,0 +725 @@
++}
+@@ -722 +749 @@
+-assert.deepEqual(await app.invoke('next_update_info'),['0.28.1',true]);
++assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
+@@ -732,0 +760,4 @@
++if (verifyStockUpdate) {
++  console.log(JSON.stringify({predecessorInstallerSHA256:expectedInstallerHash, targetInstallerSHA256:stockCandidateDigest, targetVersion, stockSettingsUpdate:true,
++    changedBytesRefused:true, releaseNotesMatched:true, restartPreservedData:true}));
++} else {
+@@ -733,0 +765 @@
++}

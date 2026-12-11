@@ -1360,3 +1360,7 @@ Extended the existing Tauri/Rust runner for packaged Electron versus optimized N
 ### 2026-12-07 — Windows 0.29.1 guarded draft attachment
 
 The local release workflow pins the qualified candidate, canonical notes and existing signer. It requires an explicitly approved empty draft before signing, then verifies the exact signed installer and offline notes on the same runner before attaching four manual-install files. The draft is revalidated on every upload and readback. YAML and guard assertions plus a network-free disposable attachment rehearsal passed locally. Windows execution remains unverified for this revision. The change has no product, Help, or updater behavior effect.
+
+### 2026-12-11 — Stock Windows updater gate
+
+The follow-on qualification workflow uses the exact published 0.29.0 installer and the signed 0.29.1 draft bytes in a disposable Windows runner. The loopback HTTPS fixture supplies the catalog, manifest, and candidate at the stock client's expected hostnames without modifying the public feed. The job uses a read-only token for downloads and no production signing inputs. Actionlint, PowerShell parse, Node syntax and local fixture checks passed. Windows execution determines whether the stock clients use the fixture and complete the transition.
