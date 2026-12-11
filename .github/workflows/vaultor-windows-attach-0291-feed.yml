@@ -1,0 +1,66 @@
+name: Attach verified Windows 0.29.1 feed to draft
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-attach-0291-feed.yml]
+permissions:
+  contents: read
+jobs:
+  attach:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == '931e4cfc27f10127ece403608ad76b5bb2687a0e' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: Vaultor_windows_release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: docs/desktop/attach-qualified-draft.py
+          sparse-checkout-cone-mode: false
+      - name: Attach exact updater manifest after stock transition proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, runpy, subprocess
+          helper = runpy.run_path('docs/desktop/attach-qualified-draft.py')
+          repo = helper['REPO']
+          draft = 473201761
+          name = helper['INSTALLER']
+          manifest = 'vaultor-next-windows-update.json'
+          state = helper['read_draft'](draft)
+          helper['validate_draft'](draft, state)
+          expected = {
+              name: ('082f7f624095874e2c03f5b6909133fc54f10981ac7197110e587df0e1c90bb7',18890231),
+              name+'.sig': ('f93a0e7645aa5de2130ea3979028576ae6825b3140066b641b1f5c37c6e70f59',444),
+              'SHA256SUMS': ('776a217218d36128d47ff3b89b76e39a3d43b4e22371e94713441b39ce9301d7',316),
+              'verification-manifest.json': ('d4a8ac20b7052532b6bcf93a23f9bdd080a59924193b9b88c2775cbfa500f40e',1409),
+          }
+          def checked(release, expectations):
+              helper['validate_draft'](draft, release)
+              assert len(release['assets']) == len(expectations)
+              assert {x['name']: (x['digest'].removeprefix('sha256:'),x['size']) for x in release['assets']} == expectations
+          checked(state, expected)
+          proof = json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/runs/48861978699']))
+          assert proof['head_sha']=='931e4cfc27f10127ece403608ad76b5bb2687a0e' and proof['conclusion']=='success'
+          raw = subprocess.check_output(['gh','api','-H','Accept: application/octet-stream',f'repos/{repo}/releases/assets/866900569'])
+          assert hashlib.sha256(raw).hexdigest()==expected[name+'.sig'][0]
+          body = dict(version='0.29.1',platforms={'windows-x86_64':dict(signature=raw.decode('ascii').strip(),url=f'https://github.com/{repo}/releases/download/v0.29.1/{name}')})
+          content = (json.dumps(body,separators=(',',':'))+'\n').encode()
+          digest = hashlib.sha256(content).hexdigest()
+          assert digest=='cb6c546c4e26df549ffc4cc35f7a139750f226ab8f26127738a6cfdbb30f32d3'
+          file = pathlib.Path(os.environ['RUNNER_TEMP'])/manifest
+          file.write_bytes(content)
+          result = helper['send_asset'](draft,manifest,file)
+          assert (result['name'],result['digest'],result['size'])==(manifest,'sha256:'+digest,len(content))
+          expected[manifest]=(digest,len(content))
+          checked(helper['read_draft'](draft),expected)
+          print(f'Private draft manifest SHA-256: {digest}')
+          PY
