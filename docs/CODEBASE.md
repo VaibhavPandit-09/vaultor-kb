@@ -1368,3 +1368,7 @@ The Next toolbar opens a keyboard-accessible browser using the WH-BE-002 list, f
 ### 2026-12-11 — Command menu sizing and managed import review
 
 Shared command popovers measure bounded content width and keep their anchor through resize. Library Import starts at its invoking edge. The managed import review gives wrapping file descriptions and native decisions stable columns with inset focus. Renderer tests cover anchoring, keyboard navigation, focus restoration and decision routing. No changes to transfer semantics or user Help procedures.
+
+### 2026-12-11 — Desktop Writing Assistant on-demand review
+
+The managed Note formatting surface opens a read-only WH-BE-003 review. Checking sends a bounded page with a document snapshot, note revision, dialect and check epoch. The renderer suppresses stale responses after edits and asks the worker to stop on review exit. No background checking or suggestion application is wired in this checkpoint. The renderer test covers paging, stale replies and shutdown IPC. Native Windows execution and worker memory remain unverified.

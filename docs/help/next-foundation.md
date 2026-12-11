@@ -275,3 +275,7 @@ Select text in a managed note. In the formatting toolbar, open **Choose highligh
 ## Browse saved highlights
 
 Open **Highlights** in the desktop toolbar. Search the saved excerpts or filter by collection and color. Activate a result to open its managed note and select the verified highlight. If the note has changed, refresh Highlights or open the note without jumping. Review protected drafts in Recovery before retrying. To change or remove a highlight, use the managed editor's formatting toolbar.
+
+## Review writing on demand
+
+In a managed note, open **Note formatting → Review writing**. Choose a dictionary dialect and select **Check note**. Larger notes can be reviewed one section at a time. Closing the review stops the worker. The review lists findings without changing your note. Linked Markdown does not offer this command.
