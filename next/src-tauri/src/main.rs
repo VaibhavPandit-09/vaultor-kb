@@ -35,10 +35,14 @@ async fn workspace(
     request: Request,
     state: tauri::State<'_, Worker>,
     previews: tauri::State<'_, preview::Previews>,
+    writing_svc: tauri::State<'_, Arc<vaultor_next::writing::WritingService>>,
     #[cfg(windows)] monitor: tauri::State<'_, vaultor_next::LinkedMonitor>,
     #[cfg(feature = "host")] hosting: tauri::State<'_, desktop_host::DesktopHost>,
 ) -> Result<serde_json::Value, String> {
     let switching = matches!(request, Request::Open { .. } | Request::New { .. });
+    if switching {
+        writing_svc.shutdown_worker();
+    }
     #[cfg(feature = "host")]
     let _host_gate = if switching {
         let mut slot = hosting.running.lock().await;
@@ -63,6 +67,177 @@ async fn workspace(
     }
     if switching && result.is_ok() { previews.clear(); }
     result
+}
+
+#[tauri::command]
+async fn writing(
+    request: vaultor_next::writing::CommandRequest,
+    writing_svc: tauri::State<'_, Arc<vaultor_next::writing::WritingService>>,
+    worker: tauri::State<'_, Worker>,
+) -> Result<serde_json::Value, String> {
+    use vaultor_next::writing::{
+        profile_dictionary_list, profile_dictionary_mutate, CommandRequest, StorageRequest,
+    };
+    let svc = writing_svc.inner().clone();
+    match request {
+        CommandRequest::Status => Ok(svc.status()),
+        CommandRequest::Shutdown => {
+            tauri::async_runtime::spawn_blocking(move || {
+                svc.shutdown_worker();
+                Ok(serde_json::Value::Null)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        CommandRequest::Rules { mode, dialect } => {
+            tauri::async_runtime::spawn_blocking(move || svc.rules_with_worker(mode, dialect))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        CommandRequest::DictionaryList { scope } => {
+            if scope == "personal" {
+                let path = svc.profile_dict_path().to_path_buf();
+                let words = tauri::async_runtime::spawn_blocking(move || profile_dictionary_list(&path))
+                    .await
+                    .map_err(|e| e.to_string())??;
+                Ok(serde_json::json!({ "words": words, "scope": "personal" }))
+            } else {
+                worker
+                    .call(Request::WritingData {
+                        request: StorageRequest::DictionaryList,
+                    })
+                    .await
+            }
+        }
+        CommandRequest::DictionaryAdd { word, scope } => {
+            if scope == "personal" {
+                let path = svc.profile_dict_path().to_path_buf();
+                let words = tauri::async_runtime::spawn_blocking(move || {
+                    profile_dictionary_mutate(&path, &word, true)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok(serde_json::json!({ "added": true, "totalWords": words.len(), "scope": "personal" }))
+            } else {
+                worker
+                    .call(Request::WritingData {
+                        request: StorageRequest::DictionaryAdd { word },
+                    })
+                    .await
+            }
+        }
+        CommandRequest::DictionaryRemove { word, scope } => {
+            if scope == "personal" {
+                let path = svc.profile_dict_path().to_path_buf();
+                let words = tauri::async_runtime::spawn_blocking(move || {
+                    profile_dictionary_mutate(&path, &word, false)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok(serde_json::json!({ "removed": true, "totalWords": words.len(), "scope": "personal" }))
+            } else {
+                worker
+                    .call(Request::WritingData {
+                        request: StorageRequest::DictionaryRemove { word },
+                    })
+                    .await
+            }
+        }
+        CommandRequest::IgnoreLint {
+            resource_id,
+            context_hash,
+        } => {
+            worker
+                .call(Request::WritingData {
+                    request: StorageRequest::IgnoreLint {
+                        resource_id,
+                        context_hash,
+                    },
+                })
+                .await
+        }
+        CommandRequest::ClearIgnored { resource_id } => {
+            worker
+                .call(Request::WritingData {
+                    request: StorageRequest::ClearIgnored { resource_id },
+                })
+                .await
+        }
+        CommandRequest::GetNoteConfig { resource_id } => {
+            worker
+                .call(Request::WritingData {
+                    request: StorageRequest::GetNoteConfig { resource_id },
+                })
+                .await
+        }
+        CommandRequest::SetNoteConfig {
+            resource_id,
+            mode,
+            dialect,
+        } => {
+            worker
+                .call(Request::WritingData {
+                    request: StorageRequest::SetNoteConfig {
+                        resource_id,
+                        mode,
+                        dialect,
+                    },
+                })
+                .await
+        }
+        CommandRequest::Check {
+            note_id,
+            document_revision,
+            check_epoch,
+            mode,
+            dialect,
+            block_paths,
+            chunk_offset,
+            chunk_limit,
+            check_tables,
+            check_headings,
+            disabled_rules,
+            content,
+        } => {
+            let root = worker.call(Request::Snapshot).await?["path"]
+                .as_str()
+                .ok_or("Workspace unavailable")?
+                .to_string();
+            let snap = worker
+                .call(Request::WritingData {
+                    request: StorageRequest::SnapshotForCheck {
+                        resource_id: note_id.clone(),
+                    },
+                })
+                .await?;
+            let words: Vec<String> = serde_json::from_value(snap["words"].clone()).unwrap_or_default();
+            let ignored: Vec<String> =
+                serde_json::from_value(snap["ignored"].clone()).unwrap_or_default();
+            let offset = chunk_offset.unwrap_or(0);
+            let limit = chunk_limit.unwrap_or(100);
+            tauri::async_runtime::spawn_blocking(move || {
+                svc.check_with_worker(
+                    &root,
+                    note_id,
+                    document_revision,
+                    check_epoch,
+                    mode,
+                    dialect,
+                    block_paths,
+                    offset,
+                    limit,
+                    check_tables,
+                    check_headings,
+                    disabled_rules,
+                    words,
+                    ignored,
+                    content,
+                )
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+    }
 }
 #[tauri::command]
 async fn transfer(
@@ -406,6 +581,7 @@ fn startup_failure(error: &impl std::fmt::Display) {
 
 fn main() {
     vaultor_next::pdf_text::run_worker_if_requested();
+    vaultor_next::writing::run_worker_if_requested();
     let builder = tauri::Builder::default();
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build())
@@ -505,6 +681,13 @@ fn main() {
                     storage.clone(),activity.clone(),move |workspace| { let _=handle.emit("next-linked-change",workspace); })?);
             }
             app.manage(Arc::new(Transfers::new(storage, activity)));
+            app.manage(Arc::new(vaultor_next::writing::WritingService::new(
+                override_root
+                    .as_ref()
+                    .and_then(|p| std::path::Path::new(p).parent())
+                    .unwrap_or(&data)
+                    .join("writing-dictionary.json"),
+            )));
             app.manage(worker);
             #[cfg(feature = "host")]
             {
@@ -551,7 +734,8 @@ fn main() {
             pick_editor_text,
             save_table_csv,
             preview::open_media_preview,
-            preview::close_media_preview
+            preview::close_media_preview,
+            writing
         ])
         .build(tauri::generate_context!());
     let application = match application {
@@ -572,6 +756,8 @@ fn main() {
             app.state::<Arc<Transfers>>().activity.shutdown();
             #[cfg(windows)]
             app.state::<vaultor_next::LinkedMonitor>().shutdown();
+            app.state::<Arc<vaultor_next::writing::WritingService>>()
+                .shutdown_worker();
             app.state::<Worker>().stop();
         }
     });
