@@ -1,0 +1,8 @@
+{
+  "name": "harper-wasm-node-probe",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "harper.js": "3.2.0"
+  }
+}
