@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '4902db5c34e7f761a7b1b7886d6fdeff8f282eed' &&
+      github.event.before == '5b163a7cec5cee8312d98b5f9d70ad227cf6ae18' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
@@ -63,7 +63,10 @@ jobs:
             git config core.autocrlf false
             git checkout --detach $source
             if ($LASTEXITCODE -ne 0) { throw 'Pinned harness checkout failed' }
-            git apply --unidiff-zero (Join-Path $tools 'harness.patch')
+            $patch = Join-Path $fixture 'harness.patch'
+            $text = [IO.File]::ReadAllText((Join-Path $tools 'harness.patch')).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($patch, $text)
+            git apply --unidiff-zero $patch
             if ($LASTEXITCODE -ne 0) { throw 'Harness patch failed' }
             $cert = Join-Path $fixture 'fixture.pem'
             $key = Join-Path $fixture 'fixture.key'
