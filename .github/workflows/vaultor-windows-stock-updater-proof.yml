@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '5b163a7cec5cee8312d98b5f9d70ad227cf6ae18' &&
+      github.event.before == '3fdb1efa1131cc21916ce2c690d2ceedf03ba309' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
@@ -68,6 +68,7 @@ jobs:
             [IO.File]::WriteAllText($patch, $text)
             git apply --unidiff-zero $patch
             if ($LASTEXITCODE -ne 0) { throw 'Harness patch failed' }
+            Write-Output 'Pinned harness patched'
             $cert = Join-Path $fixture 'fixture.pem'
             $key = Join-Path $fixture 'fixture.key'
             $der = Join-Path $fixture 'fixture.cer'
@@ -77,7 +78,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Ephemeral fixture certificate generation failed' }
             & $openssl x509 -in $cert -outform der -out $der
             if ($LASTEXITCODE -ne 0) { throw 'Ephemeral fixture certificate conversion failed' }
-            $certificate = Import-Certificate -FilePath $der -CertStoreLocation Cert:\CurrentUser\Root
+            Write-Output 'Fixture certificate ready'
+            $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($der)
+            $certPath = "Cert:\LocalMachine\Root\$($certificate.Thumbprint)"
+            if (Test-Path $certPath) { throw 'Unexpected pre-existing fixture certificate' }
+            $register = Start-Process certutil.exe -ArgumentList ('-f -addstore Root "' + $der + '"') -PassThru -WindowStyle Hidden
+            if (!$register.WaitForExit(20000)) { $register.Kill(); throw 'Fixture root installation timed out' }
+            if ($register.ExitCode -ne 0 -or !(Test-Path $certPath)) { throw 'Fixture root installation failed' }
+            Write-Output 'Installed ephemeral fixture root on disposable runner'
             $candidateSHA = '082f7f624095874e2c03f5b6909133fc54f10981ac7197110e587df0e1c90bb7'
             $signatureSHA = 'f93a0e7645aa5de2130ea3979028576ae6825b3140066b641b1f5c37c6e70f59'
             $output = Join-Path $fixture 'feed.log'
@@ -91,6 +99,7 @@ jobs:
               if (!$proxy) { Start-Sleep -Milliseconds 200 }
             }
             if ($proxy -cnotmatch '^http://127[.]0[.]0[.]1:[1-9][0-9]*$') { throw 'Invalid loopback fixture address' }
+            Write-Output 'Loopback fixture ready, starting stock installer and updater proof'
             $env:HTTPS_PROXY = $proxy
             $env:NO_PROXY = 'localhost,127.0.0.1'
             $env:VAULTOR_VERIFY_STOCK_UPDATE = 'true'
@@ -105,8 +114,9 @@ jobs:
               throw 'Stock fixture traffic did not match the expected updater transition'
             }
           } finally {
+            if ($output -and (Test-Path $output)) { Get-Content $output }
             if ($server -and !$server.HasExited) { Stop-Process -Id $server.Id }
-            if ($certificate) { Remove-Item "Cert:\CurrentUser\Root\$($certificate.Thumbprint)" }
+            if ($certificate -and $certPath -and (Test-Path $certPath)) { Remove-Item $certPath }
             Pop-Location
             Remove-Item $fixture -Recurse -Force
           }
