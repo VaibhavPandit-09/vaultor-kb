@@ -684,3 +684,25 @@ it('opening a linked file preview keeps the mounted editor editable and restores
  expect(document.activeElement).toBe(editor);
  observer.disconnect();
 });
+
+it('opens Highlights from the workspace toolbar and refuses a draft jump without saving',async()=>{
+ setup();
+ await screen.findByRole('button',{name:'Note 1'});
+ const original=invoke.getMockImplementation()!;
+ invoke.mockImplementation(async request=>{
+  if(request.kind==='highlights'){
+   if(request.request.op==='facets')return {colors:[{color:'blue'}]};
+   if(request.request.op==='resolveTarget')return {status:'unsaved_draft',resourceId:'1',highlightId:'fixture'};
+   return {items:[{resourceId:'1',resourceTitle:'Note 1',highlightId:'fixture',committedRevision:1,color:'blue',
+    blockPath:'0',nodePath:'0/0',utf16Span:{start:0,end:7},excerpt:'excerpt',excerptHighlight:{start:0,end:7},isLegacy:false}],
+    total:1,next:null,indexComplete:true};
+  }
+  return original(request);
+ });
+ fireEvent.click(screen.getByRole('button',{name:'Highlights'}));
+ const dialog=await screen.findByRole('dialog',{name:'Highlights'});
+ fireEvent.click(await within(dialog).findByRole('button',{name:/Note 1/}));
+ expect(await within(dialog).findByText(/protected draft/)).toBeTruthy();
+ expect(screen.queryByRole('textbox',{name:'Editor body'})).toBeNull();
+ expect(invoke.mock.calls.some(([request])=>request.kind==='commitDraft')).toBe(false);
+});

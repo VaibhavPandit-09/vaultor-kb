@@ -239,3 +239,10 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-font-color{color:var(--next-font-color)}
 .dark .next-font-color{color:var(--next-font-color-dark)}
 .dark mark .next-font-color{color:var(--next-font-color)}
+
+.next-highlight-filters{display:flex;flex-wrap:wrap;gap:8px}
+.next-highlight-filters input{flex:1 1 12rem;min-width:0}
+.next-highlight-results{list-style:none;padding:0;display:grid;gap:4px}
+.next-highlight-results button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;padding:8px;border-radius:6px;overflow-wrap:anywhere}
+.next-highlight-results button:hover{background:var(--surface-hover)}
+.next-highlight-results button span{grid-column:1/-1}

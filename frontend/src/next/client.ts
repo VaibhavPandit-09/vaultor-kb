@@ -15,6 +15,7 @@ export type DraftSummary = Omit<Draft, 'content'>;
 export type Snapshot = { path: string; collections: Collection[]; settings: { highlightAliases?:Record<string,string>; behavior?:Partial<import('./desktopState').Preferences>;theme?: 'light' | 'dark' | 'oled'; session?: unknown } };
 type Request =
   | { kind: 'snapshot' }
+  | {kind:'highlights';request:Record<string,unknown>}
   | {kind:'preferences';value?:Record<string,unknown>}
   | {kind:'session';path:string;value:unknown}
   | {kind:'behavior';path:string;value:Record<string,unknown>}

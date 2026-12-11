@@ -123,3 +123,27 @@ it('keeps independent compatible recent palettes within the profile contract',()
  const text=rememberColor({...prefs,...highlight},'text','red');
  expect(text).toEqual({lastTextColor:'red',recentTextColors:['red']});
 });
+
+it('selects a verified highlight in the mounted managed editor and keeps selection on a revision mismatch',async()=>{
+ const documents=new SharedNoteDocuments(),handled=vi.fn(),changed=vi.fn();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'jump',title:'Journal',revision:3,content:{type:'doc',content:[{type:'paragraph',content:[
+  {type:'text',text:'😀 '},{type:'text',text:'jump here',marks:[{type:'highlight',attrs:{id:'jump-id',color:'blue'}}]},
+ ]}]}};
+ const target={status:'resolved' as const,resourceId:note.id,highlightId:'jump-id',committedRevision:3,
+  blockPath:'0',nodePath:'0/1',utf16Span:{start:3,end:12},matchedText:'jump here'};
+ const view=(revision:number)=><EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false}
+  changed={changed} highlightTarget={{...target,committedRevision:revision}} highlightHandled={handled}/></EscapeManagerProvider>;
+ const mounted=render(view(3));
+ await waitFor(()=>expect(handled).toHaveBeenCalledWith(true));
+ expect(editor.state.selection.from).toBe(4);
+ expect(editor.state.selection.to).toBe(13);
+ act(()=>{editor.commands.setTextSelection(1);});
+ mounted.rerender(view(4));
+ await waitFor(()=>expect(handled).toHaveBeenLastCalledWith(false));
+ expect(editor.state.selection.from).toBe(1);
+ expect(changed).not.toHaveBeenCalled();
+ mounted.unmount();
+});

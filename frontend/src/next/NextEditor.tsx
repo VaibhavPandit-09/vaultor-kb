@@ -19,6 +19,7 @@ import TableHeader from '@tiptap/extension-table-header';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Highlight from '@tiptap/extension-highlight';
+import {highlightSelection,type HighlightTarget} from './HighlightsBrowser';
 import {ManagedHighlight,ManagedTextColor,type ColorPreferences,type ColorKind} from './editorColors';
 import CodeBlockView from '../components/editor/CodeBlockView';
 import { SymbolSystemExtension } from '../components/editor/SymbolSystemExtension';
@@ -38,7 +39,7 @@ function NextResourceLinkView({node,editor}:NodeViewProps){const kind=resourceKi
 const writeCodeClipboard=(text:string)=>native('clipboardWrite',null,text);
 function NextCodeBlockView(props:NodeViewProps){return <CodeBlockView {...props} writeClipboard={writeCodeClipboard}/>;}
 const lowlight = createLowlight(common);
-export default function NextEditor({ active=true,note, workspace, documents, changed, locked, pane, focusWhenReady, focusHandled, leaveFocus, followLink, openResource, openWeb, saveStatus="saved", retrySave, initialSelection,positionChanged,colorPreferences,rememberColor,highlightAliases }: {colorPreferences?:ColorPreferences;rememberColor?:(kind:ColorKind,color:string)=>void;highlightAliases?:Record<string,string>; workspace?:string;active?:boolean;initialSelection?:{from:number;to:number};positionChanged?:(selection:{from:number;to:number})=>void;note: Note; documents: SharedNoteDocuments; changed: (capture: () => JSONContent) => void; locked: boolean; pane: number; focusWhenReady?:boolean; focusHandled?:()=>void; leaveFocus?:()=>void; followLink?:(href:string,beside?:boolean)=>void; openResource?:(id:string,beside?:boolean)=>void; openWeb?:(href:string)=>void; retrySave?:()=>void;saveStatus?:'saved'|'saving'|'failed' }) {
+export default function NextEditor({ active=true,note, workspace, documents, changed, locked, pane, focusWhenReady, focusHandled, leaveFocus, followLink, openResource, openWeb, saveStatus="saved", retrySave, initialSelection,positionChanged,colorPreferences,rememberColor,highlightAliases,highlightTarget,highlightHandled }: {highlightTarget?:HighlightTarget;highlightHandled?:(selected:boolean)=>void;colorPreferences?:ColorPreferences;rememberColor?:(kind:ColorKind,color:string)=>void;highlightAliases?:Record<string,string>; workspace?:string;active?:boolean;initialSelection?:{from:number;to:number};positionChanged?:(selection:{from:number;to:number})=>void;note: Note; documents: SharedNoteDocuments; changed: (capture: () => JSONContent) => void; locked: boolean; pane: number; focusWhenReady?:boolean; focusHandled?:()=>void; leaveFocus?:()=>void; followLink?:(href:string,beside?:boolean)=>void; openResource?:(id:string,beside?:boolean)=>void; openWeb?:(href:string)=>void; retrySave?:()=>void;saveStatus?:'saved'|'saving'|'failed' }) {
   const container=useRef<HTMLDivElement>(null);
   const [operationError,setOperationError]=useState('');
   const managed=!followLink;
@@ -82,6 +83,18 @@ export default function NextEditor({ active=true,note, workspace, documents, cha
   // Restore once per mounted editor; later selection updates belong to the user.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[editor]);
+  const highlightCallback=useRef(highlightHandled);
+  useLayoutEffect(()=>{highlightCallback.current=highlightHandled;},[highlightHandled]);
+  useEffect(()=>{
+    if(!editor||!highlightTarget||locked||!active)return;
+    const frame=requestAnimationFrame(()=>{
+      const range=managed&&note.revision===highlightTarget.committedRevision&&!editor.isDestroyed
+        ?highlightSelection(editor.state.doc,highlightTarget):null;
+      if(range){editor.commands.setTextSelection(range);editor.view.focus();editor.commands.scrollIntoView();}
+      highlightCallback.current?.(Boolean(range));
+    });
+    return()=>cancelAnimationFrame(frame);
+  },[editor,highlightTarget,locked,active,managed,note.revision]);
   useEffect(() => { editor?.setEditable(!locked && !invalid.current, false); }, [editor, locked]);
   useEffect(()=>{if(editor&&!locked&&focusWhenReady){editor.commands.focus(undefined,{scrollIntoView:false});focusHandled?.();}},[editor,locked,focusWhenReady,focusHandled]);
   useEscapeLayer({ id: `next-editor-${pane}`, active: focused, priority: ESCAPE_PRIORITIES.editorFocus, restoreFocusOnEscape: false, close: () => {editor?.commands.blur();leaveFocus?.();} });

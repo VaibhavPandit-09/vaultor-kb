@@ -271,3 +271,7 @@ Settings actions offers confirmed resets for appearance, sidebar, workspace beha
 ## Color selected text in managed notes
 
 Select text in a managed note. In the formatting toolbar, open **Choose highlight color** or **Choose font color**, then select a swatch. The adjacent **Apply last** button reuses the last color of that type. The palette also lets you remove that type of color from the selection. This formatting is saved with the note. Linked Markdown does not offer these color controls.
+
+## Browse saved highlights
+
+Open **Highlights** in the desktop toolbar. Search the saved excerpts or filter by collection and color. Activate a result to open its managed note and select the verified highlight. If the note has changed, refresh Highlights or open the note without jumping. Review protected drafts in Recovery before retrying. To change or remove a highlight, use the managed editor's formatting toolbar.

@@ -1360,3 +1360,7 @@ Extended the existing Tauri/Rust runner for packaged Electron versus optimized N
 ### 2026-12-11 — Managed note color controls
 
 Next desktop managed editors store highlight color and identity and font color as Tiptap marks. The selection toolbar offers preset palettes, removal and one-click reuse. Profile preferences use the WH-BE-002 bounded recent-color contract, and the palette reads workspace highlight aliases. Linked Markdown keeps its existing schema. See the Vaultor Next Help article for the entry point.
+
+### 2026-12-11 — Workspace Highlights browser
+
+The Next toolbar opens a keyboard-accessible browser using the WH-BE-002 list, facets and target resolution contracts. Exact navigation checks the saved revision, stable mark and block identity, UTF-16 span, and editor text. Stale, legacy, missing, ambiguous and dirty targets fall back without moving the caret to a guessed location. Highlight editing stays in the managed editor. Help documents filtering, navigation and draft recovery.
