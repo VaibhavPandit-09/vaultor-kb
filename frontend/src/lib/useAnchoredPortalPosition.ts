@@ -3,6 +3,7 @@ import { useCallback, useLayoutEffect, useState, type RefObject } from 'react';
 type AnchoredPortalOptions = {
   width?: number | 'anchor';
   minWidth?: number;
+  contentHeight?: number;
   align?: 'start' | 'end';
   offset?: number;
   viewportPadding?: number;
@@ -26,7 +27,7 @@ export function useAnchoredPortalPosition<T extends HTMLElement>(
   options: AnchoredPortalOptions = {},
 ) {
   const [position, setPosition] = useState<AnchoredPortalPosition | null>(null);
-  const { width = 'anchor', minWidth = 0, align = 'start', offset = 8,
+  const { width = 'anchor', minWidth = 0, contentHeight = DEFAULT_MENU_HEIGHT, align = 'start', offset = 8,
     viewportPadding = 12, preferredPlacement = 'bottom' } = options;
   const { top: boundTop = 0, left: boundLeft = 0, right: boundRight = Infinity,
     bottom: boundBottom = Infinity } = options.bounds ?? {};
@@ -47,7 +48,7 @@ export function useAnchoredPortalPosition<T extends HTMLElement>(
     const spaceAbove = rect.top - Math.max(0, boundTop) - viewportPadding;
     const placeAbove = preferredPlacement === 'top'
       ? true
-      : spaceBelow < DEFAULT_MENU_HEIGHT && spaceAbove > spaceBelow;
+      : spaceBelow < contentHeight + offset && spaceAbove > spaceBelow;
 
     let left = align === 'end' ? rect.right - resolvedWidth : rect.left;
     left = Math.min(Math.min(viewportWidth, boundRight) - viewportPadding - resolvedWidth, Math.max(boundLeft + viewportPadding, left));
@@ -62,7 +63,7 @@ export function useAnchoredPortalPosition<T extends HTMLElement>(
     setPosition(previous => previous && Object.keys(next).every(
       key => previous[key as keyof AnchoredPortalPosition] === next[key as keyof AnchoredPortalPosition],
     ) ? previous : next);
-  }, [anchorRef, width, minWidth, align, offset, viewportPadding, preferredPlacement, boundTop, boundLeft, boundRight, boundBottom]);
+  }, [anchorRef, width, minWidth, contentHeight, align, offset, viewportPadding, preferredPlacement, boundTop, boundLeft, boundRight, boundBottom]);
 
   useLayoutEffect(() => {
     if (!open) {

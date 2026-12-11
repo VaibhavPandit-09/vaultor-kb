@@ -5,7 +5,7 @@ import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
 import type {Draft, SearchOptions} from './client';
 import type {WorkspaceSession} from './desktopState';
-const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:string}):Promise<string|unknown[]>=>{
+const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:string;request?:{op?:string}}):Promise<string|unknown[]>=>{
  if(command==='transfer')return [];
  if(command==='native_resource'&&args?.action==='clipboardReadResource')return 'test-receipt';
  return '';
@@ -1345,4 +1345,39 @@ it('opens Highlights from the workspace toolbar and refuses a draft jump without
  expect(await within(dialog).findByText(/protected draft/)).toBeTruthy();
  expect(screen.queryByRole('textbox',{name:'Editor body'})).toBeNull();
  expect(invoke.mock.calls.some(([request])=>request.kind==='commitDraft')).toBe(false);
+});
+
+it('keeps managed import choices tied to individual files when a long path wraps',async()=>{
+ setup();
+ const long='research/2026/a-very-long-unbroken-folder-name-with-no-convenient-wrap/field-notes.md';
+ const call=nativeInvoke.getMockImplementation()!;
+ nativeInvoke.mockImplementation(async (command,inputs)=>{
+  if(command==='transfer'&&inputs?.request?.op==='preview')return {
+   token:'review-token',files:2,directories:0,bytes:30,duplicates:0,issues:[],items:[
+    {index:3,name:long,bytes:10,duplicate:false,canConvert:true},
+    {index:8,name:'short.png',bytes:20,duplicate:false,canConvert:false},
+   ],
+  };
+  if(command==='transfer'&&inputs?.request?.op==='importReviewed')return {id:'fixture-task'};
+  return call(command);
+ });
+ try{
+  const picker=vi.mocked((await import('@tauri-apps/plugin-dialog')).open);
+  picker.mockResolvedValueOnce(['fixture.md','short.png']);
+  fireEvent.click(await screen.findByRole('button',{name:'Import and transfers'}));
+  fireEvent.click(await screen.findByRole('menuitem',{name:'Import files…'}));
+  const dialog=await screen.findByRole('dialog',{name:'Review managed import'});
+  const first=await within(dialog).findByRole('combobox',{name:'Import choice for '+long});
+  const second=within(dialog).getByRole('combobox',{name:'Import choice for short.png'});
+  expect(first.closest('.next-import-choice')).toBeTruthy();
+  expect(first.closest('.next-import-review > div')?.querySelector('.next-import-file')?.textContent).toContain(long);
+  first.focus();
+  expect(document.activeElement).toBe(first);
+  fireEvent.change(first,{target:{value:'original'}});
+  fireEvent.change(second,{target:{value:'skip'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Continue'}));
+  await waitFor(()=>expect(nativeInvoke).toHaveBeenCalledWith('transfer',{request:{
+   op:'importReviewed',token:'review-token',separate:false,decisions:{'3':'original','8':'skip'},
+  }}));
+ }finally{nativeInvoke.mockImplementation(call);}
 });
