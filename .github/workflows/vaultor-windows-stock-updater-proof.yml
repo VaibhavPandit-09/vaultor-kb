@@ -10,10 +10,13 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '77414f6683ff2e24654601eff3d61b7161a7f51a' &&
+      github.event.before == '4902db5c34e7f761a7b1b7886d6fdeff8f282eed' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
+    environment: Vaultor_windows_release
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -22,7 +25,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Download pinned inputs with repository read access
+      - name: Read pinned draft assets with the protected job token
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,9 +36,9 @@ jobs:
           $repo = 'VaibhavPandit-09/vaultor-kb'
           $candidate = 'Vaultor-Next-0.29.1-windows-x64-setup.exe'
           gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/866900357" > (Join-Path $fixture $candidate)
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft installer with the read-only workflow token' }
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft installer with the protected workflow token' }
           gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/866900569" > (Join-Path $fixture "$candidate.sig")
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft signature with the read-only workflow token' }
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft signature with the protected workflow token' }
           $predecessor = 'Vaultor-Next-0.29.0-windows-x64-setup.exe'
           Invoke-WebRequest "https://github.com/$repo/releases/download/v0.29.0/$predecessor" -OutFile (Join-Path $fixture 'first.exe')
           $oldSHA = 'e897a7c08c852d6154d6c6ffb46de0fd2653dbc44ab263a4c11535efb5330a3a'
@@ -65,7 +68,8 @@ jobs:
             $cert = Join-Path $fixture 'fixture.pem'
             $key = Join-Path $fixture 'fixture.key'
             $der = Join-Path $fixture 'fixture.cer'
-            $openssl = 'C:/Program Files/Git/usr/bin/openssl.exe'
+            $openssl = @('C:/Program Files/Git/mingw64/bin/openssl.exe', 'C:/Program Files/Git/usr/bin/openssl.exe') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if (!$openssl) { throw 'Git for Windows OpenSSL executable missing' }
             & $openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout $key -out $cert -subj /CN=Vaultor-Stock-Test -addext 'subjectAltName=DNS:github.com,DNS:api.github.com' *> $null
             if ($LASTEXITCODE -ne 0) { throw 'Ephemeral fixture certificate generation failed' }
             & $openssl x509 -in $cert -outform der -out $der
