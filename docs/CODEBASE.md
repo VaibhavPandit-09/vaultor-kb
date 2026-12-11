@@ -224,6 +224,7 @@ backend/
 | Resource / resources | UUID string id, type note/file/linked, title, serialized content, filePath, MIME, size, createdAt/updatedAt/lastOpenedAt, favorite, internal optimistic revision_number/revision_seed, nullable trashed_at/purge_pending/trash_organization, many-to-many tags and collections |
 | Review / review_items | Generation-scoped immutable evidence, target/provenance, open/resolved/dismissed status, private review validator; no resource cascade; portable representation in REVIEWS.md |
 | ResourceCollection / collections | UUID id, nullable parentId, display name, unique parent-scoped normalized_name key, favorite, internal creationFingerprint for retry-safe creation; resource_collections joins resources to multiple collections |
+| note_highlights / highlight_search | Derived SQLite table and FTS5 index of durable managed `highlight` marks (`id`, `color`, nullable `created_at`, block/node path, UTF-16 span, bounded excerpt, heading context); excludes `textStyle` font colors, drafts, and linked Markdown; reconciled transactionally on Save/CommitDraft/Import/Duplicate/Merge/Replace (`highlights.rs`) |
 | Tag / tags | UUID id, normalized unique name, persistent color |
 | Relationship / relationships | fromId/toId/type=link, derived from resourceLink and image nodes; IDs are plain strings |
 | Setting / settings | key_name/value; app_settings_v2 holds workspace/local/keybindings |
@@ -524,6 +525,10 @@ Import recognition now separates retained journals from current inventory using 
 Menus use action-specific labels and move technical identifiers/details behind disclosure. Skip hides creation settings it ignores. Activity retains completed warnings, presents friendly workspace names and explicit source reselection. Trash/collection confirmations retain revision and external-file safeguards; discarding an owned local draft requires a separate confirmation. Protocol3, archive schemas, original signer and authorization remain unchanged. [0.24.1 ledger](desktop/releases/v0.24.1.md) owns actual validation and platform status.
 
 ## Maintenance history
+
+### 2026-12-11 — Highlights derived index, color preferences/exports, and Harper memory audit (`antigravity/vaultor-writing-highlights-backend`, `WH-BE-002`)
+
+Reconciled `WH-BE-001` against the master specification and implemented `highlights.rs` (`note_highlights` + `highlight_search` FTS5, `Request::Highlights` browse/facets/resolveTarget/recolor/remove/rebuild), `desktop.rs`/`domain.rs` color and writing preferences/aliases, note duplication/archive merge ID remapping, and multicolor `highlight`/`textStyle` rendering across Markdown, DOCX, and Typst PDF exports. Targeted Rust tests passed (`highlights::tests` 6/6, `multicolor_highlights_and_text_colors_export_and_duplicate_safely` 1/1, `m2_tests` 5/5, `m5_tests` 7/7). Also profiled `harper-core = "=3.2.0"` without `thesaurus` (`11.70 MiB` probe binary, `p95 = 7.13 ms` paragraph check, `132–217 MiB` `LazyLock` private memory overhead). `Request::Writing` remains proposed/mocked for `WH-BE-003`.
 
 ### 2026-12-11 — Writing Assistant & Highlights Contract v1 + Harper 3.2.0 Windows feasibility (`antigravity/vaultor-writing-highlights-backend`)
 
