@@ -1,6 +1,6 @@
 {
-  "$schema": "vaultor-writing-highlights-fixtures/v3",
-  "contractVersion": 3,
+  "$schema": "vaultor-writing-highlights-fixtures/v4",
+  "contractVersion": 4,
   "baseSha": "b7be70943b929a98ac5444c9b5badb6e5197578b",
   "notes": {
     "managedNoteWithColorsAndHighlights": {
@@ -141,6 +141,8 @@
       "items": [
         {
           "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+          "occurrenceIdx": 0,
+          "occurrenceId": "7:0",
           "resourceId": "11111111-1111-4111-8111-111111111111",
           "resourceTitle": "Architecture Capture Sample",
           "committedRevision": 7,
@@ -157,12 +159,44 @@
           "collections": [{ "id": "22222222-2222-4222-8222-222222222222", "name": "Architecture" }],
           "tags": [{ "id": "33333333-3333-4333-8333-333333333333", "name": "research", "color": "#3b82f6" }],
           "hasDraft": false
+        },
+        {
+          "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+          "occurrenceIdx": 1,
+          "occurrenceId": "7:1",
+          "resourceId": "11111111-1111-4111-8111-111111111111",
+          "resourceTitle": "Architecture Capture Sample",
+          "committedRevision": 7,
+          "updatedAt": "2026-12-11T10:30:00.000Z",
+          "color": "yellow",
+          "createdAt": "2026-12-11T10:30:00Z",
+          "isLegacy": false,
+          "blockPath": "2",
+          "nodePath": "2/1",
+          "utf16Span": { "start": 18, "end": 31 },
+          "excerpt": "Follow-up 🚀 second insight sharing the same highlightId.",
+          "excerptHighlight": { "start": 18, "end": 31 },
+          "headingContext": "Research Summary",
+          "collections": [{ "id": "22222222-2222-4222-8222-222222222222", "name": "Architecture" }],
+          "tags": [{ "id": "33333333-3333-4333-8333-333333333333", "name": "research", "color": "#3b82f6" }],
+          "hasDraft": false
         }
       ],
       "next": null,
-      "total": 1,
+      "total": 2,
       "generation": 42,
       "indexComplete": true
+    },
+    "resolveTargetRequest": {
+      "kind": "highlights",
+      "request": {
+        "op": "resolveTarget",
+        "resourceId": "11111111-1111-4111-8111-111111111111",
+        "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "expectedRevision": 7,
+        "occurrenceIdx": 1,
+        "occurrenceId": "7:1"
+      }
     },
     "facetsRequest": {
       "kind": "highlights",
@@ -190,10 +224,12 @@
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 7,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
-        "blockPath": "1",
-        "nodePath": "1/1",
-        "utf16Span": { "start": 11, "end": 30 },
-        "matchedText": "durable key insight",
+        "occurrenceIdx": 1,
+        "occurrenceId": "7:1",
+        "blockPath": "2",
+        "nodePath": "2/1",
+        "utf16Span": { "start": 18, "end": 31 },
+        "matchedText": "second insight",
         "fallbackReason": null
       },
       "staleRevision": {
@@ -201,17 +237,20 @@
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 8,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
-        "blockPath": "2",
-        "nodePath": "2/1",
-        "utf16Span": { "start": 11, "end": 30 },
-        "matchedText": "durable key insight",
-        "fallbackReason": "Note revision changed since browse snapshot; highlight resolved at current committed position"
+        "occurrenceIdx": null,
+        "occurrenceId": null,
+        "blockPath": null,
+        "nodePath": null,
+        "utf16Span": null,
+        "fallbackReason": "Note revision changed since browse snapshot; refresh highlights before jumping"
       },
       "unsavedDraft": {
         "status": "unsaved_draft",
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 7,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "occurrenceIdx": null,
+        "occurrenceId": null,
         "blockPath": null,
         "nodePath": null,
         "utf16Span": null,
@@ -222,16 +261,20 @@
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 9,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "occurrenceIdx": null,
+        "occurrenceId": null,
         "blockPath": null,
         "nodePath": null,
         "utf16Span": null,
-        "fallbackReason": "Highlight no longer exists in the committed revision; opening note safely"
+        "fallbackReason": "Highlight occurrence no longer exists in the committed revision; opening note safely"
       },
       "trashed": {
         "status": "trashed",
         "resourceId": "11111111-1111-4111-8111-111111111111",
         "committedRevision": 9,
         "highlightId": "hl-8a9b0c1d-0001-4000-8000-000000000001",
+        "occurrenceIdx": null,
+        "occurrenceId": null,
         "blockPath": null,
         "nodePath": null,
         "utf16Span": null,

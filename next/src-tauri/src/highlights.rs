@@ -57,6 +57,10 @@ pub enum Request {
         resource_id: String,
         highlight_id: String,
         expected_revision: Option<i64>,
+        #[serde(default)]
+        occurrence_idx: Option<usize>,
+        #[serde(default)]
+        occurrence_id: Option<String>,
     },
     Recolor {
         resource_id: String,
@@ -957,7 +961,7 @@ impl Workspace {
 
                 let limit = limit.unwrap_or(50).clamp(1, 100) as usize;
                 let sql = format!(
-                    "SELECT h.highlight_id, h.resource_id, r.title, r.revision, r.updated_at, h.color,
+                    "SELECT h.highlight_id, h.occurrence_idx, h.resource_id, r.title, r.revision, r.updated_at, h.color,
                             h.created_at, h.is_legacy, h.block_path, h.node_path, h.utf16_start, h.utf16_end,
                             h.excerpt, h.excerpt_start, h.excerpt_end, h.heading_context,
                             EXISTS(SELECT 1 FROM drafts d WHERE d.resource_id=r.id)
@@ -988,22 +992,23 @@ impl Workspace {
                         |r| {
                             Ok((
                                 r.get::<_, String>(0)?,
-                                r.get::<_, String>(1)?,
+                                r.get::<_, i64>(1)?,
                                 r.get::<_, String>(2)?,
-                                r.get::<_, i64>(3)?,
-                                r.get::<_, String>(4)?,
+                                r.get::<_, String>(3)?,
+                                r.get::<_, i64>(4)?,
                                 r.get::<_, String>(5)?,
-                                r.get::<_, Option<String>>(6)?,
-                                r.get::<_, bool>(7)?,
-                                r.get::<_, String>(8)?,
+                                r.get::<_, String>(6)?,
+                                r.get::<_, Option<String>>(7)?,
+                                r.get::<_, bool>(8)?,
                                 r.get::<_, String>(9)?,
-                                r.get::<_, i64>(10)?,
+                                r.get::<_, String>(10)?,
                                 r.get::<_, i64>(11)?,
-                                r.get::<_, String>(12)?,
-                                r.get::<_, i64>(13)?,
+                                r.get::<_, i64>(12)?,
+                                r.get::<_, String>(13)?,
                                 r.get::<_, i64>(14)?,
-                                r.get::<_, String>(15)?,
-                                r.get::<_, bool>(16)?,
+                                r.get::<_, i64>(15)?,
+                                r.get::<_, String>(16)?,
+                                r.get::<_, bool>(17)?,
                             ))
                         },
                     )
@@ -1026,6 +1031,7 @@ impl Workspace {
                 let mut items = Vec::with_capacity(rows.len());
                 for (
                     highlight_id,
+                    occurrence_idx,
                     res_id,
                     resource_title,
                     committed_revision,
@@ -1064,8 +1070,11 @@ impl Workspace {
                         meta_cache.insert(res_id.clone(), (colls.clone(), res_tags.clone()));
                         (colls, res_tags)
                     };
+                    let occurrence_id = format!("{committed_revision}:{occurrence_idx}");
                     items.push(json!({
                         "highlightId": highlight_id,
+                        "occurrenceIdx": occurrence_idx,
+                        "occurrenceId": occurrence_id,
                         "resourceId": res_id,
                         "resourceTitle": resource_title,
                         "committedRevision": committed_revision,
@@ -1189,10 +1198,41 @@ impl Workspace {
                 resource_id,
                 highlight_id,
                 expected_revision,
+                occurrence_idx,
+                occurrence_id,
             } => {
                 if resource_id.starts_with("linked:") {
                     return Err("HIGHLIGHT_TARGET_UNAVAILABLE: Linked Markdown highlights are unsupported".into());
                 }
+                let parsed_occ = if let Some(raw) = &occurrence_id {
+                    let (rev_s, idx_s) = raw
+                        .split_once(':')
+                        .ok_or("INVALID_OCCURRENCE_ID: Expected '<revision>:<occurrenceIdx>'")?;
+                    let occ_rev = rev_s
+                        .parse::<i64>()
+                        .map_err(|_| "INVALID_OCCURRENCE_ID: Invalid revision in occurrenceId")?;
+                    let occ_idx = idx_s
+                        .parse::<usize>()
+                        .map_err(|_| "INVALID_OCCURRENCE_ID: Invalid index in occurrenceId")?;
+                    if occ_rev < 1 {
+                        return Err("INVALID_OCCURRENCE_ID: Revision must be positive".into());
+                    }
+                    if expected_revision.is_some_and(|exp| exp != occ_rev) {
+                        return Err("OCCURRENCE_REVISION_MISMATCH: expectedRevision disagrees with occurrenceId".into());
+                    }
+                    if occurrence_idx.is_some_and(|idx| idx != occ_idx) {
+                        return Err("OCCURRENCE_INDEX_MISMATCH: occurrenceIdx disagrees with occurrenceId".into());
+                    }
+                    Some((occ_rev, occ_idx))
+                } else if let Some(idx) = occurrence_idx {
+                    let exp = expected_revision.ok_or(
+                        "EXPECTED_REVISION_REQUIRED: Specify expectedRevision or occurrenceId when resolving occurrenceIdx",
+                    )?;
+                    Some((exp, idx))
+                } else {
+                    None
+                };
+
                 let row: Option<(String, i64, bool, bool)> = self
                     .db
                     .query_row(
@@ -1211,6 +1251,8 @@ impl Workspace {
                         "resourceId": resource_id,
                         "committedRevision": null,
                         "highlightId": highlight_id,
+                        "occurrenceIdx": null,
+                        "occurrenceId": null,
                         "blockPath": null,
                         "nodePath": null,
                         "utf16Span": null,
@@ -1223,6 +1265,8 @@ impl Workspace {
                         "resourceId": resource_id,
                         "committedRevision": committed_revision,
                         "highlightId": highlight_id,
+                        "occurrenceIdx": null,
+                        "occurrenceId": null,
                         "blockPath": null,
                         "nodePath": null,
                         "utf16Span": null,
@@ -1235,42 +1279,64 @@ impl Workspace {
                         "resourceId": resource_id,
                         "committedRevision": committed_revision,
                         "highlightId": highlight_id,
+                        "occurrenceIdx": null,
+                        "occurrenceId": null,
                         "blockPath": null,
                         "nodePath": null,
                         "utf16Span": null,
                         "fallbackReason": "Note has an unsaved protected draft; resolve against live editor document"
                     }));
                 }
+                let effective_expected_rev = parsed_occ.map(|(rev, _)| rev).or(expected_revision);
+                if effective_expected_rev.is_some_and(|exp| exp != committed_revision) {
+                    return Ok(json!({
+                        "status": "stale_revision",
+                        "resourceId": resource_id,
+                        "committedRevision": committed_revision,
+                        "highlightId": highlight_id,
+                        "occurrenceIdx": null,
+                        "occurrenceId": null,
+                        "blockPath": null,
+                        "nodePath": null,
+                        "utf16Span": null,
+                        "fallbackReason": "Note revision changed since browse snapshot; refresh highlights before jumping"
+                    }));
+                }
                 let doc: Value = serde_json::from_str(&content_str).map_err(error)?;
                 let items = extract_highlights(&resource_id, &doc)?;
-                let found = items.into_iter().find(|h| h.highlight_id == highlight_id);
+                let found = match parsed_occ {
+                    Some((_, target_idx)) => items
+                        .into_iter()
+                        .find(|h| h.highlight_id == highlight_id && h.occurrence_idx == target_idx),
+                    None => items.into_iter().find(|h| h.highlight_id == highlight_id),
+                };
                 let Some(item) = found else {
                     return Ok(json!({
                         "status": "highlight_missing",
                         "resourceId": resource_id,
                         "committedRevision": committed_revision,
                         "highlightId": highlight_id,
+                        "occurrenceIdx": null,
+                        "occurrenceId": null,
                         "blockPath": null,
                         "nodePath": null,
                         "utf16Span": null,
-                        "fallbackReason": "Highlight no longer exists in the committed revision; opening note safely"
+                        "fallbackReason": "Highlight occurrence no longer exists in the committed revision; opening note safely"
                     }));
                 };
-                let stale = expected_revision.is_some_and(|exp| exp != committed_revision);
+                let resolved_occ_id = format!("{committed_revision}:{}", item.occurrence_idx);
                 Ok(json!({
-                    "status": if stale { "stale_revision" } else { "resolved" },
+                    "status": "resolved",
                     "resourceId": resource_id,
                     "committedRevision": committed_revision,
                     "highlightId": highlight_id,
+                    "occurrenceIdx": item.occurrence_idx,
+                    "occurrenceId": resolved_occ_id,
                     "blockPath": item.block_path,
                     "nodePath": item.node_path,
                     "utf16Span": { "start": item.utf16_start, "end": item.utf16_end },
                     "matchedText": item.highlight_text,
-                    "fallbackReason": if stale {
-                        json!("Note revision changed since browse snapshot; highlight resolved at current committed position")
-                    } else {
-                        Value::Null
-                    }
+                    "fallbackReason": Value::Null
                 }))
             }
             Request::Recolor {
@@ -1672,11 +1738,15 @@ mod tests {
                     resource_id: id.clone(),
                     highlight_id: "hl-second".into(),
                     expected_revision: Some(2),
+                    occurrence_idx: None,
+                    occurrence_id: None,
                 },
             })
             .unwrap();
         assert_eq!(target["status"], "resolved");
         assert_eq!(target["blockPath"], "1");
+        assert_eq!(target["occurrenceIdx"], 0);
+        assert_eq!(target["occurrenceId"], "2:0");
 
         let stale = w
             .execute(DomainRequest::Highlights {
@@ -1684,10 +1754,13 @@ mod tests {
                     resource_id: id.clone(),
                     highlight_id: "hl-second".into(),
                     expected_revision: Some(1),
+                    occurrence_idx: None,
+                    occurrence_id: None,
                 },
             })
             .unwrap();
         assert_eq!(stale["status"], "stale_revision");
+        assert!(stale["blockPath"].is_null());
 
         let missing_hl = w
             .execute(DomainRequest::Highlights {
@@ -1695,6 +1768,8 @@ mod tests {
                     resource_id: id.clone(),
                     highlight_id: "hl-gone".into(),
                     expected_revision: Some(2),
+                    occurrence_idx: None,
+                    occurrence_id: None,
                 },
             })
             .unwrap();
@@ -1727,6 +1802,8 @@ mod tests {
                     resource_id: id.clone(),
                     highlight_id: "hl-second".into(),
                     expected_revision: Some(2),
+                    occurrence_idx: None,
+                    occurrence_id: None,
                 },
             })
             .unwrap();
@@ -1765,6 +1842,8 @@ mod tests {
                     resource_id: id.clone(),
                     highlight_id: "hl-second".into(),
                     expected_revision: Some(3),
+                    occurrence_idx: None,
+                    occurrence_id: None,
                 },
             })
             .unwrap();
@@ -2048,5 +2127,275 @@ mod tests {
             })
             .unwrap_err()
             .contains("Highlights changed"));
+    }
+
+    #[test]
+    fn shared_mark_id_lists_and_resolves_each_occurrence_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = Workspace::open(dir.path()).unwrap();
+        let id = w
+            .execute(DomainRequest::CreateNote {
+                title: "Shared Highlight IDs".into(),
+                collection: None,
+            })
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // One saved note with two occurrences sharing the same highlight ID (`hl-shared`),
+        // including non-BMP emoji (`😀` = 2 UTF-16 code units, `🚀` = 2 UTF-16 code units)
+        // in distinct blocks/node paths and distinct UTF-16 ranges.
+        let doc_rev2 = json!({
+            "type": "doc",
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        { "type": "text", "text": "Lead 😀 " },
+                        {
+                            "type": "text",
+                            "text": "first match",
+                            "marks": [{ "type": "highlight", "attrs": { "id": "hl-shared", "color": "blue", "createdAt": "2026-12-12T00:00:00Z" } }]
+                        }
+                    ]
+                },
+                {
+                    "type": "paragraph",
+                    "content": [
+                        { "type": "text", "text": "Second paragraph 🚀🚀 " },
+                        {
+                            "type": "text",
+                            "text": "second match",
+                            "marks": [{ "type": "highlight", "attrs": { "id": "hl-shared", "color": "blue", "createdAt": "2026-12-12T00:00:00Z" } }]
+                        }
+                    ]
+                }
+            ]
+        });
+        w.execute(DomainRequest::Save {
+            id: id.clone(),
+            revision: 1,
+            title: "Shared Highlight IDs".into(),
+            content: doc_rev2.clone(),
+            proof: None,
+        })
+        .unwrap();
+
+        let list = w
+            .execute(DomainRequest::Highlights {
+                request: Request::List {
+                    query: String::new(),
+                    search_title: false,
+                    search_headings: false,
+                    colors: vec![],
+                    collection: None,
+                    include_child_collections: false,
+                    tag: None,
+                    tags: vec![],
+                    any_tag: false,
+                    resource_id: Some(id.clone()),
+                    date_from: None,
+                    date_to: None,
+                    include_trashed: false,
+                    order: "documentOrder".into(),
+                    cursor: None,
+                    limit: None,
+                },
+            })
+            .unwrap();
+        assert_eq!(list["total"], 2);
+        let row0 = &list["items"][0];
+        let row1 = &list["items"][1];
+        assert_eq!(row0["highlightId"], "hl-shared");
+        assert_eq!(row1["highlightId"], "hl-shared");
+        assert_eq!(row0["occurrenceIdx"], 0);
+        assert_eq!(row1["occurrenceIdx"], 1);
+        assert_eq!(row0["occurrenceId"], "2:0");
+        assert_eq!(row1["occurrenceId"], "2:1");
+        assert_eq!(row0["blockPath"], "0");
+        assert_eq!(row0["nodePath"], "0/1");
+        // "Lead 😀 " -> 5 + 2 + 1 = 8 UTF-16 units; "first match" -> 11 => [8, 19)
+        assert_eq!(row0["utf16Span"], json!({ "start": 8, "end": 19 }));
+        assert_eq!(row1["blockPath"], "1");
+        assert_eq!(row1["nodePath"], "1/1");
+        // "Second paragraph 🚀🚀 " -> 17 + 4 + 1 = 22 UTF-16 units; "second match" -> 12 => [22, 34)
+        assert_eq!(row1["utf16Span"], json!({ "start": 22, "end": 34 }));
+
+        // Resolve first row via occurrenceId round-trip.
+        let res0 = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: Some(row0["committedRevision"].as_i64().unwrap()),
+                    occurrence_idx: Some(row0["occurrenceIdx"].as_u64().unwrap() as usize),
+                    occurrence_id: Some(row0["occurrenceId"].as_str().unwrap().into()),
+                },
+            })
+            .unwrap();
+        assert_eq!(res0["status"], "resolved");
+        assert_eq!(res0["occurrenceIdx"], 0);
+        assert_eq!(res0["occurrenceId"], "2:0");
+        assert_eq!(res0["blockPath"], row0["blockPath"]);
+        assert_eq!(res0["nodePath"], row0["nodePath"]);
+        assert_eq!(res0["utf16Span"], row0["utf16Span"]);
+        assert_eq!(res0["matchedText"], "first match");
+
+        // Resolve second row independently via occurrenceId round-trip (and via occurrenceIdx+expectedRevision).
+        let res1 = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: None,
+                    occurrence_idx: None,
+                    occurrence_id: Some(row1["occurrenceId"].as_str().unwrap().into()),
+                },
+            })
+            .unwrap();
+        assert_eq!(res1["status"], "resolved");
+        assert_eq!(res1["occurrenceIdx"], 1);
+        assert_eq!(res1["occurrenceId"], "2:1");
+        assert_eq!(res1["blockPath"], "1");
+        assert_eq!(res1["nodePath"], "1/1");
+        assert_eq!(res1["utf16Span"], json!({ "start": 22, "end": 34 }));
+        assert_eq!(res1["matchedText"], "second match");
+
+        let res1_by_idx = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: Some(2),
+                    occurrence_idx: Some(1),
+                    occurrence_id: None,
+                },
+            })
+            .unwrap();
+        assert_eq!(res1_by_idx, res1);
+
+        // Old caller (neither occurrenceId nor occurrenceIdx) still resolves match 0 when revision matches.
+        let old_caller = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: Some(2),
+                    occurrence_idx: None,
+                    occurrence_id: None,
+                },
+            })
+            .unwrap();
+        assert_eq!(old_caller["status"], "resolved");
+        assert_eq!(old_caller["occurrenceIdx"], 0);
+
+        // Unscoped occurrenceIdx without expectedRevision or occurrenceId is refused.
+        assert!(w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: None,
+                    occurrence_idx: Some(1),
+                    occurrence_id: None,
+                },
+            })
+            .unwrap_err()
+            .contains("EXPECTED_REVISION_REQUIRED"));
+
+        // Save revision 3 removing the first occurrence -> the second occurrence shifts to index 0!
+        let doc_rev3 = json!({
+            "type": "doc",
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [{ "type": "text", "text": "Lead removed." }]
+                },
+                {
+                    "type": "paragraph",
+                    "content": [
+                        { "type": "text", "text": "Second paragraph 🚀🚀 " },
+                        {
+                            "type": "text",
+                            "text": "second match",
+                            "marks": [{ "type": "highlight", "attrs": { "id": "hl-shared", "color": "blue", "createdAt": "2026-12-12T00:00:00Z" } }]
+                        }
+                    ]
+                }
+            ]
+        });
+        w.execute(DomainRequest::Save {
+            id: id.clone(),
+            revision: 2,
+            title: "Shared Highlight IDs".into(),
+            content: doc_rev3.clone(),
+            proof: None,
+        })
+        .unwrap();
+
+        // Stale occurrenceId ("2:1") or stale expectedRevision MUST return stale_revision with null locations.
+        let stale_occ = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: None,
+                    occurrence_idx: None,
+                    occurrence_id: Some("2:1".into()),
+                },
+            })
+            .unwrap();
+        assert_eq!(stale_occ["status"], "stale_revision");
+        assert_eq!(stale_occ["committedRevision"], 3);
+        assert!(stale_occ["blockPath"].is_null());
+        assert!(stale_occ["nodePath"].is_null());
+        assert!(stale_occ["utf16Span"].is_null());
+        assert!(stale_occ["occurrenceIdx"].is_null());
+        assert!(stale_occ["occurrenceId"].is_null());
+
+        // Missing occurrence at current revision ("3:1") MUST return highlight_missing with null locations
+        // and never fall back to occurrence 0!
+        let missing_occ = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id.clone(),
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: Some(3),
+                    occurrence_idx: Some(1),
+                    occurrence_id: Some("3:1".into()),
+                },
+            })
+            .unwrap();
+        assert_eq!(missing_occ["status"], "highlight_missing");
+        assert!(missing_occ["blockPath"].is_null());
+        assert!(missing_occ["utf16Span"].is_null());
+        assert!(missing_occ["occurrenceIdx"].is_null());
+
+        // Unsaved draft safeguard still blocks resolution with null locations.
+        w.execute(DomainRequest::Draft {
+            id: id.clone(),
+            base_revision: 3,
+            token: "tok-shared-draft".into(),
+            sequence: 1,
+            title: "Shared Highlight IDs".into(),
+            content: doc_rev3,
+        })
+        .unwrap();
+        let draft_occ = w
+            .execute(DomainRequest::Highlights {
+                request: Request::ResolveTarget {
+                    resource_id: id,
+                    highlight_id: "hl-shared".into(),
+                    expected_revision: None,
+                    occurrence_idx: None,
+                    occurrence_id: Some("3:0".into()),
+                },
+            })
+            .unwrap();
+        assert_eq!(draft_occ["status"], "unsaved_draft");
+        assert!(draft_occ["blockPath"].is_null());
+        assert!(draft_occ["utf16Span"].is_null());
+        assert!(draft_occ["occurrenceIdx"].is_null());
     }
 }
