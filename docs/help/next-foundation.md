@@ -278,4 +278,4 @@ Open **Highlights** in the desktop toolbar. Search the saved excerpts or filter 
 
 ## Review writing on demand
 
-In a managed note, open **Note formatting → Review writing**. Choose a dictionary dialect and select **Check note**. Larger notes can be reviewed one section at a time. Closing the review stops the worker. The review lists findings without changing your note. Linked Markdown does not offer this command.
+In a managed note, open **Note formatting → Review writing**. Choose a dictionary dialect and select **Check note**. Use **Check current paragraph** to limit the review to the paragraph where you left the cursor. Larger notes can be reviewed one section at a time. Select a suggestion to apply it, and use Undo in the editor to revert it. Closing the review requests worker shutdown. Linked Markdown does not offer this command.

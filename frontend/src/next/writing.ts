@@ -15,7 +15,7 @@ let epoch=0;
 
 export async function checkWritingPage(input:{
   noteId:string;documentRevision:number;content:JSONContent;dialect:WritingDialect;
-  chunkOffset:number;chunkLimit:number;
+  chunkOffset:number;chunkLimit:number;blockPaths?:string[];
 },isCurrent:()=>boolean){
   const checkEpoch=++epoch;
   const result=await invoke<CheckResult>('writing',{request:{op:'check',mode:'reviewOnly',checkEpoch,...input}});

@@ -1372,3 +1372,7 @@ Shared command popovers measure bounded content width and keep their anchor thro
 ### 2026-12-11 — Desktop Writing Assistant on-demand review
 
 The managed Note formatting surface opens a read-only WH-BE-003 review. Checking sends a bounded page with a document snapshot, note revision, dialect and check epoch. The renderer suppresses stale responses after edits and asks the worker to stop on review exit. No background checking or suggestion application is wired in this checkpoint. The renderer test covers paging, stale replies and shutdown IPC. Native Windows execution and worker memory remain unverified.
+
+### 2026-12-11 — Scoped writing checks and safe suggestions
+
+Desktop writing review can request one paragraph by its Tiptap path. Composition and document edits invalidate outstanding checks. A suggestion resolves each UTF-16 segment against the original live document and applies one independent undo transaction only when the exact text and formatting boundaries still match. Background checking remains off. The renderer regressions cover paragraph scope, emoji offsets, undo and composition fencing.
