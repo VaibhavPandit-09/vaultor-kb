@@ -1,18 +1,18 @@
 Status: READY
-Handoff-ID: WH-BE-002
-Contract-Version: 2
+Handoff-ID: WH-BE-003
+Contract-Version: 3
 Base-SHA: b7be70943b929a98ac5444c9b5badb6e5197578b
-Backend-Code-SHA: f74b719cb25093f04fd1f63fec64c1c5d6784d67
-Handoff-Path: docs/handoffs/vaultor-writing-highlights/002-highlights-and-memory.md
+Backend-Code-SHA: 5c1ac8ed30161f87fcd091afc2784aa17d5d5b9d
+Handoff-Path: docs/handoffs/vaultor-writing-highlights/003-writing-assistant.md
 Frontend-Action: implement
 
 ## Summary
 
-Backend Milestone 2 (`WH-BE-002`) implements Rich Text Color preferences/aliases, the derived SQLite Highlights index & browser API (`Request::Highlights`), multicolor/textStyle exports (Markdown/DOCX/PDF), duplication/merge highlight-ID remapping, and the Windows Harper `3.2.0` memory investigation.
+Backend Milestone 3 (`WH-BE-003`) completes the backend Writing Assistant implementation (`next/src-tauri/src/writing.rs`, `main.rs`, `domain.rs`, `bin/host.rs`) using `harper-core = "=3.2.0"` (`default-features = false, features = ["concurrent"]`).
 
-- **Implemented (`READY` for backend integration):**
-  - `Request::Highlights` (`list`, `facets`, `resolveTarget`, `recolor`, `remove`, `rebuild`) in `next/src-tauri/src/highlights.rs`.
-  - Profile preferences (`lastHighlightColor`, `lastTextColor`, `recentHighlightColors`, `recentTextColors`, `writingAssistant`) in `desktop.rs` and workspace settings (`highlightAliases`, `writingConfig`) in `domain.rs`.
-  - Multicolor highlight + textStyle export in Markdown, DOCX, and Typst PDF (`transfers/exports.rs`, `pdf.rs`).
-- **Still `PROPOSED_MOCK_ONLY`:** `Request::Writing` (Writing Assistant worker) — scheduled next (`WH-BE-003`).
-- **Memory Investigation Finding:** `harper-core = "=3.2.0"` (`default-features = false`) drops binary size by 4.15 MiB (`11.70 MiB` probe exe), and paragraph-scoped checking meets latency (`p95 = 7.13 ms`), **but** `FstDictionary::curated()` + `harper_brill` `LazyLock` statics permanently retain **~132–217 MiB Private Bytes** in-process (`> 100 MiB` spec review threshold). `WH-BE-003` will isolate Harper in a lazy, reclaimable child worker subprocess (`--internal-writing-worker`) so `Off` uses 0 MiB and turning `Off` frees 100% of Harper RAM.
+- **Implemented (`READY` for frontend integration):**
+  - Dedicated Tauri command `invoke('writing', { request })` (`status`, `check`, `rules`, `dictionaryList`/`Add`/`Remove`, `ignoreLint`/`clearIgnored`, `getNoteConfig`/`setNoteConfig`, `shutdown`).
+  - Reclaimable isolated child worker (`--internal-writing-worker`) with Windows Job Object bounds (`KILL_ON_JOB_CLOSE` + 512 MiB cap): **0 MiB** when `off`, **100% RAM reclamation** on `shutdown` / workspace switch, zero `vaultor-storage` SQLite blocking.
+  - Paragraph-scoped (`blockPaths`) and chunked review (`chunkOffset`/`chunkLimit`/`hasMore`) checking, 5 dialects including `indian`, Tiptap neutral-placeholder masking + exact UTF-16 & multi-segment mapping, workspace + personal dictionaries, SHA-256 `contextHash` ignores, and `checkEpoch` stale-result discard.
+  - Full `next/src-tauri` `cargo test` suite passed (**95/95 tests**, including `writing_worker` subprocess integration test).
+- **Not yet done:** Frontend UI (`frontend/src/next/`) and WebView2 / NSIS integrated qualification belong to Codex; active-mode Harper RAM (~157–217 MiB inside child worker) remains flagged for owner budget review.

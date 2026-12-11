@@ -225,6 +225,7 @@ backend/
 | Review / review_items | Generation-scoped immutable evidence, target/provenance, open/resolved/dismissed status, private review validator; no resource cascade; portable representation in REVIEWS.md |
 | ResourceCollection / collections | UUID id, nullable parentId, display name, unique parent-scoped normalized_name key, favorite, internal creationFingerprint for retry-safe creation; resource_collections joins resources to multiple collections |
 | note_highlights / highlight_search | Derived SQLite table and FTS5 index of durable managed `highlight` marks (`id`, `color`, nullable `created_at`, block/node path, UTF-16 span, bounded excerpt, heading context); excludes `textStyle` font colors, drafts, and linked Markdown; reconciled transactionally on Save/CommitDraft/Import/Duplicate/Merge/Replace (`highlights.rs`) |
+| writing_dictionary / writing_ignored / writing_note_settings | Workspace-isolated custom dictionary words, SHA-256 `contextHash` ignored lints (`ON DELETE CASCADE`), and lightweight per-note mode/dialect overrides (`writing.rs`); personal dictionary lives in profile `writing-dictionary.json`; Harper runs only in an isolated, reclaimable `--internal-writing-worker` child process via the `writing` Tauri command |
 | Tag / tags | UUID id, normalized unique name, persistent color |
 | Relationship / relationships | fromId/toId/type=link, derived from resourceLink and image nodes; IDs are plain strings |
 | Setting / settings | key_name/value; app_settings_v2 holds workspace/local/keybindings |
@@ -525,6 +526,10 @@ Import recognition now separates retained journals from current inventory using 
 Menus use action-specific labels and move technical identifiers/details behind disclosure. Skip hides creation settings it ignores. Activity retains completed warnings, presents friendly workspace names and explicit source reselection. Trash/collection confirmations retain revision and external-file safeguards; discarding an owned local draft requires a separate confirmation. Protocol3, archive schemas, original signer and authorization remain unchanged. [0.24.1 ledger](desktop/releases/v0.24.1.md) owns actual validation and platform status.
 
 ## Maintenance history
+
+### 2026-12-11 — Writing Assistant isolated Harper worker and IPC (`antigravity/vaultor-writing-highlights-backend`, `WH-BE-003`)
+
+Added `harper-core = "=3.2.0"` (`default-features = false, features = ["concurrent"]`) and implemented `writing.rs` (`--internal-writing-worker` child process with Windows Job Object bounds, paragraph-scoped & chunked Tiptap prose projection, UTF-16 + multi-segment mapping, 5 dialects including `indian`, personal + workspace dictionaries, SHA-256 `contextHash` ignores, per-note config, and epoch fencing) wired through the `writing` Tauri command in `main.rs` and `domain.rs`. Full `next/src-tauri` `cargo test` passed (91 lib + 2 bin + `pdf_worker` + `writing_worker` = 95/95 tests, 0 warnings). Frontend integration and WebView2 qualification remain for Codex; active child-worker memory footprint (~157–217 MiB) remains flagged for owner review.
 
 ### 2026-12-11 — Highlights derived index, color preferences/exports, and Harper memory audit (`antigravity/vaultor-writing-highlights-backend`, `WH-BE-002`)
 
