@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '3fdb1efa1131cc21916ce2c690d2ceedf03ba309' &&
+      github.event.before == 'f66a5aa102d66f962c5c0012e3febcc1eb6ec44e' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
@@ -68,7 +68,12 @@ jobs:
             [IO.File]::WriteAllText($patch, $text)
             git apply --unidiff-zero $patch
             if ($LASTEXITCODE -ne 0) { throw 'Harness patch failed' }
-            Write-Output 'Pinned harness patched'
+            git show '38b81e5fee668e707f2dc9dfef524b67410724f3:docs/help/catalogue.json' > $null
+            if ($LASTEXITCODE -ne 0) { throw 'Published Help evidence could not be materialized' }
+            git show "${source}:docs/desktop/releases/v0.29.1.md" > $null
+            if ($LASTEXITCODE -ne 0) { throw 'Pinned release notes could not be materialized' }
+            $env:GIT_NO_LAZY_FETCH = '1'
+            Write-Output 'Pinned harness patched and historical metadata available offline'
             $cert = Join-Path $fixture 'fixture.pem'
             $key = Join-Path $fixture 'fixture.key'
             $der = Join-Path $fixture 'fixture.cer'
