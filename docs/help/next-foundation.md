@@ -267,3 +267,7 @@ Metadata removal and managed-file removal are separate durable steps. A committe
 Collection actions → Delete hierarchy removes its nested collections while keeping every resource in Library by default. The explicit Trash-exclusive option reviews the hierarchy count and exclusive resource count; resources with another membership outside the hierarchy stay active. A changed review is refused and must be reopened. Collection hierarchy restoration is not implemented. Removing linked-source registration continues to keep its external files.
 
 Settings actions offers confirmed resets for appearance, sidebar, workspace behavior, keyboard or all preferences; resets leave documents and drafts unchanged. Settings remains floating over mounted editors. Appearance includes Density, all eight accent colors and a manually triggered motion preview.
+
+## Color selected text in managed notes
+
+Select text in a managed note. In the formatting toolbar, open **Choose highlight color** or **Choose font color**, then select a swatch. The adjacent **Apply last** button reuses the last color of that type. The palette also lets you remove that type of color from the selection. This formatting is saved with the note. Linked Markdown does not offer these color controls.

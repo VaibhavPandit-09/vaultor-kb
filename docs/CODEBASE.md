@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-06. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-11. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1356,3 +1356,7 @@ Reused already validated journal content for desktop autosave publication, elimi
 ### 2026-11-23 — Next M25 Windows, emulator and Linux performance qualification
 
 Extended the existing Tauri/Rust runner for packaged Electron versus optimized Next managed prose, stable-interval CPU accounting, linked indexing, preview churn and standalone/connected-host scopes. Built both exact-source optimized Windows executables and the local Linux/amd64 image. Native Windows WebView2 regressions and verified Docker/Chromium and API 36 emulator fixtures passed their scoped checks. Added 2,767 canonical records, preserving all 11,936 historical observations and 475 workbook formulas. This qualification and benchmark tooling update has no further runtime architectural effect. See the [M25 report](plans/VAULTOR-NEXT-M25.md) for comparison limits and M26 gates.
+
+### 2026-12-11 — Managed note color controls
+
+Next desktop managed editors store highlight color and identity and font color as Tiptap marks. The selection toolbar offers preset palettes, removal and one-click reuse. Profile preferences use the WH-BE-002 bounded recent-color contract, and the palette reads workspace highlight aliases. Linked Markdown keeps its existing schema. See the Vaultor Next Help article for the entry point.

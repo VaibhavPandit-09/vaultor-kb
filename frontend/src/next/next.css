@@ -233,3 +233,9 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-playback :is(video,audio){display:block;width:100%;max-height:68vh}
 .next-paste-sample{max-height:min(40vh,24rem);overflow:auto;white-space:pre-wrap}
 .next-picker-image img{max-width:100%;max-height:14rem;object-fit:contain}
+
+.next-color-tools{display:inline-flex;align-items:center;gap:2px}
+.next-color-tools i{display:inline-block;inline-size:9px;block-size:9px;border:1px solid currentColor;border-radius:2px;margin-inline-end:4px}
+.next-font-color{color:var(--next-font-color)}
+.dark .next-font-color{color:var(--next-font-color-dark)}
+.dark mark .next-font-color{color:var(--next-font-color)}
