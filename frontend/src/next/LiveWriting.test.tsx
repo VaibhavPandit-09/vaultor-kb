@@ -91,3 +91,27 @@ it('cancels stale findings during composition and leaves Review only idle',async
   await vi.waitFor(()=>expect(invoke).toHaveBeenLastCalledWith('writing',{request:{op:'shutdown'}}));
  }finally{close();}
 });
+
+
+it('suppresses an existing underline during composition without replacing its text node',async()=>{
+ invoke.mockClear();
+ invoke.mockImplementation(async (_command,{request})=>request.op==='check'?reply(request):null);
+ const {editor,changeMode,type,close}=setup();
+ try{
+  changeMode('essential');
+  type();
+  await screen.findByRole('button',{name:'Writing · 1 finding in this paragraph'});
+  const dom=editor.view.dom;
+  const underline=dom.querySelector('.next-writing-spelling')!;
+  const decoratedText=underline.firstChild;
+  act(()=>fireEvent.compositionStart(dom));
+  expect(dom.hasAttribute('data-writing-composing')).toBe(true);
+  expect(underline.firstChild).toBe(decoratedText);
+  expect(dom.contains(underline)).toBe(true);
+  expect(screen.queryByRole('button',{name:'Writing · 1 finding in this paragraph'})).toBeNull();
+  await act(async()=>fireEvent.compositionEnd(dom));
+  expect(dom.hasAttribute('data-writing-composing')).toBe(false);
+  expect(dom.querySelector('.next-writing-spelling')).toBeNull();
+  expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(1);
+ }finally{close();}
+});

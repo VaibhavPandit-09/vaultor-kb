@@ -169,11 +169,18 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       composing=true;
       changedDuringComposition=false;
       invalidate();
-      clearDecorations();
+      // ProseMirror may retain a decorated text node while the IME owns it.
+      // Hide the stale underline without replacing that node during composition.
+      dom.setAttribute('data-writing-composing','');
     };
     const onCompositionEnd=()=>{
       composing=false;
-      if(changedDuringComposition)schedule();
+      queueMicrotask(()=>{
+        if(!live||composing||editor.isDestroyed||editor.view.composing)return;
+        clearDecorations();
+        dom.removeAttribute('data-writing-composing');
+        if(changedDuringComposition)schedule();
+      });
     };
     editor.on('transaction',onTransaction);
     dom.addEventListener('compositionstart',onCompositionStart);
@@ -184,6 +191,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       editor.off('transaction',onTransaction);
       dom.removeEventListener('compositionstart',onCompositionStart);
       dom.removeEventListener('compositionend',onCompositionEnd);
+      dom.removeAttribute('data-writing-composing');
       if(nativeSpellcheck===null)dom.removeAttribute('spellcheck');
       else dom.setAttribute('spellcheck',nativeSpellcheck);
       clearDecorations();

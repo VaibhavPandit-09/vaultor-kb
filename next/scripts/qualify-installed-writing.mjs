@@ -233,13 +233,34 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await noWorker('live-after-idle-timeout');
 
   await selectText();
+  await evaluate(`(() => {
+    window.__liveImeEvents=[];
+    for(const type of ['compositionstart','compositionupdate','compositionend']){
+      document.querySelector(${selector}).addEventListener(type,event=>window.__liveImeEvents.push([type,event.data]),{once:true});
+    }
+  })()`);
   await app().send('Input.imeSetComposition',{text:'にほん',selectionStart:3,selectionEnd:3});
-  await eventually(async()=>!(await finding()),'composition clears pre-edit decorations');
-  // Hold composition beyond the live debounce to check the actual cold worker stays off.
-  await new Promise(resolve=>setTimeout(resolve,450));
-  await noWorker('live-during-ime-composition');
-  await app().send('Input.insertText',{text:'日本'});
-  await eventually(async()=>String(await text()).endsWith('日本'),'live IME text committed');
+  const activeComposition=()=>evaluate(`(() => {
+    const body=document.querySelector(${selector});
+    const marks=body.querySelectorAll('.next-writing-spelling,.next-writing-grammar,.next-writing-style');
+    return body.hasAttribute('data-writing-composing') && body.textContent.endsWith('にほん') &&
+      !document.querySelector('button.next-writing-status') &&
+      [...marks].every(mark=>getComputedStyle(mark).textDecorationLine==='none');
+  })()`);
+  try {
+    await eventually(activeComposition,'live composition hides stale findings without replacing IME text');
+    // Hold composition beyond the live debounce to check the actual cold worker stays off.
+    await new Promise(resolve=>setTimeout(resolve,450));
+    assert.equal(await activeComposition(),true,'Live findings stay hidden throughout composition');
+    await noWorker('live-during-ime-composition');
+    await app().send('Input.insertText',{text:'日本'});
+    await eventually(async()=>String(await text()).endsWith('日本'),'live IME text committed');
+    assert.deepEqual((await evaluate('window.__liveImeEvents')).map(([event])=>event),
+      ['compositionstart','compositionupdate','compositionend']);
+  } catch(error) {
+    log('live-ime-event-diagnostic',{events:await evaluate('window.__liveImeEvents')});
+    throw error;
+  }
   await eventually(finding,'live checks resume after composition');
 
   const beforeSuggestion=await text();
