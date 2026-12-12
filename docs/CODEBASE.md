@@ -1380,3 +1380,7 @@ Desktop writing review can request one paragraph by its Tiptap path. Composition
 ### 2026-12-12 — Revision-scoped Highlights navigation
 
 The Highlights browser sends the WH-BE-004 revision and both occurrence selectors. It keys each result by resource, mark, revision, and occurrence, and verifies all of those fields before checking the editor path, UTF-16 range and text. Missing and stale occurrences keep the safe fallback. The wire sends snake_case request fields because the pinned Rust enum renames variants only. Responses retain camelCase. The disposable Linux backend passed seven Highlights tests, color export, and a fixture that committed frontend-shaped color marks, reopened SQLite, filtered the list, and resolved the second occurrence. Native Windows navigation remains unverified.
+
+### 2026-12-12 — Writing request wire compatibility
+
+Desktop writing IPC sends the pinned Rust request enum's snake_case fields and continues to validate camelCase receipts. A disposable Linux worker checked a full note and one paragraph. Its actual UTF-16 suggestion was applied and undone in the renderer via a replayed receipt. The worker test exited cleanly. In one Linux process sample the worker's proportional set size rose from about 37 MiB before checking to about 194 MiB after checking, and the worker process exited when its input closed. Windows IME, desktop IPC shutdown, active memory, typing latency and packaged execution remain unverified. Background writing remains off.

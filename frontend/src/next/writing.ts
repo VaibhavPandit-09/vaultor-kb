@@ -18,7 +18,12 @@ export async function checkWritingPage(input:{
   chunkOffset:number;chunkLimit:number;blockPaths?:string[];
 },isCurrent:()=>boolean){
   const checkEpoch=++epoch;
-  const result=await invoke<CheckResult>('writing',{request:{op:'check',mode:'reviewOnly',checkEpoch,...input}});
+  const result=await invoke<CheckResult>('writing',{request:{
+    op:'check',mode:'reviewOnly',note_id:input.noteId,document_revision:input.documentRevision,
+    check_epoch:checkEpoch,content:input.content,dialect:input.dialect,
+    chunk_offset:input.chunkOffset,chunk_limit:input.chunkLimit,
+    ...(input.blockPaths&&{block_paths:input.blockPaths}),
+  }});
   return isCurrent()&&result.noteId===input.noteId&&result.documentRevision===input.documentRevision&&
     result.checkEpoch===checkEpoch?result:null;
 }

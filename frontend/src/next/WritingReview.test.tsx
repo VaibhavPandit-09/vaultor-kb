@@ -14,8 +14,8 @@ it('checks on demand, pages through findings, discards an edited snapshot and st
  let complete:((reply:unknown)=>void)|undefined;
  invoke.mockImplementation(async (_command,{request})=>{
   if(request.op==='shutdown')return {};
-  if(request.chunkOffset===0)return {noteId:request.noteId,documentRevision:request.documentRevision,
-   checkEpoch:request.checkEpoch,hasMore:true,truncated:false,lints:[{id:'lint',problemText:'sentnce',message:'Check spelling'}]};
+  if(request.chunk_offset===0)return {noteId:request.note_id,documentRevision:request.document_revision,
+   checkEpoch:request.check_epoch,hasMore:true,truncated:false,lints:[{id:'lint',problemText:'sentnce',message:'Check spelling'}]};
   return new Promise(resolve=>{complete=resolve;});
  });
  const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3} close={()=>{}}/></EscapeManagerProvider>);
@@ -24,12 +24,12 @@ it('checks on demand, pages through findings, discards an edited snapshot and st
   fireEvent.change(screen.getByRole('combobox',{name:'Dictionary dialect'}),{target:{value:'british'}});
   fireEvent.click(screen.getByRole('button',{name:'Check note'}));
   await screen.findByText('Check spelling');
-  expect(invoke).toHaveBeenCalledWith('writing',{request:expect.objectContaining({op:'check',mode:'reviewOnly',dialect:'british',documentRevision:3,chunkOffset:0,chunkLimit:50})});
+  expect(invoke).toHaveBeenCalledWith('writing',{request:expect.objectContaining({op:'check',mode:'reviewOnly',dialect:'british',document_revision:3,chunk_offset:0,chunk_limit:50})});
   fireEvent.click(screen.getByRole('button',{name:'Check next section'}));
   const request=invoke.mock.calls.at(-1)?.[1].request;
-  expect(request.chunkOffset).toBe(50);
+  expect(request.chunk_offset).toBe(50);
   act(()=>{editor.commands.insertContentAt(1,'New text ');});
-  await act(async()=>complete?.({noteId:'fixture',documentRevision:3,checkEpoch:request.checkEpoch,
+  await act(async()=>complete?.({noteId:'fixture',documentRevision:3,checkEpoch:request.check_epoch,
    hasMore:false,truncated:false,lints:[{id:'stale',problemText:'old',message:'Stale finding'}]}));
   expect(screen.queryByText('Stale finding')).toBeNull();
   expect(screen.getByText('The note changed. Run the review again.')).toBeTruthy();
@@ -47,8 +47,8 @@ it('checks only the active paragraph, applies an exact UTF-16 suggestion once an
  editor.commands.setTextSelection(at+6);
  invoke.mockImplementation(async (_command,{request})=>{
   if(request.op==='shutdown')return {};
-  expect(request.blockPaths).toEqual(['1']);
-  return {noteId:request.noteId,documentRevision:request.documentRevision,checkEpoch:request.checkEpoch,
+  expect(request.block_paths).toEqual(['1']);
+  return {noteId:request.note_id,documentRevision:request.document_revision,checkEpoch:request.check_epoch,
    hasMore:false,truncated:false,lints:[{
     id:'typo',rule:'Spelling',kind:'spelling',message:'Check spelling',blockPath:'1',nodePath:'1/0',
     utf16Span:{start:5,end:12},segments:[{nodePath:'1/0',utf16Span:{start:5,end:12},text:'sentnce'}],
@@ -76,7 +76,7 @@ it('drops a result that arrives during composition even if text has not changed 
   fireEvent.click(screen.getByRole('button',{name:'Check current paragraph'}));
   const request=invoke.mock.calls.at(-1)?.[1].request;
   fireEvent.compositionStart(editor.view.dom);
-  await act(async()=>complete?.({noteId:'fixture',documentRevision:3,checkEpoch:request.checkEpoch,hasMore:false,truncated:false,
+  await act(async()=>complete?.({noteId:'fixture',documentRevision:3,checkEpoch:request.check_epoch,hasMore:false,truncated:false,
    lints:[{id:'stale-composition',problemText:'old',message:'Do not show this'}]}));
   expect(screen.queryByText('Do not show this')).toBeNull();
   expect(editor.getText()).toBe('Draft text.');
