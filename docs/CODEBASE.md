@@ -1364,3 +1364,7 @@ The local release workflow pins the qualified candidate, canonical notes and exi
 ### 2026-12-11 — Stock Windows updater gate
 
 The follow-on qualification workflow uses the exact published 0.29.0 installer and the signed 0.29.1 draft bytes in a disposable Windows runner. The loopback HTTPS fixture supplies the catalog, manifest, and candidate at the stock client's expected hostnames without modifying the public feed. The protected job uses its repository token only to read the exact draft assets and has no production signing inputs. Default permissions remain read-only. Actionlint, PowerShell parse, Node syntax and local fixture checks passed. Windows execution determines whether the stock clients use the fixture and complete the transition.
+
+### 2026-12-12 — Windows 0.29.4 stock updater qualification
+
+The release-ref stock updater proof installs the exact public 0.29.3 installer. It points that unmodified app at an isolated HTTPS fixture for 0.29.4, refuses altered update bytes, loads the canonical release notes, and checks restart and workspace preservation with the exact signed candidate. It then uses WebView2 automation to check a live Writing Assistant opt-in, measure two typing-pause-to-inline samples, and confirm worker shutdown after disabling. The fixture uses no signing inputs and never publishes a feed. Local validation checks the harness patch, Actions syntax and the loopback fixture with disposable inputs. The Windows run supplies the installed-app results.
