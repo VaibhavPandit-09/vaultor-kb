@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-11. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-12. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1376,3 +1376,7 @@ The managed Note formatting surface opens a read-only WH-BE-003 review. Checking
 ### 2026-12-11 — Scoped writing checks and safe suggestions
 
 Desktop writing review can request one paragraph by its Tiptap path. Composition and document edits invalidate outstanding checks. A suggestion resolves each UTF-16 segment against the original live document and applies one independent undo transaction only when the exact text and formatting boundaries still match. Background checking remains off. The renderer regressions cover paragraph scope, emoji offsets, undo and composition fencing.
+
+### 2026-12-12 — Revision-scoped Highlights navigation
+
+The Highlights browser sends the WH-BE-004 revision and both occurrence selectors. It keys each result by resource, mark, revision, and occurrence, and verifies all of those fields before checking the editor path, UTF-16 range and text. Missing and stale occurrences keep the safe fallback. The wire sends snake_case request fields because the pinned Rust enum renames variants only. Responses retain camelCase. The disposable Linux backend passed seven Highlights tests, color export, and a fixture that committed frontend-shaped color marks, reopened SQLite, filtered the list, and resolved the second occurrence. Native Windows navigation remains unverified.

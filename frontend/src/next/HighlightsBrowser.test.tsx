@@ -10,12 +10,12 @@ import HighlightsBrowser,{highlightSelection,matchesHighlight,resolveHighlight,t
 const request=vi.hoisted(()=>vi.fn());
 vi.mock('./client',()=>({command:request}));
 const row:HighlightRow={
- resourceId:'managed-note',resourceTitle:'Notebook',highlightId:'stable-hl',committedRevision:7,color:'blue',
+ resourceId:'managed-note',resourceTitle:'Notebook',highlightId:'stable-hl',committedRevision:7,occurrenceIdx:0,occurrenceId:'7:0',color:'blue',
  excerpt:'😀 selected text after',excerptHighlight:{start:3,end:16},blockPath:'0',nodePath:'0/1',
  utf16Span:{start:3,end:16},isLegacy:false,
 };
 const target:HighlightTarget={status:'resolved',resourceId:row.resourceId,highlightId:row.highlightId,
- committedRevision:7,blockPath:'0',nodePath:'0/1',utf16Span:row.utf16Span,matchedText:'selected text'};
+ committedRevision:7,occurrenceIdx:0,occurrenceId:'7:0',blockPath:'0',nodePath:'0/1',utf16Span:row.utf16Span,matchedText:'selected text'};
 
 it('uses stable identity and exact UTF-16 positions after emoji across formatting runs',()=>{
  const schema=getSchema([StarterKit,ManagedHighlight]);
@@ -58,8 +58,47 @@ it('searches and filters committed results, ignoring an earlier response, with e
  expect(await screen.findByText('Saved highlight changed')).toBeTruthy();
  expect(openNote).not.toHaveBeenCalled();
  expect(request).toHaveBeenCalledWith({kind:'highlights',request:{
-  op:'resolveTarget',resourceId:row.resourceId,highlightId:row.highlightId,expectedRevision:7,
+  op:'resolveTarget',resource_id:row.resourceId,highlight_id:row.highlightId,expected_revision:7,occurrence_id:'7:0',occurrence_idx:0,
  }});
  fireEvent.click(screen.getByRole('button',{name:'Open note without jumping'}));
  expect(openNote).toHaveBeenCalledWith(row.resourceId);
+});
+
+it('round-trips the second occurrence and refuses stale, missing, trashed, or dirty targets',async()=>{
+ const first={...row};
+ const second={...row,occurrenceId:'7:1',occurrenceIdx:1,blockPath:'1',nodePath:'1/1',
+  utf16Span:{start:3,end:14},excerpt:'🚀 second text',excerptHighlight:{start:3,end:14}};
+ const differentMark={...first,highlightId:'another-mark'};
+ const secondTarget:HighlightTarget={...target,occurrenceId:'7:1',occurrenceIdx:1,blockPath:'1',
+  nodePath:'1/1',utf16Span:second.utf16Span,matchedText:'second text'};
+ request.mockImplementation(async ({request:input})=>{
+  if(input.op==='facets')return {colors:[{color:'blue'}]};
+  if(input.op==='resolveTarget')return secondTarget;
+  return {items:[first,second,differentMark],total:3,indexComplete:true,next:null};
+ });
+ const selection=vi.fn();
+ render(<EscapeManagerProvider><HighlightsBrowser collections={[]} close={()=>{}} openNote={()=>{}}
+  jump={async item=>{const reply=await resolveHighlight(item);if(matchesHighlight(item,reply))selection(reply);}}/></EscapeManagerProvider>);
+ const result=await screen.findByRole('button',{name:/second text/});
+ fireEvent.click(result);
+ await waitFor(()=>expect(selection).toHaveBeenCalledWith(secondTarget));
+ expect(request).toHaveBeenCalledWith({kind:'highlights',request:{
+  op:'resolveTarget',resource_id:row.resourceId,highlight_id:row.highlightId,expected_revision:7,
+  occurrence_idx:1,occurrence_id:'7:1',
+ }});
+ const schema=getSchema([StarterKit,ManagedHighlight]);
+ const mark={type:'highlight',attrs:{id:row.highlightId,color:'blue'}};
+ const doc=schema.nodeFromJSON({type:'doc',content:[
+  {type:'paragraph',content:[{type:'text',text:'😀 '},{type:'text',text:'selected text',marks:[mark]}]},
+  {type:'paragraph',content:[{type:'text',text:'🚀 '},{type:'text',text:'second text',marks:[mark]}]},
+ ]});
+ expect(matchesHighlight(first,target)).toBe(true);
+ expect(matchesHighlight(second,target)).toBe(false);
+ expect(matchesHighlight(differentMark,target)).toBe(false);
+ expect(highlightSelection(doc,target)).toEqual({from:4,to:17});
+ expect(highlightSelection(doc,secondTarget)).toEqual({from:22,to:33});
+ for(const status of ['stale_revision','highlight_missing','trashed','unsaved_draft','missing_resource'] as const){
+  expect(matchesHighlight(second,{...secondTarget,status})).toBe(false);
+  expect(highlightSelection(doc,{...secondTarget,status})).toBeNull();
+ }
 });

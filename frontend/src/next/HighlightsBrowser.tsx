@@ -6,23 +6,26 @@ import {command,type Collection} from './client';
 type Span={start:number;end:number};
 export type HighlightRow={
   highlightId:string;resourceId:string;resourceTitle:string;committedRevision:number;color:string;
-  blockPath:string;nodePath:string;utf16Span:Span;excerpt:string;excerptHighlight:Span;isLegacy:boolean;
+  occurrenceId:string;occurrenceIdx:number;blockPath:string;nodePath:string;utf16Span:Span;excerpt:string;excerptHighlight:Span;isLegacy:boolean;
 };
 type Cursor=Record<string,unknown>;
 type HighlightPage={items:HighlightRow[];next:Cursor|null;total:number;indexComplete:boolean};
 export type HighlightTarget={
   status:'resolved'|'stale_revision'|'unsaved_draft'|'highlight_missing'|'trashed'|'missing_resource';
   resourceId:string;highlightId:string;committedRevision:number;blockPath:string|null;nodePath:string|null;
-  utf16Span:Span|null;matchedText?:string;
+  occurrenceId:string|null;occurrenceIdx:number|null;utf16Span:Span|null;matchedText?:string;
 };
 
 export const resolveHighlight=(item:HighlightRow)=>command<HighlightTarget>({
-  kind:'highlights',request:{op:'resolveTarget',resourceId:item.resourceId,
-    highlightId:item.highlightId,expectedRevision:item.committedRevision},
+  kind:'highlights',request:{op:'resolveTarget',resource_id:item.resourceId,
+    highlight_id:item.highlightId,expected_revision:item.committedRevision,
+    occurrence_id:item.occurrenceId,occurrence_idx:item.occurrenceIdx},
 });
 
 export function matchesHighlight(row:HighlightRow,target:HighlightTarget){
-  return !row.isLegacy && target.status==='resolved' && target.resourceId===row.resourceId &&
+  return !row.isLegacy && Number.isSafeInteger(row.occurrenceIdx) && row.occurrenceIdx>=0 &&
+    row.occurrenceId===`${row.committedRevision}:${row.occurrenceIdx}` &&
+    target.occurrenceId===row.occurrenceId && target.occurrenceIdx===row.occurrenceIdx && target.status==='resolved' && target.resourceId===row.resourceId &&
     target.highlightId===row.highlightId && target.committedRevision===row.committedRevision &&
     target.blockPath===row.blockPath && target.nodePath===row.nodePath &&
     target.utf16Span?.start===row.utf16Span.start && target.utf16Span?.end===row.utf16Span.end;
@@ -126,7 +129,7 @@ export default function HighlightsBrowser({collections,aliases,close,jump,openNo
     {error?<div role="alert">{error} <button onClick={()=>{reset();setRetry(value=>value+1);}}>Refresh highlights</button></div>:
       <p role="status">{opening?'Resolving highlight…':page?(`${page.total} highlights${page.indexComplete?'':' · index incomplete'}`):'Loading highlights…'}</p>}
     {failure&&<div role="status">{failure.result.message} {failure.result.canOpen&&<button onClick={()=>openNote(failure.item.resourceId)}>Open note without jumping</button>}</div>}
-    {page&&<ul className="next-highlight-results" aria-label="Highlight results">{page.items.map(item=><li key={JSON.stringify([item.resourceId,item.highlightId,item.nodePath])}>
+    {page&&<ul className="next-highlight-results" aria-label="Highlight results">{page.items.map(item=><li key={JSON.stringify([item.resourceId,item.highlightId,item.committedRevision,item.occurrenceId,item.nodePath])}>
       <button disabled={opening} onClick={()=>void select(item)}>
         <strong>{item.resourceTitle}</strong><small>{aliases?.[item.color]??item.color}</small>
         <span>{item.excerpt.slice(0,item.excerptHighlight.start)}<mark>{item.excerpt.slice(item.excerptHighlight.start,item.excerptHighlight.end)}</mark>{item.excerpt.slice(item.excerptHighlight.end)}</span>
