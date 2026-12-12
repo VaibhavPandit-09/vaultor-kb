@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'f8b726eed60f058ab533ca9a18f4c919d9f22813' &&
+      github.event.before == '89f19725501ba33234fc18c09d931cd9ac1e84c6' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
@@ -43,7 +43,10 @@ jobs:
             git config core.autocrlf false
             git checkout --detach $source
             if ($LASTEXITCODE -ne 0) { throw 'Pinned 0.29.3 harness checkout failed' }
-            git apply --unidiff-zero (Join-Path $root 'docs/desktop/public-updater-qualification/stock-0293.patch')
+            $patch = Join-Path $fixture 'stock-public.patch'
+            $text = [IO.File]::ReadAllText((Join-Path $root 'docs/desktop/public-updater-qualification/stock-0293.patch')).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($patch, $text)
+            git apply --unidiff-zero $patch
             if ($LASTEXITCODE -ne 0) { throw 'Public harness patch failed' }
             $url = "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.3/$predecessor"
             Invoke-WebRequest $url -OutFile (Join-Path $fixture 'first.exe')
