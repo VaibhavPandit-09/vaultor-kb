@@ -1216,3 +1216,368 @@ async fn multi_workspace_catalog_grants_isolation_and_unshare() {
     listener.stop().await.unwrap();
     pool.shutdown_all();
 }
+
+#[tokio::test]
+async fn direct_v2_editing_receipts_conflicts_and_workspace_isolation() {
+    let fixture = Fixture::new();
+    let ws_a = fixture.root.clone();
+    let ws_b = ws_a.parent().unwrap().join("workspace-b");
+
+    let pool = Arc::new(crate::worker::OwnerPool::new());
+    let (id_a, canon_a) = pool.register_open(ws_a.clone(), true).unwrap();
+    let (id_b, canon_b) = pool.register_open(ws_b.clone(), true).unwrap();
+
+    let catalog = HostCatalog::open(&fixture.access).unwrap();
+    catalog
+        .register(id_a, id_a, canon_a.clone(), Some("Alpha".into()), true)
+        .unwrap();
+    catalog
+        .register(id_b, id_b, canon_b.clone(), Some("Beta".into()), true)
+        .unwrap();
+
+    let identity = Identity::open(&fixture.access, &fixture.ca).unwrap();
+    let host = Host::new_pooled(pool.clone(), catalog, identity, Some(id_a)).unwrap();
+    let listener = host
+        .clone()
+        .listen(
+            "127.0.0.1:0".parse().unwrap(),
+            fixture.chain.clone(),
+            fixture.key.clone(),
+        )
+        .await
+        .unwrap();
+    let address = listener.address();
+    let client = connector(Some(fixture.authority.clone()));
+
+    let mut writer_perms = WorkspacePermissions::read_only();
+    writer_perms.write = true;
+
+    let mut manager_perms = WorkspacePermissions::read_only();
+    manager_perms.write = true;
+    manager_perms.manage = true;
+
+    let dev_ro = Uuid::new_v4();
+    let tok_ro = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_ro,
+        &access::Record {
+            workspaces: [id_a].into(),
+            permissions: [(id_a, WorkspacePermissions::read_only())].into(),
+            device: dev_ro,
+            label: "Reader".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let hdr_ro = format!("Content-Type: application/json\r\nAuthorization: Bearer {tok_ro}\r\n");
+
+    let dev_writer = Uuid::new_v4();
+    let tok_writer = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_writer,
+        &access::Record {
+            workspaces: [id_a].into(),
+            permissions: [(id_a, writer_perms)].into(),
+            device: dev_writer,
+            label: "Writer".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let hdr_writer = format!("Content-Type: application/json\r\nAuthorization: Bearer {tok_writer}\r\n");
+
+    let dev_mgr = Uuid::new_v4();
+    let tok_mgr = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_mgr,
+        &access::Record {
+            workspaces: [id_a].into(),
+            permissions: [(id_a, manager_perms)].into(),
+            device: dev_mgr,
+            label: "Manager".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let hdr_mgr = format!("Content-Type: application/json\r\nAuthorization: Bearer {tok_mgr}\r\n");
+
+    // Capabilities reflect AN-BE-003 directEdit, receipts, and v2 organization.
+    let caps = request(&client, address, "GET", "/api/next/v2/capabilities", &hdr_ro, "").await;
+    assert_eq!(caps.0, 200);
+    let caps_json: Value = serde_json::from_str(&caps.2).unwrap();
+    assert_eq!(caps_json["capabilities"]["directEdit"], true);
+    assert_eq!(caps_json["capabilities"]["operationReceipts"], true);
+    assert_eq!(caps_json["capabilities"]["v2Organization"], true);
+
+    // Read-only device cannot create notes.
+    let op_create = Uuid::new_v4();
+    let create_body = json!({ "operationId": op_create, "title": "Android Created Note" }).to_string();
+    assert_eq!(
+        request(&client, address, "POST", &format!("/api/next/v2/workspaces/{id_a}/notes"), &hdr_ro, &create_body).await.0,
+        403
+    );
+
+    // Writer creates note with operationId, replays cleanly, and mismatch fails 409 operation_mismatch.
+    let created = request(
+        &client,
+        address,
+        "POST",
+        &format!("/api/next/v2/workspaces/{id_a}/notes"),
+        &hdr_writer,
+        &create_body,
+    )
+    .await;
+    assert_eq!(created.0, 200, "{}", created.2);
+    let created_json: Value = serde_json::from_str(&created.2).unwrap();
+    let note_id = created_json["id"].as_str().unwrap().to_owned();
+    assert_eq!(created_json["revision"], 1);
+    assert_eq!(created_json["replayed"], false);
+
+    let replayed_create = request(
+        &client,
+        address,
+        "POST",
+        &format!("/api/next/v2/workspaces/{id_a}/notes"),
+        &hdr_writer,
+        &create_body,
+    )
+    .await;
+    assert_eq!(replayed_create.0, 200);
+    let replay_json: Value = serde_json::from_str(&replayed_create.2).unwrap();
+    assert_eq!(replay_json["id"], note_id);
+    assert_eq!(replay_json["replayed"], true);
+
+    let mismatch_create = request(
+        &client,
+        address,
+        "POST",
+        &format!("/api/next/v2/workspaces/{id_a}/notes"),
+        &hdr_writer,
+        &json!({ "operationId": op_create, "title": "Mutated Title" }).to_string(),
+    )
+    .await;
+    assert_eq!(mismatch_create.0, 409);
+    assert_eq!(serde_json::from_str::<Value>(&mismatch_create.2).unwrap()["error"], "operation_mismatch");
+
+    // Save note content with multicolor highlight + textStyle color and idempotent operationId receipt.
+    let op_save = Uuid::new_v4();
+    let doc_v2 = json!({
+        "type": "doc",
+        "content": [{
+            "type": "paragraph",
+            "content": [{
+                "type": "text",
+                "text": "Direct edit from Android Next",
+                "marks": [
+                    { "type": "highlight", "attrs": { "color": "blue", "id": Uuid::new_v4(), "createdAt": "2026-12-13T00:00:00Z" } },
+                    { "type": "textStyle", "attrs": { "color": "red" } }
+                ]
+            }]
+        }]
+    });
+    let save_body = json!({
+        "operationId": op_save,
+        "revision": 1,
+        "title": "Edited Direct Title",
+        "content": doc_v2,
+    })
+    .to_string();
+    let saved = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/notes/{note_id}"),
+        &hdr_writer,
+        &save_body,
+    )
+    .await;
+    assert_eq!(saved.0, 200, "{}", saved.2);
+    let saved_json: Value = serde_json::from_str(&saved.2).unwrap();
+    assert_eq!(saved_json["revision"], 2);
+    assert_eq!(saved_json["replayed"], false);
+
+    // Retry same op_save after dropped response -> replays committed revision 2 without false 409!
+    let retried_save = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/notes/{note_id}"),
+        &hdr_writer,
+        &save_body,
+    )
+    .await;
+    assert_eq!(retried_save.0, 200);
+    let retried_json: Value = serde_json::from_str(&retried_save.2).unwrap();
+    assert_eq!(retried_json["revision"], 2);
+    assert_eq!(retried_json["replayed"], true);
+
+    // Query receipt endpoint directly.
+    let receipt = request(
+        &client,
+        address,
+        "GET",
+        &format!("/api/next/v2/workspaces/{id_a}/receipts/{op_save}"),
+        &hdr_writer,
+        "",
+    )
+    .await;
+    assert_eq!(receipt.0, 200);
+    assert_eq!(serde_json::from_str::<Value>(&receipt.2).unwrap()["status"], "applied");
+
+    // Stale revision without prior operationId -> 409 revision_conflict with current snapshot!
+    let stale = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/notes/{note_id}"),
+        &hdr_writer,
+        &json!({
+            "operationId": Uuid::new_v4(),
+            "revision": 1,
+            "title": "Stale Overwrite",
+            "content": { "type": "doc", "content": [] }
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(stale.0, 409);
+    let stale_json: Value = serde_json::from_str(&stale.2).unwrap();
+    assert_eq!(stale_json["error"], "revision_conflict");
+    assert_eq!(stale_json["currentRevision"], 2);
+    assert_eq!(stale_json["current"]["title"], "Edited Direct Title");
+
+    // Invalid Tiptap content -> 400 invalid_document without altering revision 2.
+    let invalid = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/notes/{note_id}"),
+        &hdr_writer,
+        &json!({
+            "revision": 2,
+            "title": "Bad Doc",
+            "content": { "type": "paragraph", "content": [] }
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(invalid.0, 400);
+    assert_eq!(serde_json::from_str::<Value>(&invalid.2).unwrap()["error"], "invalid_document");
+
+    // Protected local draft on host blocks remote overwrite with 409 protected_draft.
+    let worker_a = pool.acquire(id_a, &canon_a).unwrap();
+    worker_a
+        .call_host(&canon_a, {
+            let nid = note_id.clone();
+            move |w| {
+                w.execute(Request::Draft {
+                    id: nid,
+                    base_revision: 2,
+                    token: Uuid::new_v4().to_string(),
+                    sequence: 1,
+                    title: "Owner protected draft".into(),
+                    content: json!({"type":"doc","content":[]}),
+                })
+            }
+        })
+        .await
+        .unwrap();
+    let blocked_by_draft = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/notes/{note_id}"),
+        &hdr_writer,
+        &json!({
+            "revision": 2,
+            "title": "Remote Edit",
+            "content": { "type": "doc", "content": [] }
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(blocked_by_draft.0, 409);
+    assert_eq!(
+        serde_json::from_str::<Value>(&blocked_by_draft.2).unwrap()["error"],
+        "protected_draft"
+    );
+
+    // Organization requires Permission::Manage (Writer denied 403, Manager succeeds with receipt).
+    let op_org = Uuid::new_v4();
+    let org_body = json!({
+        "operationId": op_org,
+        "operation": "pin",
+        "revision": 2,
+        "value": true
+    })
+    .to_string();
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "PUT",
+            &format!("/api/next/v2/workspaces/{id_a}/resources/{note_id}/organization"),
+            &hdr_writer,
+            &org_body,
+        )
+        .await
+        .0,
+        403
+    );
+    let pinned = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/resources/{note_id}/organization"),
+        &hdr_mgr,
+        &org_body,
+    )
+    .await;
+    assert_eq!(pinned.0, 200, "{}", pinned.2);
+    assert_eq!(serde_json::from_str::<Value>(&pinned.2).unwrap()["favorite"], true);
+
+    // Workspace isolation: Manager on Alpha cannot edit Beta even when active hint points to Beta.
+    host.set_active_hint(Some(id_b));
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "POST",
+            &format!("/api/next/v2/workspaces/{id_b}/notes"),
+            &hdr_mgr,
+            &json!({ "operationId": Uuid::new_v4(), "title": "Cross Workspace Hack" }).to_string(),
+        )
+        .await
+        .0,
+        403
+    );
+    // Alpha collection/tag v2 operations work for Manager cleanly while active hint is Beta.
+    let col_id = Uuid::new_v4();
+    let created_col = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{id_a}/collections/{col_id}"),
+        &hdr_mgr,
+        &json!({ "operation": "create", "name": "Direct Folder", "parentId": null }).to_string(),
+    )
+    .await;
+    assert_eq!(created_col.0, 200, "{}", created_col.2);
+    let cols = request(
+        &client,
+        address,
+        "GET",
+        &format!("/api/next/v2/workspaces/{id_a}/collections"),
+        &hdr_ro,
+        "",
+    )
+    .await;
+    assert_eq!(cols.0, 200, "{}", cols.2);
+    assert!(cols.2.contains("Direct Folder"));
+
+    listener.stop().await.unwrap();
+    pool.shutdown_all();
+}

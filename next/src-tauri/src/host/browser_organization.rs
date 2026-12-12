@@ -58,7 +58,7 @@ async fn scoped(
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum CollectionChange {
+pub(super) enum CollectionChange {
     Create {
         name: String,
         parent_id: Option<Uuid>,
@@ -91,15 +91,13 @@ fn checksum(plan: &Value) -> String {
     hex::encode(Sha256::digest(plan.to_string()))
 }
 
-async fn collection(
-    State(host): State<Host>,
-    RoutePath(id): RoutePath<Uuid>,
-    headers: HeaderMap,
-    Json(change): Json<CollectionChange>,
-) -> ApiResult<Json<Value>> {
-    let id = id.to_string();
-    let mutates = !matches!(change, CollectionChange::ReviewDeletion);
-    let (result, ws_id, ws_root) = scoped(host.clone(), headers, move |ws, device| match change {
+pub(super) fn apply_collection_change(
+    ws: &mut Workspace,
+    id: String,
+    device: Uuid,
+    change: CollectionChange,
+) -> Result<Value, String> {
+    match change {
         CollectionChange::Create { name, parent_id } => {
             ws.create_collection_once(id, device.to_string(), name, parent_id.map(|p| p.to_string()))
         }
@@ -130,6 +128,19 @@ async fn collection(
             }
             ws.organization(Org::DeleteCollection { id, trash, plan: plan.to_string() })
         }
+    }
+}
+
+async fn collection(
+    State(host): State<Host>,
+    RoutePath(id): RoutePath<Uuid>,
+    headers: HeaderMap,
+    Json(change): Json<CollectionChange>,
+) -> ApiResult<Json<Value>> {
+    let id = id.to_string();
+    let mutates = !matches!(change, CollectionChange::ReviewDeletion);
+    let (result, ws_id, ws_root) = scoped(host.clone(), headers, move |ws, device| {
+        apply_collection_change(ws, id, device, change)
     }).await?;
     if mutates {
         host.workspace_changed(ws_id, &ws_root);
@@ -138,10 +149,10 @@ async fn collection(
 }
 
 #[derive(Deserialize)]
-struct TagSearch {
+pub(super) struct TagSearch {
     #[serde(default)]
-    q: String,
-    after: Option<String>,
+    pub(super) q: String,
+    pub(super) after: Option<String>,
 }
 
 async fn tags(
@@ -173,7 +184,7 @@ async fn tags(
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum TagChange {
+pub(super) enum TagChange {
     Create {
         name: String,
         color: String,
@@ -203,72 +214,74 @@ fn saved_tag(ws: &Workspace, id: Uuid) -> Result<Option<(String, String)>, Strin
         .map_err(error)
 }
 
+pub(super) fn apply_tag_change(ws: &mut Workspace, change: TagChange) -> Result<Value, String> {
+    let applied = match change {
+        TagChange::Create { name, color } => {
+            let normalized = title(&name)?.to_lowercase();
+            let existing = ws
+                .db
+                .query_row(
+                    "SELECT id FROM tags WHERE normalized=?1",
+                    [normalized],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(error)?;
+            if let Some(id) = existing {
+                return Ok(json!({"id":id}));
+            }
+            ws.organization(Org::Tag {
+                id: None,
+                name,
+                color,
+            })?
+        }
+        TagChange::Update {
+            id,
+            name,
+            color,
+            expected_name,
+            expected_color,
+        } => {
+            let name = title(&name)?.to_owned();
+            let current = saved_tag(ws, id)?.ok_or("The tag no longer exists")?;
+            if current == (name.clone(), color.clone()) {
+                return Ok(json!({"id":id}));
+            }
+            if current != (expected_name, expected_color) {
+                return Err("Tag changed; refresh".into());
+            }
+            ws.organization(Org::Tag {
+                id: Some(id.to_string()),
+                name,
+                color,
+            })?
+        }
+        TagChange::Delete {
+            id,
+            expected_name,
+            expected_color,
+        } => {
+            match saved_tag(ws, id)? {
+                None => return Ok(Value::Null),
+                Some(current) if current != (expected_name, expected_color) => {
+                    return Err("Tag changed; refresh".into())
+                }
+                _ => {}
+            }
+            ws.organization(Org::DeleteTag { id: id.to_string() })?
+        }
+    };
+    Ok(applied)
+}
+
 async fn tag(
     State(host): State<Host>,
     headers: HeaderMap,
     Json(change): Json<TagChange>,
 ) -> ApiResult<Json<Value>> {
-    let (result, ws_id, ws_root) = scoped(host.clone(), headers, move |ws, _| {
-        let applied = match change {
-            TagChange::Create { name, color } => {
-                let normalized = title(&name)?.to_lowercase();
-                let existing = ws
-                    .db
-                    .query_row(
-                        "SELECT id FROM tags WHERE normalized=?1",
-                        [normalized],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .optional()
-                    .map_err(error)?;
-                if let Some(id) = existing {
-                    return Ok(json!({"id":id}));
-                }
-                ws.organization(Org::Tag {
-                    id: None,
-                    name,
-                    color,
-                })?
-            }
-            TagChange::Update {
-                id,
-                name,
-                color,
-                expected_name,
-                expected_color,
-            } => {
-                let name = title(&name)?.to_owned();
-                let current = saved_tag(ws, id)?.ok_or("The tag no longer exists")?;
-                if current == (name.clone(), color.clone()) {
-                    return Ok(json!({"id":id}));
-                }
-                if current != (expected_name, expected_color) {
-                    return Err("Tag changed; refresh".into());
-                }
-                ws.organization(Org::Tag {
-                    id: Some(id.to_string()),
-                    name,
-                    color,
-                })?
-            }
-            TagChange::Delete {
-                id,
-                expected_name,
-                expected_color,
-            } => {
-                match saved_tag(ws, id)? {
-                    None => return Ok(Value::Null),
-                    Some(current) if current != (expected_name, expected_color) => {
-                        return Err("Tag changed; refresh".into())
-                    }
-                    _ => {}
-                }
-                ws.organization(Org::DeleteTag { id: id.to_string() })?
-            }
-        };
-        Ok(applied)
-    })
-    .await?;
+    let (result, ws_id, ws_root) =
+        scoped(host.clone(), headers, move |ws, _| apply_tag_change(ws, change)).await?;
     host.workspace_changed(ws_id, &ws_root);
     Ok(result)
 }

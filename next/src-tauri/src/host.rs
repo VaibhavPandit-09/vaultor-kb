@@ -9,6 +9,7 @@ mod companion;
 mod companion_exports;
 mod collected;
 pub use collected::CollectedRestore;
+mod direct;
 mod pairing;
 mod mobile;
 mod owner_browser;
@@ -505,6 +506,7 @@ impl Host {
                 "/api/next/v2/workspaces/{workspace}/changes",
                 get(changes),
             )
+            .nest("/api/next/v2/workspaces/{workspace}", direct::router())
             .route("/api/next/v1/workspaces", get(workspaces))
             .route(
                 "/api/next/v1/workspaces/{workspace}/resources",
@@ -821,7 +823,9 @@ async fn v2_capabilities(State(host): State<Host>, headers: HeaderMap) -> ApiRes
         "capabilities": {
             "catalog": true,
             "workspacePermissions": true,
-            "directEdit": false,
+            "directEdit": true,
+            "operationReceipts": true,
+            "v2Organization": true,
             "linkedMarkdown": false
         }
     })))
