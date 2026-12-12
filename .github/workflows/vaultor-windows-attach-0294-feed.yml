@@ -2,7 +2,7 @@ name: Attach verified Windows 0.29.4 feed to draft
 on:
   push:
     branches: [codex/vaultor-next-m1]
-    paths: [.github/workflows/vaultor-windows-attach-0293-feed.yml]
+    paths: [.github/workflows/vaultor-windows-attach-0294-feed.yml]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'de37cb6e7722716214d3fe81902e0e32070312ab' &&
+      github.event.before == '7917ada33383ad637d901b5d344deaa70e33ee1c' &&
       github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 3
