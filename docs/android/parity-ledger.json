@@ -1048,10 +1048,11 @@
       "desktopSource": [
         "frontend/src/next/editing.ts",
         "next/src-tauri/src/editing.rs",
-        "next/src-tauri/src/host/browser.rs"
+        "next/src-tauri/src/host/browser.rs",
+        "next/src-tauri/src/host/direct.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "backend-implemented",
       "applicability": {
         "local": "n/a",
         "hosted": "required",
@@ -1059,8 +1060,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A4",
-      "evidence": [],
-      "gap": "No mobile direct-write v2 API, idempotent operation receipts, Keystore-protected offline queue, or side-by-side conflict resolution UX (AN-BE-003)."
+      "evidence": [
+        "AN-BE-003 host/direct.rs /api/next/v2 direct edit, host_operation_receipts idempotency, protected_draft & revision_conflict payloads",
+        "cargo test --no-default-features --features host --lib host::tests (direct_v2_editing_receipts_conflicts_and_workspace_isolation)"
+      ],
+      "gap": "Host direct-write v2 API & idempotent receipts implemented/tested; Android Keystore-protected offline queue and conflict comparison UX land in A3-A4."
     },
     {
       "id": "remote-linked-markdown",
