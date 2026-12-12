@@ -256,12 +256,12 @@ async fn preview(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let workspace = mobile::selected(&host, &headers).map_err(|e| e.0)?;
-    host.authorize(&headers, workspace).await?;
+    let (_, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     let id = id.to_string();
     let target = id.clone();
-    let item = host
+    let item = resolved
         .storage
-        .call_host(&host.root, move |ws| mobile::summary(ws, &target, false))
+        .call_host(&resolved.root, move |ws| mobile::summary(ws, &target, false))
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
     let mime = match item["mimeType"].as_str() {
@@ -324,12 +324,18 @@ async fn organize(
         .and_then(|value| value.parse::<Uuid>().ok())
         .ok_or(StatusCode::BAD_REQUEST)?;
     let _permit = host.requests.try_acquire().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let perm = match &change {
+        OrganizationChange::Trash { .. }
+        | OrganizationChange::Rename { .. }
+        | OrganizationChange::Membership { .. }
+        | OrganizationChange::Move { .. }
+        | OrganizationChange::Pin { .. }
+        | OrganizationChange::Tag { .. } => Permission::Manage,
+    };
+    let (grant, resolved) = host.acquire(&headers, workspace, perm).await?;
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host.storage.call_host(&host.root, move |ws| {
-        let _guard = gate.lock().map_err(crate::domain::error)?;
+    let result = resolved.storage.call_host(&resolved.root, move |ws| {
         if stop.is_cancelled()
             || !grant.current_sync(&access, workspace)
             || ws.review_generation()? != workspace.to_string()
@@ -389,7 +395,7 @@ async fn organize(
         mobile::summary(ws, &id, true)
     }).await.map_err(|_| StatusCode::CONFLICT)?;
     if result.is_null() { return Err(StatusCode::FORBIDDEN); }
-    host.workspace_changed();
+    host.workspace_changed(workspace, &resolved.root);
     Ok(Json(result))
 }
 
@@ -405,16 +411,14 @@ async fn create_note(
         .and_then(|value| value.parse::<Uuid>().ok())
         .ok_or(StatusCode::BAD_REQUEST)?;
     let _permit = host.requests.try_acquire().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Write).await?;
     let name = crate::domain::title(&input.title).map_err(|_| StatusCode::BAD_REQUEST)?.to_owned();
     let intent = Sha256::digest(json!([name, input.collection]).to_string());
     let collection = input.collection.map(|id| id.to_string());
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host.storage.call_host(&host.root, move |ws| {
+    let result = resolved.storage.call_host(&resolved.root, move |ws| {
         use crate::domain::{error, insert_note};
-        let _guard = gate.lock().map_err(error)?;
         let generation = workspace.to_string();
         if stop.is_cancelled() || !grant.current_sync(&access, workspace) || ws.review_generation()? != generation {
             return Ok(Value::Null);
@@ -457,7 +461,7 @@ async fn create_note(
     if result["conflict"] == true {
         return Err(StatusCode::CONFLICT);
     }
-    host.workspace_changed();
+    host.workspace_changed(workspace, &resolved.root);
     Ok(Json(result))
 }
 
@@ -476,14 +480,12 @@ async fn save_note(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Write).await?;
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
-            let _guard = gate.lock().map_err(crate::domain::error)?;
+        .call_host(&resolved.root, move |ws| {
             if stop.is_cancelled()
                 || !grant.current_sync(&access, workspace)
                 || ws.review_generation()? != workspace.to_string()
@@ -516,6 +518,6 @@ async fn save_note(
     if result.is_null() {
         return Err(StatusCode::FORBIDDEN);
     }
-    host.workspace_changed();
+    host.workspace_changed(workspace, &resolved.root);
     Ok(Json(result))
 }

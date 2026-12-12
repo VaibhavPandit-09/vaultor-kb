@@ -140,7 +140,7 @@ async fn start(
     Json(intent): Json<Intent>,
 ) -> ApiResult<Json<Value>> {
     let workspace = mobile::selected(&host, &headers).map_err(|error| error.0)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     if intent.generation != workspace {
         return Err(StatusCode::CONFLICT);
     }
@@ -204,6 +204,7 @@ async fn start(
     tokio::task::spawn_blocking(move || {
         let result = prepare(
             &host,
+            &resolved,
             &grant,
             &worker,
             job,
@@ -220,6 +221,7 @@ async fn start(
 
 fn prepare(
     host: &Host,
+    resolved: &ResolvedWorkspace,
     grant: &Grant,
     export: &Export,
     job: Job,
@@ -227,7 +229,7 @@ fn prepare(
     extension: &str,
     media_type: &'static str,
 ) -> Result<Artifact, String> {
-    let root = host
+    let root = resolved
         .root
         .to_str()
         .ok_or("Invalid workspace path")?
@@ -242,7 +244,7 @@ fn prepare(
     }
     let activity = Activity::new(
         export.directory.path().join("activity.json"),
-        host.storage.clone(),
+        resolved.storage.clone(),
         |_| {},
     )?;
     let ticket = activity.submit(root, job)?;
@@ -379,7 +381,7 @@ async fn download_export(
             (header::CONTENT_LENGTH.as_str(), bytes.to_string()),
             ("x-vaultor-sha256", sha256),
         ],
-        Body::from_stream(download::stream(file, bytes, host, grant, permit)),
+        Body::from_stream(download::stream(file, bytes, host, query.generation, grant, permit)),
     )
         .into_response())
 }

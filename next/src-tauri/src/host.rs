@@ -4,6 +4,7 @@ mod access;
 mod browser;
 mod browser_organization;
 pub(crate) use browser::initialize as initialize_browser;
+pub mod catalog;
 mod companion;
 mod companion_exports;
 mod collected;
@@ -17,11 +18,15 @@ mod transport;
 #[cfg(feature = "desktop")]
 mod discovery;
 
-use crate::{domain::Request, worker::Storage};
+use crate::{
+    domain::Request,
+    worker::{OwnerPool, Storage},
+};
 #[cfg(all(windows, feature = "desktop"))]
 pub use access::automatic::Authority;
-use access::Grant;
+use access::{Grant, Permission, WorkspacePermissions};
 pub use access::Identity;
+pub use catalog::{CatalogEntry, HostCatalog};
 use axum::{
     body::Body,
     extract::{ConnectInfo, DefaultBodyLimit, Path as RoutePath, Query, State},
@@ -50,12 +55,22 @@ use uuid::Uuid;
 type ApiResult<T> = Result<T, StatusCode>;
 
 #[derive(Clone)]
+pub(in crate::host) struct ResolvedWorkspace {
+    pub id: Uuid,
+    pub generation: Uuid,
+    pub name: String,
+    pub root: Arc<PathBuf>,
+    pub storage: Storage,
+}
+
+#[derive(Clone)]
 pub struct Host {
-    storage: Storage,
-    root: Arc<PathBuf>,
+    pool: Arc<OwnerPool>,
+    catalog: Arc<HostCatalog>,
+    default_workspace: Option<Uuid>,
+    active_hint: Arc<std::sync::RwLock<Option<Uuid>>>,
     access: Arc<PathBuf>,
     identity: Arc<Identity>,
-    workspace: Uuid,
     enrollment: Arc<Mutex<pairing::Pairing>>,
     mobile_checkpoints: Arc<Mutex<mobile::Checkpoints>>,
     companion_exports: companion_exports::Exports,
@@ -64,7 +79,7 @@ pub struct Host {
     streams: Arc<Semaphore>,
     access_changed: tokio::sync::watch::Sender<()>,
     management_changed: tokio::sync::watch::Sender<u64>,
-    workspace_changed: Option<Arc<dyn Fn() + Send + Sync>>,
+    workspace_changed: Option<Arc<dyn Fn(Uuid, PathBuf) + Send + Sync>>,
     owner_browser: Arc<owner_browser::OwnerBrowser>,
     stop: CancellationToken,
 }
@@ -147,14 +162,17 @@ impl Drop for Listener {
 
 impl Host {
     #[cfg(feature = "desktop")]
-    pub fn with_workspace_change_handler(mut self, handler: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn with_workspace_change_handler(
+        mut self,
+        handler: impl Fn(Uuid, PathBuf) + Send + Sync + 'static,
+    ) -> Self {
         self.workspace_changed = Some(Arc::new(handler));
         self
     }
 
-    fn workspace_changed(&self) {
+    fn workspace_changed(&self, id: Uuid, root: &PathBuf) {
         if let Some(handler) = &self.workspace_changed {
-            handler();
+            handler(id, root.clone());
         }
     }
 
@@ -170,8 +188,23 @@ impl Host {
         self.management_changed.send_modify(|revision| *revision = revision.wrapping_add(1));
     }
 
-    pub fn workspace_id(&self) -> Uuid {
-        self.workspace
+    pub fn workspace_id(&self) -> Option<Uuid> {
+        self.default_workspace
+            .or_else(|| self.active_hint.read().ok().and_then(|g| *g))
+    }
+
+    pub fn set_active_hint(&self, id: Option<Uuid>) {
+        if let Ok(mut guard) = self.active_hint.write() {
+            *guard = id;
+        }
+    }
+
+    pub fn active_hint(&self) -> Option<Uuid> {
+        self.active_hint.read().ok().and_then(|g| *g)
+    }
+
+    pub fn catalog(&self) -> &Arc<HostCatalog> {
+        &self.catalog
     }
 
     pub fn fingerprint(&self) -> &str {
@@ -189,12 +222,55 @@ impl Host {
         let workspace = storage
             .call_host(&root, |w| Ok(json!(w.review_generation()?)))
             .await?;
-        let workspace = serde_json::from_value(workspace).map_err(crate::domain::error)?;
-        Ok(Self {
-            storage,
-            root: root.into(),
+        let workspace: Uuid = serde_json::from_value(workspace).map_err(crate::domain::error)?;
+        let name = root
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Vaultor workspace")
+            .to_owned();
+        let pool = Arc::new(OwnerPool::from_single(workspace, root.clone(), storage));
+        let catalog = HostCatalog::in_memory(CatalogEntry {
+            id: workspace,
+            generation: workspace,
+            root,
+            name,
+            enabled: true,
+        });
+        Ok(Self::build(pool, catalog, identity, Some(workspace), Some(workspace)))
+    }
+
+    pub fn new_pooled(
+        pool: Arc<OwnerPool>,
+        catalog: Arc<HostCatalog>,
+        identity: Identity,
+        active_hint: Option<Uuid>,
+    ) -> Result<Self, String> {
+        let access = identity.directory().to_owned();
+        for entry in catalog.list() {
+            if access.starts_with(&entry.root) || entry.root.starts_with(&access) {
+                return Err(
+                    "Keep the private host access directory separate from workspace storage".into(),
+                );
+            }
+        }
+        Ok(Self::build(pool, catalog, identity, None, active_hint))
+    }
+
+    fn build(
+        pool: Arc<OwnerPool>,
+        catalog: Arc<HostCatalog>,
+        identity: Identity,
+        default_workspace: Option<Uuid>,
+        active_hint: Option<Uuid>,
+    ) -> Self {
+        let access = identity.directory().to_owned();
+        Self {
+            pool,
+            catalog,
+            default_workspace,
+            active_hint: Arc::new(std::sync::RwLock::new(active_hint)),
             access: access.into(),
-            workspace,
             enrollment: Arc::default(),
             mobile_checkpoints: Arc::default(),
             companion_exports: Arc::default(),
@@ -207,7 +283,15 @@ impl Host {
             workspace_changed: None,
             owner_browser: Arc::default(),
             stop: CancellationToken::new(),
-        })
+        }
+    }
+
+    pub(super) fn default_or_single_workspace(&self) -> Option<Uuid> {
+        if let Some(id) = self.default_workspace {
+            return Some(id);
+        }
+        let enabled = self.catalog.enabled_list();
+        (enabled.len() == 1).then(|| enabled[0].id)
     }
 
     /// Owner-only operations. Call only from the local process, never from the network router.
@@ -219,10 +303,44 @@ impl Host {
             let destination = parts.next().map(PathBuf::from);
             return self.workspace_zip_owner(action, id, destination);
         }
+        let parts = command.split_whitespace().collect::<Vec<_>>();
+        match parts.as_slice() {
+            ["catalog"] => {
+                return Ok(json!({
+                    "activeHint": self.active_hint(),
+                    "workspaces": self.catalog.list(),
+                }));
+            }
+            ["unshare", id] => {
+                let id: Uuid = id.parse().map_err(crate::domain::error)?;
+                self.catalog.set_enabled(id, false)?;
+                self.access_changed.send_replace(());
+                self.management_changed();
+                let _ = self.pool.evict_if_unpinned(id);
+                return Ok(Value::Null);
+            }
+            ["remove-workspace", id] => {
+                let id: Uuid = id.parse().map_err(crate::domain::error)?;
+                self.catalog.unregister(id)?;
+                self.access_changed.send_replace(());
+                self.management_changed();
+                let _ = self.pool.evict_if_unpinned(id);
+                return Ok(Value::Null);
+            }
+            _ => {}
+        }
+        if let Some(rest) = command.trim().strip_prefix("share ") {
+            let root = PathBuf::from(rest.trim());
+            let (id, canonical) = self.pool.register_open(root, false)?;
+            let entry = self.catalog.register(id, id, canonical, None, true)?;
+            self.access_changed.send_replace(());
+            self.management_changed();
+            return Ok(json!(entry));
+        }
         let mut pending = self.enrollment.lock().map_err(crate::domain::error)?;
-        match command.split_whitespace().collect::<Vec<_>>().as_slice() {
+        match parts.as_slice() {
             ["pending"] => Ok(pending.pending()),
-            ["devices"] => Ok(json!(access::devices(&self.access, self.workspace).map_err(crate::domain::error)?)),
+            ["devices"] => Ok(json!(access::devices(&self.access, self.default_or_single_workspace()).map_err(crate::domain::error)?)),
             ["approve" | "reject", id, code] => {
                 pending.decide(&self.access, id.parse().map_err(crate::domain::error)?, code, command.trim_start().starts_with("approve"))?;
                 self.management_changed();
@@ -230,7 +348,44 @@ impl Host {
             }
             ["grant" | "withdraw", id] => {
                 let allow = command.trim_start().starts_with("grant");
-                access::set_grant(&self.access, id.parse().map_err(crate::domain::error)?, self.workspace, allow).map_err(crate::domain::error)?;
+                let workspace = self
+                    .default_or_single_workspace()
+                    .ok_or("Specify workspace ID: grant DEVICE_ID WORKSPACE_ID")?;
+                access::set_grant(&self.access, id.parse().map_err(crate::domain::error)?, workspace, allow).map_err(crate::domain::error)?;
+                self.access_changed.send_replace(());
+                self.management_changed();
+                Ok(Value::Null)
+            }
+            ["grant" | "withdraw", id, workspace] => {
+                let allow = command.trim_start().starts_with("grant");
+                let ws: Uuid = workspace.parse().map_err(crate::domain::error)?;
+                if allow && self.catalog.resolve(ws).is_none() {
+                    return Err("Register and enable the workspace in the host catalog before granting access".into());
+                }
+                access::set_grant(&self.access, id.parse().map_err(crate::domain::error)?, ws, allow).map_err(crate::domain::error)?;
+                self.access_changed.send_replace(());
+                self.management_changed();
+                Ok(Value::Null)
+            }
+            ["grant-perms", id, workspace, read, write, manage, linked_read, linked_write] => {
+                let ws: Uuid = workspace.parse().map_err(crate::domain::error)?;
+                if self.catalog.resolve(ws).is_none() {
+                    return Err("Register and enable the workspace in the host catalog before granting access".into());
+                }
+                let perms = WorkspacePermissions {
+                    read: read.parse().map_err(crate::domain::error)?,
+                    write: write.parse().map_err(crate::domain::error)?,
+                    manage: manage.parse().map_err(crate::domain::error)?,
+                    linked_read: linked_read.parse().map_err(crate::domain::error)?,
+                    linked_write: linked_write.parse().map_err(crate::domain::error)?,
+                };
+                access::set_workspace_permissions(
+                    &self.access,
+                    id.parse().map_err(crate::domain::error)?,
+                    ws,
+                    perms.read.then_some(perms),
+                )
+                .map_err(crate::domain::error)?;
                 self.access_changed.send_replace(());
                 self.management_changed();
                 Ok(Value::Null)
@@ -243,7 +398,7 @@ impl Host {
                 self.management_changed();
                 Ok(Value::Null)
             }
-            _ => Err("Commands: pending, approve ID CODE, reject ID CODE, devices, grant ID, withdraw ID, revoke ID".into()),
+            _ => Err("Commands: pending, approve ID CODE, reject ID CODE, devices, catalog, share PATH, unshare WORKSPACE_ID, grant ID [WORKSPACE_ID], withdraw ID [WORKSPACE_ID], revoke ID".into()),
         }
     }
 
@@ -344,6 +499,12 @@ impl Host {
             .route("/api/pairings/{id}", get(pairing::poll))
             .route("/api/pairings/{id}/complete", post(pairing::complete))
             .nest("/api/next/mobile/v1", mobile::router())
+            .route("/api/next/v2/capabilities", get(v2_capabilities))
+            .route("/api/next/v2/workspaces", get(workspaces))
+            .route(
+                "/api/next/v2/workspaces/{workspace}/changes",
+                get(changes),
+            )
             .route("/api/next/v1/workspaces", get(workspaces))
             .route(
                 "/api/next/v1/workspaces/{workspace}/resources",
@@ -480,18 +641,53 @@ impl Host {
         }
         if let Some(credential) = authorization.strip_prefix(owner_browser::INTERNAL_AUTH) {
             let session = self.owner_browser.session(credential)?;
-            return Ok(Grant::local_owner(self.host_id(), self.workspace, session));
+            let workspaces = self
+                .catalog
+                .enabled_list()
+                .into_iter()
+                .map(|entry| entry.id)
+                .collect();
+            return Ok(Grant::local_owner(self.host_id(), workspaces, session));
         }
         let credential = authorization.strip_prefix("Bearer ").ok_or(StatusCode::UNAUTHORIZED)?;
         access::authenticate(&self.access, credential, false).await
     }
 
     async fn authorize(&self, headers: &HeaderMap, workspace: Uuid) -> ApiResult<Grant> {
+        let (grant, _) = self.acquire(headers, workspace, Permission::Read).await?;
+        Ok(grant)
+    }
+
+    pub(in crate::host) async fn acquire(
+        &self,
+        headers: &HeaderMap,
+        workspace: Uuid,
+        perm: Permission,
+    ) -> ApiResult<(Grant, ResolvedWorkspace)> {
         let grant = self.grant(headers).await?;
-        if self.workspace != workspace || !grant.workspaces.contains(&workspace) {
+        if !grant.permits(workspace, perm) {
             return Err(StatusCode::FORBIDDEN);
         }
-        Ok(grant)
+        let Some(entry) = self.catalog.resolve(workspace) else {
+            return Err(StatusCode::FORBIDDEN);
+        };
+        let pool = self.pool.clone();
+        let entry_id = entry.id;
+        let entry_root = entry.root.clone();
+        let storage = tokio::task::spawn_blocking(move || pool.acquire(entry_id, &entry_root))
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        Ok((
+            grant,
+            ResolvedWorkspace {
+                id: entry.id,
+                generation: entry.generation,
+                name: entry.name,
+                root: Arc::new(entry.root),
+                storage,
+            },
+        ))
     }
 }
 
@@ -516,8 +712,8 @@ async fn change_stream(
         .try_acquire_owned()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let access_changed = host.access_changed.subscribe();
-    let updates = host.storage.subscribe();
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
+    let updates = resolved.storage.subscribe();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(5));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let end = tokio::time::Instant::now() + Duration::from_secs(120);
@@ -610,8 +806,25 @@ async fn enforce_transport(
 async fn descriptor(State(host): State<Host>) -> Json<Value> {
     Json(
         json!({"hostId": host.identity.id, "fingerprint": host.identity.fingerprint,
-        "protocol": "vaultor-next/1", "mobileProtocol": 1, "pairing": "host-approval", "pairingTtlSeconds":300}),
+        "protocol": "vaultor-next/1", "mobileProtocol": 1, "nextApi": 2, "pairing": "host-approval", "pairingTtlSeconds":300}),
     )
+}
+
+async fn v2_capabilities(State(host): State<Host>, headers: HeaderMap) -> ApiResult<Json<Value>> {
+    host.grant(&headers).await?;
+    Ok(Json(json!({
+        "apiProtocolVersion": 3,
+        "nextApiVersion": 2,
+        "multiWorkspace": true,
+        "hostCatalog": 1,
+        "activeHint": host.active_hint(),
+        "capabilities": {
+            "catalog": true,
+            "workspacePermissions": true,
+            "directEdit": false,
+            "linkedMarkdown": false
+        }
+    })))
 }
 
 async fn workspaces(State(host): State<Host>, headers: HeaderMap) -> ApiResult<Json<Value>> {
@@ -620,11 +833,26 @@ async fn workspaces(State(host): State<Host>, headers: HeaderMap) -> ApiResult<J
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let grant = host.grant(&headers).await?;
-    Ok(Json(if grant.workspaces.contains(&host.workspace) {
-        json!([{"id": host.workspace}])
-    } else {
-        json!([])
-    }))
+    let active_hint = host.active_hint();
+    let items: Vec<Value> = host
+        .catalog
+        .enabled_list()
+        .into_iter()
+        .filter_map(|entry| {
+            let perms = grant.permissions_for(entry.id)?;
+            if !perms.read {
+                return None;
+            }
+            Some(json!({
+                "id": entry.id,
+                "generation": entry.generation,
+                "name": entry.name,
+                "active": active_hint == Some(entry.id),
+                "permissions": perms,
+            }))
+        })
+        .collect();
+    Ok(Json(json!(items)))
 }
 
 #[derive(Deserialize)]
@@ -646,7 +874,7 @@ async fn resources(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    host.authorize(&headers, workspace).await?;
+    let (_, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     let options = crate::search::SearchOptions {
         query: query.query.unwrap_or_default(),
         content: true,
@@ -665,9 +893,9 @@ async fn resources(
         .transpose()
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     let generation = workspace.to_string();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
+        .call_host(&resolved.root, move |ws| {
             if ws.review_generation()? != generation {
                 return Err("Workspace changed".into());
             }
@@ -688,12 +916,12 @@ async fn note(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    host.authorize(&headers, workspace).await?;
+    let (_, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     resource_id(&id)?;
     let generation = workspace.to_string();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
+        .call_host(&resolved.root, move |ws| {
             if ws.review_generation()? != generation {
                 return Err("Workspace changed".into());
             }
@@ -749,15 +977,12 @@ async fn review(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     let access = host.access.clone();
-    let gate = host.enrollment.clone();
     let stop = host.stop.clone();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
-            // Serialize owner decisions with review admission, including time spent in the owner queue.
-            let _guard = gate.lock().map_err(crate::domain::error)?;
+        .call_host(&resolved.root, move |ws| {
             if stop.is_cancelled() || !grant.current_sync(&access, workspace) {
                 return Ok(Value::Null);
             }
@@ -801,12 +1026,12 @@ async fn file(
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     resource_id(&id)?;
     let generation = workspace.to_string();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
+        .call_host(&resolved.root, move |ws| {
             if ws.review_generation()? != generation {
                 return Err("Workspace changed".into());
             }
@@ -864,7 +1089,14 @@ async fn file(
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
     host.authorize(&headers, workspace).await?;
-    let body = Body::from_stream(download::stream(file, length, host.clone(), grant, permit));
+    let body = Body::from_stream(download::stream(
+        file,
+        length,
+        host.clone(),
+        workspace,
+        grant,
+        permit,
+    ));
     let mut response = Response::builder()
         .status(if partial {
             StatusCode::PARTIAL_CONTENT
@@ -920,16 +1152,20 @@ mod download {
         file: tokio::fs::File,
         left: u64,
         host: Host,
+        workspace: Uuid,
         grant: Grant,
         permit: tokio::sync::OwnedSemaphorePermit,
     ) -> impl futures_util::Stream<Item = io::Result<Bytes>> {
         futures_util::stream::try_unfold(
-            (file, left, host, grant, permit),
-            |(mut file, left, host, grant, permit)| async move {
+            (file, left, host, workspace, grant, permit),
+            |(mut file, left, host, workspace, grant, permit)| async move {
                 if left == 0 {
                     return Ok(None);
                 }
-                if host.stop.is_cancelled() || !grant.current(&host.access, host.workspace).await {
+                if host.stop.is_cancelled()
+                    || host.catalog.resolve(workspace).is_none()
+                    || !grant.current(&host.access, workspace).await
+                {
                     return Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
                         "Download authorization ended",
@@ -946,7 +1182,7 @@ mod download {
                 chunk.truncate(read);
                 Ok(Some((
                     Bytes::from(chunk),
-                    (file, left - read as u64, host, grant, permit),
+                    (file, left - read as u64, host, workspace, grant, permit),
                 )))
             },
         )

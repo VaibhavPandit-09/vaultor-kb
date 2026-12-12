@@ -18,7 +18,7 @@ async fn scoped(
     host: Host,
     headers: HeaderMap,
     action: impl FnOnce(&mut Workspace, Uuid) -> Result<Value, String> + Send + 'static,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<(Json<Value>, Uuid, PathBuf)> {
     let workspace = headers
         .get("x-vaultor-workspace")
         .and_then(|v| v.to_str().ok())
@@ -28,14 +28,12 @@ async fn scoped(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
-    let gate = host.enrollment.clone();
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Manage).await?;
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
-            let _guard = gate.lock().map_err(error)?;
+        .call_host(&resolved.root, move |ws| {
             if stop.is_cancelled()
                 || !grant.current_sync(&access, workspace)
                 || ws.review_generation()? != workspace.to_string()
@@ -49,7 +47,7 @@ async fn scoped(
     result
         .get("result")
         .cloned()
-        .map(Json)
+        .map(|val| (Json(val), resolved.id, (*resolved.root).clone()))
         .ok_or(StatusCode::FORBIDDEN)
 }
 
@@ -101,7 +99,7 @@ async fn collection(
 ) -> ApiResult<Json<Value>> {
     let id = id.to_string();
     let mutates = !matches!(change, CollectionChange::ReviewDeletion);
-    let result = scoped(host.clone(), headers, move |ws, device| match change {
+    let (result, ws_id, ws_root) = scoped(host.clone(), headers, move |ws, device| match change {
         CollectionChange::Create { name, parent_id } => {
             ws.create_collection_once(id, device.to_string(), name, parent_id.map(|p| p.to_string()))
         }
@@ -134,7 +132,7 @@ async fn collection(
         }
     }).await?;
     if mutates {
-        host.workspace_changed();
+        host.workspace_changed(ws_id, &ws_root);
     }
     Ok(result)
 }
@@ -154,7 +152,7 @@ async fn tags(
     if query.after.as_ref().is_some_and(|after| after.len() > 960) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    scoped(host, headers, move |ws, _| {
+    let (result, _, _) = scoped(host, headers, move |ws, _| {
         let mut result = ws.organization(Org::Tags {
             query: query.q,
             after: query.after,
@@ -164,7 +162,8 @@ async fn tags(
         }
         Ok(result)
     })
-    .await
+    .await?;
+    Ok(result)
 }
 
 #[derive(Deserialize)]
@@ -209,7 +208,7 @@ async fn tag(
     headers: HeaderMap,
     Json(change): Json<TagChange>,
 ) -> ApiResult<Json<Value>> {
-    let result = scoped(host.clone(), headers, move |ws, _| {
+    let (result, ws_id, ws_root) = scoped(host.clone(), headers, move |ws, _| {
         let applied = match change {
             TagChange::Create { name, color } => {
                 let normalized = title(&name)?.to_lowercase();
@@ -270,6 +269,6 @@ async fn tag(
         Ok(applied)
     })
     .await?;
-    host.workspace_changed();
+    host.workspace_changed(ws_id, &ws_root);
     Ok(result)
 }

@@ -3,7 +3,7 @@ use rustls::pki_types::{pem::PemObject, CertificateDer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     path::Path,
@@ -119,10 +119,67 @@ fn lock_directory(access: &Path) -> io::Result<(std::path::PathBuf, File)> {
     Ok((access, lock))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Permission {
+    Read,
+    Write,
+    Manage,
+    LinkedRead,
+    LinkedWrite,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkspacePermissions {
+    pub read: bool,
+    pub write: bool,
+    pub manage: bool,
+    #[serde(default)]
+    pub linked_read: bool,
+    #[serde(default)]
+    pub linked_write: bool,
+}
+
+impl Default for WorkspacePermissions {
+    fn default() -> Self {
+        Self {
+            read: true,
+            write: true,
+            manage: true,
+            linked_read: false,
+            linked_write: false,
+        }
+    }
+}
+
+impl WorkspacePermissions {
+    pub fn read_only() -> Self {
+        Self {
+            read: true,
+            write: false,
+            manage: false,
+            linked_read: false,
+            linked_write: false,
+        }
+    }
+
+    pub(super) fn allows(self, perm: Permission) -> bool {
+        match perm {
+            Permission::Read => self.read,
+            Permission::Write => self.read && self.write,
+            Permission::Manage => self.read && self.manage,
+            Permission::LinkedRead => self.read && self.linked_read,
+            Permission::LinkedWrite => self.read && self.linked_read && self.linked_write,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
     pub workspaces: BTreeSet<Uuid>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub permissions: BTreeMap<Uuid, WorkspacePermissions>,
     pub device: Uuid,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -133,15 +190,44 @@ pub(super) struct Grant {
     pub(super) device: Uuid,
     pub(super) label: String,
     pub(super) workspaces: BTreeSet<Uuid>,
+    pub(super) permissions: BTreeMap<Uuid, WorkspacePermissions>,
     verifier: [u8; 32],
     browser: bool,
     local_owner: Option<super::owner_browser::Session>,
 }
 
 impl Grant {
-    pub(super) fn local_owner(device: Uuid, workspace: Uuid, session: super::owner_browser::Session) -> Self {
-        Self {device, label:"Local owner".into(), workspaces:[workspace].into(),
-            verifier:[0;32], browser:true, local_owner:Some(session)}
+    pub(super) fn local_owner(device: Uuid, workspaces: BTreeSet<Uuid>, session: super::owner_browser::Session) -> Self {
+        let permissions = workspaces
+            .iter()
+            .map(|id| (*id, WorkspacePermissions::default()))
+            .collect();
+        Self {
+            device,
+            label: "Local owner".into(),
+            workspaces,
+            permissions,
+            verifier: [0; 32],
+            browser: true,
+            local_owner: Some(session),
+        }
+    }
+
+    pub(super) fn permissions_for(&self, workspace: Uuid) -> Option<WorkspacePermissions> {
+        if !self.workspaces.contains(&workspace) {
+            return None;
+        }
+        Some(
+            self.permissions
+                .get(&workspace)
+                .copied()
+                .unwrap_or_default(),
+        )
+    }
+
+    pub(super) fn permits(&self, workspace: Uuid, perm: Permission) -> bool {
+        self.permissions_for(workspace)
+            .is_some_and(|p| p.allows(perm))
     }
 
     pub(super) fn current_sync(&self, access: &Path, workspace: Uuid) -> bool {
@@ -162,6 +248,15 @@ impl Grant {
         read_grant(access, self.verifier)
             .await
             .is_ok_and(|grant| grant.device == self.device && grant.workspaces.contains(&workspace))
+    }
+
+    pub(super) async fn current_perm(&self, access: &Path, workspace: Uuid, perm: Permission) -> bool {
+        if let Some(session) = &self.local_owner {
+            return self.permits(workspace, perm) && session.active();
+        }
+        read_grant(access, self.verifier)
+            .await
+            .is_ok_and(|grant| grant.device == self.device && grant.permits(workspace, perm))
     }
 }
 
@@ -185,10 +280,10 @@ impl Record {
 fn read_record(path: &Path) -> io::Result<Record> {
     use std::io::Read;
     let file = std::fs::File::open(path)?;
-    let mut data = Vec::with_capacity(256);
-    file.take(1025).read_to_end(&mut data)?;
+    let mut data = Vec::with_capacity(512);
+    file.take(8193).read_to_end(&mut data)?;
     let invalid = || io::Error::new(io::ErrorKind::PermissionDenied, "Grant unavailable");
-    if data.len() > 1024 {
+    if data.len() > 8192 {
         return Err(invalid());
     }
     serde_json::from_slice(&data).map_err(|_| invalid())
@@ -204,6 +299,7 @@ async fn read_grant(access: &Path, verifier: [u8; 32]) -> io::Result<Grant> {
         device: record.device,
         label: record.label,
         workspaces: record.workspaces,
+        permissions: record.permissions,
         verifier,
         browser: record.browser_expires.is_some(),
         local_owner: None,
@@ -245,10 +341,22 @@ fn records(access: &Path) -> io::Result<Vec<(std::path::PathBuf, Record)>> {
     Ok(records)
 }
 
-pub(super) fn devices(access: &Path, workspace: Uuid) -> io::Result<Vec<serde_json::Value>> {
-    Ok(records(access)?.into_iter().map(|(_, record)| serde_json::json!({
-        "id": record.device, "name": record.label, "workspace": record.workspaces.contains(&workspace).then_some(workspace),
-    })).collect())
+pub(super) fn devices(access: &Path, default_workspace: Option<Uuid>) -> io::Result<Vec<serde_json::Value>> {
+    Ok(records(access)?.into_iter().map(|(_, record)| {
+        let workspace = default_workspace.filter(|id| record.workspaces.contains(id));
+        let perms: BTreeMap<Uuid, WorkspacePermissions> = record
+            .workspaces
+            .iter()
+            .map(|id| (*id, record.permissions.get(id).copied().unwrap_or_default()))
+            .collect();
+        serde_json::json!({
+            "id": record.device,
+            "name": record.label,
+            "workspace": workspace,
+            "workspaces": record.workspaces,
+            "permissions": perms,
+        })
+    }).collect())
 }
 
 pub(super) fn device_allowed(access: &Path, device: Uuid, workspace: Uuid) -> bool {
@@ -268,15 +376,31 @@ pub(super) fn revoke(access: &Path, id: Uuid) -> io::Result<()> {
 }
 
 pub(super) fn set_grant(access: &Path, id: Uuid, workspace: Uuid, allow: bool) -> io::Result<()> {
+    set_workspace_permissions(
+        access,
+        id,
+        workspace,
+        allow.then(WorkspacePermissions::default),
+    )
+}
+
+pub(super) fn set_workspace_permissions(
+    access: &Path,
+    id: Uuid,
+    workspace: Uuid,
+    permissions: Option<WorkspacePermissions>,
+) -> io::Result<()> {
     for (path, mut record) in records(access)? {
         if record.device == id {
-            if allow {
+            if let Some(perms) = permissions {
                 if record.workspaces.len() >= 16 && !record.workspaces.contains(&workspace) {
                     return Err(io::Error::other("Workspace grant limit reached"));
                 }
                 record.workspaces.insert(workspace);
+                record.permissions.insert(workspace, perms);
             } else {
                 record.workspaces.remove(&workspace);
+                record.permissions.remove(&workspace);
             }
             let mut file = tempfile::NamedTempFile::new_in(access.join("grants"))?;
             serde_json::to_writer(file.as_file_mut(), &record)?;

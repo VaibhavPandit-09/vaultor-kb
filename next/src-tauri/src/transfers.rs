@@ -8,7 +8,7 @@ mod duplication;
 use crate::{
     activity::{Activity, Context},
     domain::{error, Workspace},
-    worker::Storage,
+    worker::{OwnerPool, Storage},
 };
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -267,15 +267,34 @@ pub enum Request {
 pub struct Transfers {
     pub activity: Arc<Activity>,
     storage: Storage,
+    pool: Option<Arc<OwnerPool>>,
     plans: Mutex<HashMap<String, Plan>>,
 }
 impl Transfers {
     pub fn new(storage: Storage, activity: Arc<Activity>) -> Self {
+        Self::new_with_pool(storage, None, activity)
+    }
+
+    pub fn new_with_pool(
+        storage: Storage,
+        pool: Option<Arc<OwnerPool>>,
+        activity: Arc<Activity>,
+    ) -> Self {
         Self {
             activity,
             storage,
+            pool,
             plans: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn storage_for(&self, root: &str) -> Storage {
+        if let Some(pool) = &self.pool {
+            if let Some(worker) = pool.worker_for_root(std::path::Path::new(root)) {
+                return worker.storage();
+            }
+        }
+        self.storage.clone()
     }
     fn start_import(
         &self,
@@ -331,7 +350,8 @@ impl Transfers {
                 folder,
                 collection,
             } => {
-                let plan = prepare(&self.storage, &root, paths, folder, collection)?;
+                let storage = self.storage_for(&root);
+                let plan = prepare(&storage, &root, paths, folder, collection)?;
                 let token = Uuid::new_v4().to_string();
                 let summary = json!({"token":token,"files":plan.files.len(),"directories":plan.directories.len(),"bytes":plan.files.iter().map(|f|f.bytes).sum::<u64>(),"duplicates":plan.files.iter().filter(|f|f.duplicate).count(),"issues":plan.issues,"items":plan.files.iter().take(100).enumerate().map(|(index,f)|json!({"index":index,"name":f.relative.join("/"),"bytes":f.bytes,"duplicate":f.duplicate,"canConvert":conversion::convertible(&f.name,f.bytes)})).collect::<Vec<_>>()});
                 let mut plans = self.plans.lock().unwrap();

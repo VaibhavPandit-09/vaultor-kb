@@ -60,7 +60,7 @@ async fn browser_session_checks_origin_csrf_scope_revision_and_logout() {
     host.owner_command(&format!("grant {device}")).unwrap();
     assert_eq!(request(&client,address,"GET",&note,&credentials,"").await.0,200);
     assert_eq!(request(&client,address,"GET",&format!("/api/next/v1/workspaces"),&format!("Authorization: Bearer {token}\r\n"),"").await.0,401);
-    let scope = format!("{credentials}X-Vaultor-Workspace: {}\r\n",host.workspace);
+    let scope = format!("{credentials}X-Vaultor-Workspace: {}\r\n",host.workspace_id().unwrap());
     let edit = format!("{browser}/notes/{id}");
     let body = json!({"revision":1,"title":"Browser save","content":{"type":"doc","content":[]}}).to_string();
     assert_eq!(request(&client,address,"PUT",&edit,&format!("{scope}{origin}"),&body).await.0,403);
@@ -88,7 +88,7 @@ async fn browser_session_checks_origin_csrf_scope_revision_and_logout() {
     let organization = format!("{browser}/resources/{}/organization", receipt["id"].as_str().unwrap());
     let pin = json!({"operation":"pin","revision":1,"value":true}).to_string();
     assert_eq!(request(&client,address,"PUT",&organization,&format!("{scope}{origin}"),&pin).await.0,403);
-    let foreign = signed.replace(&host.workspace.to_string(), &Uuid::new_v4().to_string());
+    let foreign = signed.replace(&host.workspace_id().unwrap().to_string(), &Uuid::new_v4().to_string());
     assert_eq!(request(&client,address,"PUT",&organization,&foreign,&pin).await.0,403);
     assert_eq!(request(&client,address,"PUT",&organization,&signed,&pin.replace("\"revision\":1","\"revision\":2")).await.0,409);
     let call_org = |route: String, input: Value, signed: String| {
@@ -194,7 +194,7 @@ async fn mobile_projection_keeps_saved_revisions_and_checkpoint_authority() {
         ws.attach_metadata(file, "retained.txt".into(), 14, hex::encode(Sha256::digest(b"retained bytes")))
     }).await.unwrap();
     let host = Host::new(worker_storage, fixture.root.clone(), identity).await.unwrap();
-    let workspace = host.workspace;
+    let workspace = host.workspace_id().unwrap();
     let listener = host.clone().listen("127.0.0.1:0".parse().unwrap(), fixture.chain.clone(), fixture.key.clone()).await.unwrap();
     let client = connector(Some(fixture.authority.clone()));
     let address = listener.address();
@@ -556,14 +556,15 @@ async fn collected_zip_survives_restart_and_publishes_only_after_exact_owner_rev
     let client = connector(Some(fixture.authority.clone()));
     let device = Uuid::new_v4();
     let token = access::new_credential().unwrap();
+    let ws_id = host.workspace_id().unwrap();
     access::add(&fixture.access,&token,&access::Record {
-        workspaces:[host.workspace].into(),device,label:"ZIP fixture".into(),browser_expires:None,
+        workspaces:[ws_id].into(),permissions:Default::default(),device,label:"ZIP fixture".into(),browser_expires:None,
     }).unwrap();
-    let headers = format!("Authorization: Bearer {token}\r\nX-Vaultor-Workspace: {}\r\n",host.workspace);
+    let headers = format!("Authorization: Bearer {token}\r\nX-Vaultor-Workspace: {ws_id}\r\n");
     let zip = include_bytes!("../../fixtures/electron-workspace-v5.zip");
     let id = Uuid::new_v4();
     let path = |id| format!("/api/next/mobile/v1/collected-zips/{id}");
-    let intent = json!({"hostId":host.host_id(),"workspaceId":host.workspace,"generation":host.workspace,
+    let intent = json!({"hostId":host.host_id(),"workspaceId":ws_id,"generation":ws_id,
         "filename":"fixture.zip","sha256":hex::encode(Sha256::digest(zip)),"bytes":zip.len(),"name":"Independent fixture"});
     let multipart = |intent: &Value, bytes: &[u8]| {
         let mut body = format!("--vaultor-zip\r\nContent-Disposition: form-data; name=\"intent\"\r\n\r\n{intent}\r\n--vaultor-zip\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.zip\"\r\n\r\n").into_bytes();
@@ -783,7 +784,7 @@ async fn tls_pairing_scope_saved_reads_review_and_restart() {
         .await
         .is_err());
 
-    let workspace = host.workspace;
+    let workspace = host.workspace_id().unwrap();
     let base = format!("/api/next/v1/workspaces/{workspace}");
     let saved = format!("{base}/notes/{id}");
     assert_eq!(
@@ -1018,4 +1019,200 @@ async fn tls_pairing_scope_saved_reads_review_and_restart() {
         401
     );
     listener.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn multi_workspace_catalog_grants_isolation_and_unshare() {
+    let fixture = Fixture::new();
+    let ws_a = fixture.root.clone();
+    let ws_b = ws_a.parent().unwrap().join("workspace-b");
+
+    let pool = Arc::new(crate::worker::OwnerPool::new());
+    let (id_a, canon_a) = pool.register_open(ws_a.clone(), true).unwrap();
+    let (id_b, canon_b) = pool.register_open(ws_b.clone(), true).unwrap();
+
+    let note_a = pool
+        .acquire(id_a, &canon_a)
+        .unwrap()
+        .call_host(&canon_a, |w| {
+            w.execute(Request::CreateNote {
+                title: "Alpha note".into(),
+                collection: None,
+            })
+        })
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let note_b = pool
+        .acquire(id_b, &canon_b)
+        .unwrap()
+        .call_host(&canon_b, |w| {
+            w.execute(Request::CreateNote {
+                title: "Beta note".into(),
+                collection: None,
+            })
+        })
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let catalog = HostCatalog::open(&fixture.access).unwrap();
+    catalog
+        .register(id_a, id_a, canon_a.clone(), Some("Alpha".into()), true)
+        .unwrap();
+    catalog
+        .register(id_b, id_b, canon_b.clone(), Some("Beta".into()), true)
+        .unwrap();
+    // Verify catalog persistence on disk.
+    let reopened = HostCatalog::open(&fixture.access).unwrap();
+    assert_eq!(reopened.enabled_list().len(), 2);
+
+    let identity = Identity::open(&fixture.access, &fixture.ca).unwrap();
+    let host = Host::new_pooled(pool.clone(), reopened, identity, Some(id_a)).unwrap();
+    let listener = host
+        .clone()
+        .listen(
+            "127.0.0.1:0".parse().unwrap(),
+            fixture.chain.clone(),
+            fixture.key.clone(),
+        )
+        .await
+        .unwrap();
+    let address = listener.address();
+    let client = connector(Some(fixture.authority.clone()));
+
+    let dev_ro = Uuid::new_v4();
+    let tok_ro = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_ro,
+        &access::Record {
+            workspaces: [id_a].into(),
+            permissions: [(id_a, WorkspacePermissions::read_only())].into(),
+            device: dev_ro,
+            label: "Reader only".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let auth_ro = format!("Authorization: Bearer {tok_ro}\r\n");
+
+    let dev_both = Uuid::new_v4();
+    let tok_both = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_both,
+        &access::Record {
+            workspaces: [id_a, id_b].into(),
+            permissions: Default::default(),
+            device: dev_both,
+            label: "Full Android".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let auth_both = format!("Authorization: Bearer {tok_both}\r\n");
+
+    // Reader sees only Alpha, cannot access Beta.
+    let list_ro = request(&client, address, "GET", "/api/next/v2/workspaces", &auth_ro, "").await;
+    assert_eq!(list_ro.0, 200);
+    let parsed_ro: Value = serde_json::from_str(&list_ro.2).unwrap();
+    assert_eq!(parsed_ro.as_array().unwrap().len(), 1);
+    assert_eq!(parsed_ro[0]["id"], id_a.to_string());
+    assert_eq!(parsed_ro[0]["name"], "Alpha");
+    assert_eq!(parsed_ro[0]["active"], true);
+    assert_eq!(parsed_ro[0]["permissions"]["write"], false);
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "GET",
+            &format!("/api/next/v1/workspaces/{id_a}/notes/{note_a}"),
+            &auth_ro,
+            ""
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "GET",
+            &format!("/api/next/v1/workspaces/{id_b}/notes/{note_b}"),
+            &auth_ro,
+            ""
+        )
+        .await
+        .0,
+        403
+    );
+
+    // Full device sees both workspaces, active hint switches independently without breaking Alpha.
+    let list_both = request(&client, address, "GET", "/api/next/mobile/v1/workspaces", &auth_both, "").await;
+    assert_eq!(list_both.0, 200);
+    let parsed_both: Value = serde_json::from_str(&list_both.2).unwrap();
+    assert_eq!(parsed_both.as_array().unwrap().len(), 2);
+
+    host.set_active_hint(Some(id_b));
+    let list_switched = request(&client, address, "GET", "/api/next/v2/workspaces", &auth_both, "").await;
+    let parsed_switched: Value = serde_json::from_str(&list_switched.2).unwrap();
+    let entry_b = parsed_switched
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == id_b.to_string())
+        .unwrap();
+    assert_eq!(entry_b["active"], true);
+    // Alpha remains directly addressable even when active hint moved to Beta.
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "GET",
+            &format!("/api/next/v1/workspaces/{id_a}/notes/{note_a}"),
+            &auth_both,
+            ""
+        )
+        .await
+        .0,
+        200
+    );
+
+    // Unsharing Alpha immediately revokes network access and keeps Beta serving.
+    host.owner_command(&format!("unshare {id_a}")).unwrap();
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "GET",
+            &format!("/api/next/v1/workspaces/{id_a}/notes/{note_a}"),
+            &auth_both,
+            ""
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "GET",
+            &format!("/api/next/v1/workspaces/{id_b}/notes/{note_b}"),
+            &auth_both,
+            ""
+        )
+        .await
+        .0,
+        200
+    );
+
+    listener.stop().await.unwrap();
+    pool.shutdown_all();
 }
