@@ -61,6 +61,8 @@ Use the GitHub release body as the canonical updater text and write it as plain 
 
 The existing [Windows fixture workflow](../../.github/workflows/vaultor-next-windows.yml) builds disposable keys and updater artifacts on GitHub-hosted Windows. Fixture binaries require a loopback feed. Routine runs use the clean profile, and historical migration fixtures remain optional. This workflow does not authenticate a production signer.
 
+After publishing a Windows Next update, install the exact previously published version on a disposable Windows runner and use **Settings → Application and Storage → Check for updates** on its ordinary public network route. Confirm the exact target notes, the signed install and restart, the updated executable digest, and preservation of the fixture workspace. Record the catalog response and final asset metadata from the public route. A staged feed qualifies the bytes and transition under controlled conditions. It does not exercise GitHub catalog delivery or public redirects. See the [0.29.3 to 0.29.4 public-route check](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49009541845/job/150745087391).
+
 ## Before building
 
 1. Read relevant CODEBASE sections, inspect `git status`, current version, original public key, latest GitHub release/tag and local artifacts. Review the actual requested change and docs. Never overwrite unrelated work or recreate the original private key.
