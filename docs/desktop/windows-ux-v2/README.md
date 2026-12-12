@@ -1,0 +1,47 @@
+# Windows workspace and editor UX v2
+
+## Source and ownership
+
+The feature branch is `codex/vaultor-windows-ux-v2`, based on the released Windows source `dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85`. The 0.29.4 installer SHA-256 is `5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f`. The release orchestration branch was `9578e49713e8ccff5a1c06bc70eebfbfadae0f83`. Its merge base with the tag is `38b81e5fee668e707f2dc9dfef524b67410724f3`. Neither tip contains the other. The branch inherits shipped app behavior from the tag. Any release orchestration is integrated separately under the Windows release process.
+
+The prior frontend was `d95929008d392cf5c83442238df1c23f1a38c448`. The WH-BE-004 handoff is `3f7776a9cb005cea9cac5dc99ee2e40cd0516878`, backed by `785b924faf35a1adc8599ee0e1d874867b1fce29`. Antigravity owns Android and shared Rust and host changes. Use the confirmed coordination scope until a pinned Android handoff is available. Standalone Android hosting, offline connected edits, explicit linked-source grants and Android-only fresh-start consent have their own qualification. W0–W6 do not require those APIs.
+
+## W0 surface inventory
+
+| ID | Released surface and component | Observed ownership and design question |
+| --- | --- | --- |
+| W0-A | `NextApp`, `DesktopToolbar`, `CompanionNavigator`, `NavigatorFrame` | App chrome owns Library navigation, open-note switching and settings. Workspace history and active pane remain owned by pane navigation. Add a labeled note tool alongside app navigation without duplicating Library sections. |
+| W0-B | `WorkspacePaneLayout`, `WorkspacePaneDividers`, `JourneyViewport` | The existing measured layout owns pane capacity, mounted slots, reading anchors and dividers. Inspector docking must yield to these thresholds. |
+| W0-C | `NextEditor`, `EditorControls`, `editorColors` | A selection toolbar and Note formatting disclosure expose color and review operations. Font and mark color reuse already maintain separate last-color identities. Preserve selection and Undo; W4 reconciles duplicate controls. |
+| W0-D | `LiveWriting`, `WritingReview`, `WritingSettings` | Live findings and full review open centered surfaces. The mode gates manual review. The shared queue and revision/IME guards already exist. Move ongoing review into the workspace first; W2 revisits ownership, mode, correction UI and continuation. |
+| W0-E | `HighlightsBrowser`, `highlights.rs` | Paging, exact occurrence identity and dirty refusal already exist. The modal owns filter state and closes on successful jump. Saved indexes and the editor selection remain distinct. |
+| W0-F | `LibraryList`, `LibraryPopover`, `AppModal`, `DesktopSettings` | Group primary actions visibly, reserve popovers for simple choices and modals for genuine decisions. Preserve import, recovery and confirmation semantics. |
+| W0-G | `next.css`, theme controller and Escape manager | Use existing surface, border, density, text and motion tokens. One scroll area per surface, visible keyboard focus, no new global composition or selection listeners. |
+
+## W1 interaction specification
+
+The workspace owns whether the inspector was requested, its active pane and focus restoration. The editor owns the document, selection, history and writing client. A portal mounts the existing review content inside one contextual shell, while editor views retain their positions and keys. Open from the workspace toolbar, the associated command, or the existing review action. The first view keeps shipped managed-note eligibility; W2 adds independent manual access. Opening alone requests no review. Switching eligible notes retains the shell and retires the old review. No worker remains owned by a closed inspector. An ineligible note or Focus mode suspends the view.
+
+The right panel takes a bounded width when the existing number of visible editors fits. When docking would hide an editor, the same surface becomes a bounded nonmodal drawer. W1 remembers width locally. There is one view until another is real, so no unused tabs or stored view keys. Escape dismisses the inspector from within it, after higher-priority popovers, and restores the opening control or appropriate editor. Width settles independently of document editing and reduced motion removes the entrance transition.
+
+## Milestone ledger
+
+| ID | Exit evidence |
+| --- | --- |
+| W0 | Exact release installer and refs; audit above; installed WebView2 screenshot captures and limits below. |
+| W1 | Closed by default; contextual toolbar, keyboard and existing command entry points; dock/drawer across one to three panes; resize, close, focus, navigation, no remount, draft or Undo loss. |
+| W2 | Independent live preference, on-demand review even when live is Off, precise corrections and recheck; native composition, worker ownership, no stale apply. |
+| W3 | Persistent Highlights browse and resource-scoped inspector; exact occurrences, saved/dirty behavior, paging, color and state retention. |
+| W4 | Optional docked format toolbar with shared actions and accessible palettes; selection and serialized marks unchanged. |
+| W5 | Cross-surface visual and interaction review with before/after evidence. |
+| W6 | Exact signed candidate, stock/public updater, native WebView2 and disposable preservation; separate physical acceptance record. |
+| W7 | Pinned host/catalog/grants and Android-hosted editing interoperability handoffs. |
+| W8 | Pinned linked-source grants and exact external-byte/conflict qualification. |
+
+## Backend evidence
+
+W1 requires no Rust changes. The Highlight list already accepts a resource scope and the existing resolution contract has revision-scoped occurrence IDs. W3 can start with those; any proposed grouping or facets should be measured against paging first. The Desktop preferences contract accepts the current writing mode and a bounded shortcut map. W2 must verify its mapping, arbitration and shared semantics against the pinned contract before requesting changes.
+
+## Baseline screenshots
+
+The feature branch has a read-only hosted Windows capture workflow using the exact public installer. It records WebView pixels and geometry from synthetic data. Emulated device scale factors characterize the WebView only. Physical monitor DPI, refresh, keyboard feel and screen-reader behavior are separate acceptance work.
