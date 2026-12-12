@@ -47,9 +47,10 @@ export async function captureBaseline({ app, request, eventually, doc, restart, 
     await writeFile(join(directory, 'geometry.json'), JSON.stringify(captures, null, 2));
   };
   const theme = async (label, value) => {
-    await button('button[aria-label="Appearance"]');
-    await action('.next-appearance-options button', label);
+    await button('button[title="Settings"]');
+    await action('[role="radiogroup"][aria-label="Theme"] button', label);
     await eventually(() => evaluate(`document.documentElement.dataset.theme === ${JSON.stringify(value)}`), label + ' theme');
+    await button('button[aria-label="Close settings"]');
   };
 
   await viewport(1280, 820);
@@ -78,10 +79,10 @@ export async function captureBaseline({ app, request, eventually, doc, restart, 
   await visible('[role="toolbar"][aria-label="Note formatting"]');
   await screenshot('05-dark-note-formatting');
   await action('button', 'Review writing');
-  await visible('[role="dialog"]');
+  await visible('[role="dialog"] [aria-label="Dictionary dialect"]');
   await screenshot('06-dark-manual-review');
   await escape();
-  await theme('OLED black', 'oled');
+  await theme('OLED', 'oled');
   await screenshot('07-oled-editor');
 
   await viewport(1540, 850, 1.25);
