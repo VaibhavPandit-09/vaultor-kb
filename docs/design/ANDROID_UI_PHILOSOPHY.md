@@ -44,13 +44,13 @@ The goal is:
 
 ---
 
-## 1.1 Intentionally hybrid React Native architecture
+## 1.1 Intentionally hybrid Kotlin + Compose / platform-capability architecture
 
-React Native remains Vaultor Android's primary product/UI framework: product screens, navigation, reader, Review UI, offline/sync presentation, settings and most motion belong there. Thin Android/Kotlin modules own platform capabilities when native access materially improves quality. Haptics are the canonical example. This is not permission to rewrite screens in Jetpack Compose; move a surface only after profiling or a hard platform limitation establishes the need.
+*(Updated 2026-12-13 per accepted `docs/android/ADR-001-ANDROID-NEXT.md` after A0 qualification on `Vaultor_API36`:)* For **Vaultor Android Next (`android-next/`)**, **Kotlin + Jetpack Compose** owns the native product/UI shell (navigation, Home, Library, Highlights, Hosting, Review, offline/conflict presentation, settings, adaptive panes, and native structural motion), a single CSP-hardened **bundled Tiptap/ProseMirror `WebView`** owns rich-note document editing transactions, and portable Rust JNI (`vaultor-next`) owns SQLite/FTS5, domain logic, and hosting (`:writing` isolated service owns Harper). The legacy companion baseline (`mobile/`, React Native 0.87.1 + native Kotlin haptics) remains untouched in its release history only for transition; new Android Next product work uses Jetpack Compose directly while keeping thin Kotlin modules responsible for system capabilities (semantic haptics, Android Keystore, SAF, `NsdManager`, foreground services).
 
 Priority: (1) spatial continuity and structural motion, (2) hierarchy/density/typography, (3) responsive touch, (4) haptics. Motion is more central to Vaultor's identity than tactile feedback. Sound is out of scope unless separately authorized. Vaultor is calm, precise, mature, focused and restrained.
 
-The boundary is React Native interaction → semantic Vaultor event → thin native Kotlin renderer → best supported device effect. Feature code requests meaning, never amplitudes, primitive sequences, waveforms, API-level or manufacturer decisions. Native owns capability/effect support, authored composition, fallback, system preference admission, vibration permissions and future Android APIs. The S24 Ultra is a subjective acceptance device, never a manufacturer-specific code path.
+The boundary is UI interaction → semantic Vaultor event → centralized Kotlin semantic haptics renderer → best supported device effect. Feature code requests meaning, never amplitudes, primitive sequences, waveforms, API-level or manufacturer decisions. Native owns capability/effect support, authored composition, fallback, system preference admission, vibration permissions and future Android APIs. The S24 Ultra is a subjective acceptance device, never a manufacturer-specific code path.
 
 ## 2. Android should feel physical
 

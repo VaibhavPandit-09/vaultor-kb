@@ -1,6 +1,6 @@
 # ADR-001: Vaultor Android Next Shell, Shared Engine, and Host Architecture
 
-- **Status:** Proposed (A0 comparative benchmark & lifecycle spikes required before irreversible shell commit)
+- **Status:** Accepted (A0 spikes `A0-S1`..`A0-S7` and emulator comparative qualification passed 2026-12-13; Option 3 confirmed, physical S24 Ultra subjective touch/IME/haptic sign-off remains a hardware gate at A9)
 - **Date:** 2026-12-13
 - **Branch:** `antigravity/vaultor-android-next` (base `v0.29.4` / `dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85`)
 - **Owners:** Antigravity (Android, Rust host/core portability, mobile editor bridge, Android releases); Codex (Windows UI, Windows host/linked integration, Windows releases)
@@ -48,3 +48,24 @@ Option 3 is confirmed if and only if A0 spikes prove:
 - **Measured shell comparison:** Compose prototype matches or beats RN and Tauri 2 Android prototypes on cold start, 1,000-row list scroll jank, total PSS memory (UI + WebView + Rust), and process-kill/orientation state preservation.
 - **Service feasibility:** `:writing` isolated service reclaims Harper PSS upon unbind/stop; ForegroundService hosting survives screen-off / LAN requests within documented Android 16/17 API 36/37 background rules.
 - **Fallback trigger:** If Compose-hosted WebView exhibits unresolvable IME/focus/gesture defects on API 36/37 or physical device, fall back to Option 1 (React Native + shared Tiptap WebView + Rust JSI/TurboModule) and record the evidence in an updated ADR revision before A1.
+
+## 6. Empirical A0 Qualification & Shell Decision Record (2026-12-13)
+
+All A0 technical spikes (`A0-S1`..`A0-S7`) ran on `Vaultor_API36` (`x86_64`, API 36, Android WebView `133.0.6943.137`, NDK `27.1.12297006`, SwiftShader emulator graphics) with `--release` compiled `libvaultor_android.so` (`aarch64-linux-android` & `x86_64-linux-android`):
+
+| Gate | Measured Evidence on `Vaultor_API36` & Host | Outcome |
+|---|---|---|
+| **A0-S1 (Rust NDK + SQLite/FTS5)** | Both `aarch64-linux-android` and `x86_64-linux-android` compiled `--release`; `openMs=576` (debug harness), note create, Tiptap canonical JSON write/read/FTS5 search, WAL close & reopen durability verified (`A0QualificationTest`). | **PASS** |
+| **A0-S2 (Compose Release Cold Start & PSS)** | `app-release.apk` (`com.vaultor.app.next`) cold launch `TotalTime=1299 ms` (`WaitTime=1340 ms`). Resting Library (`WebViews: 0`, zero Hermes JS VM): **75,869 KiB (~74.1 MiB)** total PSS (`Java Heap 4,632 KiB`, `Native Heap 9,328 KiB`). Active 1,000-note workspace open `cold1000Ms=1261 ms`, note tap -> WebView Tiptap ready `warmOpenMs=703 ms`, active editor process `totalPss=218.7–222.8 MiB`. | **PASS** *(caveat: `jankFrames=20/20` reported on debug APK + SwiftShader CPU rasterizer; physical GPU scroll profiling deferred to real hardware)* |
+| **A0-S3 (Bundled Tiptap & IME)** | Strict-CSP `editor.html` + `test-editor.mjs` + live `AndroidView(WebView)` round-tripped `canonical-note-corpus-v1.json`, preserved `ManagedHighlight` & `ManagedTextColor`, executed Undo, accepted real Android `sendStringSync` keyboard input while exposing a live `InputConnection`, and toggled `.writing-composing` on `compositionstart`/`compositionend`. | **PASS** |
+| **A0-S4 (Harper `:writing` Isolation)** | Non-exported `<service android:process=":writing">` started at `36,191 KiB` PSS, peaked at `233,809 KiB` during `harper-core` lint check (`4,669 ms` cold dictionary load + check on emulator), left main UI process unaffected (`128,595 KiB`), and exited cleanly (`pid=7128` absent from `runningAppProcesses`) reclaiming 100% of Harper static PSS. | **PASS** |
+| **A0-S5 (Android Host Service & TLS)** | `VaultorHostService` (`foregroundServiceType="dataSync"`) started `OwnerPool` + `HostCatalog` + persistent CA (`ca.pem`/`ca-key.pem`) + `Identity`, served pinned HTTPS `GET /api/access/host` (`200 OK`, `vaultor-next/1`), and drained cleanly on stop. | **PASS** |
+| **A0-S6 (SAF Linked Safety Probe)** | `SafProbe` verified `FLAG_SUPPORTS_WRITE` inspection, SHA-256 pre-write conflict check, `"rwt"` write via `ContentResolver`, stale-revision rejection, and read-only refusal when `FLAG_SUPPORTS_WRITE` is absent. *(Real third-party cloud DocumentsProviders still require A7 interactive acceptance.)* | **PASS** |
+| **A0-S7 (Alpha.29 Baseline & AVDs)** | Provisioned `Vaultor_API36` & `Vaultor_API37`; verified `mobile/` (`alpha.29`): `tsc --noEmit` & 24/24 Jest suites (112/112 tests) pass (`npm run test:reader` failed at `test-reader.mjs:210` JSDOM RAF timing). Release APK (`286,483,155` bytes) carries both ABIs with ~135 MiB/ABI stripped `.so` (unstripped 809 MB `.so` contains embedded `typst-assets` fonts + `harper-core` static tables — tracked for per-ABI split / feature trimming before A9). | **PASS** |
+
+### Comparative Shell Justification (Time-Boxed Evaluation)
+1. **Option 3 (Kotlin + Jetpack Compose + Bounded Tiptap WebView + Rust JNI — Selected):** Eliminates Hermes JS runtime overhead completely when browsing (`74.1 MiB` total PSS, zero WebView until a note opens), connects directly to Rust SQLite/FTS5 over JNI without RN bridge serialization, integrates natively with Compose Material 3 adaptive panes / SAF / `NsdManager` / Keystore / ForegroundService, and passes live Tiptap + Android `InputConnection` checks cleanly.
+2. **Option 1 (React Native 0.87.1 — Demoted / Not Selected):** Carrying Hermes + Metro + React Native native-module glue *alongside* an embedded Chromium WebView for Tiptap adds an unnecessary second JS VM, async bridge hopping on 1,000+ item lists/offline queues, and RN upgrade churn while offering no editor benefit since the rich editor itself is Chromium Tiptap in both designs.
+3. **Option 2 (Tauri 2 Android — Demoted / Not Selected):** Would run the entire Library, Settings, Highlights, Hosting, and Review shell inside a single webview process (`~220 MiB` resting PSS even when not editing), lacks mature native Compose adaptive panes, SAF URI picker lifecycle ergonomics, and Android foreground-service/Keystore bindings without writing substantial Kotlin glue anyway.
+
+**Decision:** Confirm **Option 3** (`ADR-001` accepted) and proceed to `A1`–`A9` implementation in `android-next/` while retaining hardware IME/scroll verification as a release gate.

@@ -24,7 +24,7 @@
         "next/src-tauri/src/library.rs"
       ],
       "legacyAndroidBaseline": "available",
-      "androidNextStatus": "partial-readonly",
+      "androidNextStatus": "a0-prototype",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -32,8 +32,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "Alpha.29 supports hosted/checkpoint read-only browse; needs local SQLite browse, full Next filters, Trash, and multi-workspace switching."
+      "evidence": [
+        "android-next/MainActivity.kt Compose LazyColumn cursor-paginated library list",
+        "A0BenchmarkTest: 1,000-note workspace cold1000Ms=1261ms on Vaultor_API36"
+      ],
+      "gap": "A0 prototype browses local notes; needs collection/tag/type filters, Trash view, and hosted/offline workspace switching (A1-A3)."
     },
     {
       "id": "collections",
@@ -111,7 +114,7 @@
         "next/src-tauri/src/editing.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "a0-prototype",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -119,8 +122,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "Alpha.29 uses read-only reader/render.js; no editable Tiptap WebView or durable draft/save."
+      "evidence": [
+        "node android-next/editor/test-editor.mjs PASSED",
+        "A0ComposeEditorTest PASSED on Vaultor_API36 (corpus round-trip, colors, Undo, sendStringSync, save/reopen)"
+      ],
+      "gap": "A0 prototype edits & saves locally with basic toolbar; full formatting menus, live draft conflict UX, and hosted direct editing land in A2-A4."
     },
     {
       "id": "slash",
@@ -925,7 +931,7 @@
         "next/src-tauri/src/highlights.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "a0-prototype",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -933,8 +939,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A5",
-      "evidence": [],
-      "gap": "mobile/reader/render.js only renders generic <mark>; no ManagedHighlight/ManagedTextColor schema, palette sheet, or last-color split button."
+      "evidence": [
+        "android-next/editor/test-editor.mjs ManagedHighlight + ManagedTextColor PASSED",
+        "A0ComposeEditorTest: highlight:blue + textStyle:red + color swatch sheet PASSED on Vaultor_API36"
+      ],
+      "gap": "Needs custom hex picker, workspace color aliases, recent colors, and full dark/OLED contrast polish in A2/A5."
     },
     {
       "id": "highlights-browser",
@@ -969,7 +978,7 @@
         "frontend/src/next/WritingSettings.tsx"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "a0-spike",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -977,8 +986,10 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A5",
-      "evidence": [],
-      "gap": "Requires Android :writing isolated service process for harper-core 3.2.0, IME-safe decorations, single-undo suggestions, and hosted workspace vocabulary sync."
+      "evidence": [
+        "A0QualificationTest::a0_s4 PASSED on Vaultor_API36 (VaultorWritingService :writing process checkMs=4669, 233809KiB->0 reclaimed on shutdown)"
+      ],
+      "gap": "Service lifecycle proved; needs live paragraph decorations, manual full-note review UI, personal/workspace dictionaries, and ignores (A5)."
     },
     {
       "id": "host-multi-workspace",
@@ -987,11 +998,12 @@
       "capability": "Multi-workspace Rust host catalog, explicit workspace grants, and independent desktop active switching",
       "desktopSource": [
         "next/src-tauri/src/host.rs",
-        "next/src-tauri/src/host/mobile.rs",
+        "next/src-tauri/src/host/catalog.rs",
+        "next/src-tauri/src/worker.rs",
         "next/src-tauri/src/desktop_host.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "backend-implemented",
       "applicability": {
         "local": "n/a",
         "hosted": "required",
@@ -999,8 +1011,11 @@
         "androidHost": "required"
       },
       "targetMilestone": "A3",
-      "evidence": [],
-      "gap": "host/mobile.rs currently binds single host.workspace and desktop main.rs stops hosting on switch; needs persistent catalog + OwnerPool (AN-BE-002)."
+      "evidence": [
+        "AN-BE-002 OwnerPool + HostCatalog + WorkspacePermissions + /api/next/v2/{capabilities,workspaces,workspaces/{workspace}/changes}",
+        "cargo test --no-default-features --features host --lib host::tests + worker::tests"
+      ],
+      "gap": "Rust multi-workspace OwnerPool/HostCatalog/permissions implemented & unit tested; desktop UI integration and Android Connected Gateway UI follow in A3."
     },
     {
       "id": "android-host",
@@ -1012,7 +1027,7 @@
         "next/src-tauri/src/host/access/automatic.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "a0-spike",
       "applicability": {
         "local": "n/a",
         "hosted": "n/a",
@@ -1020,8 +1035,10 @@
         "androidHost": "required"
       },
       "targetMilestone": "A6",
-      "evidence": [],
-      "gap": "Requires Android HostService foreground lifecycle, Keystore-sealed CA/leaf issuance, NsdManager advertisement, pairing/grants UI, and Windows client integration (AN-BE-005)."
+      "evidence": [
+        "A0QualificationTest::a0_s5 PASSED on Vaultor_API36 (VaultorHostService foreground TLS + pinned HTTPS GET /api/access/host)"
+      ],
+      "gap": "A0 TLS foreground service spike passed; needs Android Keystore CA key sealing, NsdManager advertisement, pairing/grant UI, and cross-device soak in A6 (AN-BE-005)."
     },
     {
       "id": "offline-connected-editing",

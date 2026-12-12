@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(path.join(here, '../../mobile/package.json'));
+const { JSDOM } = require('jsdom');
+
+// Ensure bundle compiles cleanly first
+await import('./build.mjs');
+
+const dom = new JSDOM(await readFile(path.join(here, '../app/src/main/assets/editor.html'), 'utf8'), {
+  runScripts: 'outside-only',
+  url: 'https://appassets.androidplatform.net/assets/editor.html',
+});
+const messages = [];
+dom.window.requestAnimationFrame = fn => setTimeout(fn, 0);
+dom.window.cancelAnimationFrame = id => clearTimeout(id);
+dom.window.VaultorEditorHost = {
+  postMessage: raw => messages.push(JSON.parse(raw)),
+};
+const bundle = await readFile(path.join(here, '../app/src/main/assets/editor.js'), 'utf8');
+dom.window.eval(bundle);
+
+assert.equal(messages[0]?.type, 'ready');
+
+const corpus = JSON.parse(
+  await readFile(path.join(here, '../../docs/handoffs/vaultor-android-next/fixtures/canonical-note-corpus-v1.json'), 'utf8'),
+);
+
+// 1. Canonical rich-text note round-trip
+const canonical = corpus.notes[0];
+dom.window.VaultorEditor.load(canonical.id, canonical.content, true);
+const loadedMsg = messages.filter(m => m.type === 'loaded').at(-1);
+assert.equal(loadedMsg.valid, true);
+
+const roundTripped = JSON.parse(JSON.stringify(dom.window.VaultorEditor.getJSON()));
+assert.equal(roundTripped.type, 'doc');
+assert.ok(roundTripped.content.length >= canonical.content.content.length);
+assert.deepEqual(
+  roundTripped.content.slice(0, canonical.content.content.length).map(n => n.type),
+  canonical.content.content.map(n => n.type),
+);
+const markParagraph = roundTripped.content[2];
+const hlNode = markParagraph.content.find(n => n.marks?.some(m => m.type === 'highlight' && m.attrs?.color === 'yellow'));
+assert.equal(hlNode.marks[0].attrs.id, '22222222-2222-4222-8222-222222222201');
+const dualMarkNode = markParagraph.content.find(n => n.marks?.some(m => m.type === 'textStyle' && m.attrs?.color === 'blue'));
+assert.ok(dualMarkNode.marks.some(m => m.type === 'highlight' && m.attrs?.color === '#a7f3d0'));
+const tableNode = roundTripped.content.find(n => n.type === 'table');
+assert.equal(tableNode.attrs.tableId, '44444444-4444-4444-8444-444444444401');
+assert.equal(tableNode.attrs.columnIds.length, 2);
+const imgNode = roundTripped.content.find(n => n.type === 'image');
+assert.equal(imgNode.attrs.resourceId, '66666666-6666-4666-8666-666666666601');
+assert.equal(imgNode.attrs.width, 75);
+
+// 2. Formatting, colors, and Undo/Redo commands
+dom.window.VaultorEditor.load('edit-test', {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello world' }] }],
+}, true);
+// Select "world" (positions 7..12 inside paragraph starting at 1)
+dom.window.VaultorEditor.setTextSelection(7, 12);
+assert.equal(dom.window.VaultorEditor.command('highlight', 'green'), true);
+assert.equal(dom.window.VaultorEditor.command('textColor', 'red'), true);
+const edited = dom.window.VaultorEditor.getJSON();
+const coloredSpan = edited.content[0].content.find(n => n.text === 'world');
+assert.ok(coloredSpan.marks.some(m => m.type === 'highlight' && m.attrs.color === 'green'));
+assert.ok(coloredSpan.marks.some(m => m.type === 'textStyle' && m.attrs.color === 'red'));
+assert.equal(dom.window.VaultorEditor.command('undo'), true);
+const afterUndo = dom.window.VaultorEditor.getJSON();
+assert.ok(!afterUndo.content[0].content.some(n => n.marks?.some(m => m.type === 'textStyle')));
+
+// 3. Unknown future node refusal (never strip silently)
+const unknownNote = corpus.notes[1];
+dom.window.VaultorEditor.load(unknownNote.id, unknownNote.content, true);
+const errMsg = messages.at(-1);
+assert.equal(errMsg.type, 'contentError');
+assert.equal(errMsg.noteId, unknownNote.id);
+
+console.log('PASSED android-next editor bundle: canonical round-trip, color marks, undo, and unknown-node safety');

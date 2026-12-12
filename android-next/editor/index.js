@@ -1,0 +1,350 @@
+import { Editor, Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import Highlight from '@tiptap/extension-highlight';
+import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import { createLowlight, common } from 'lowlight';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+
+const PRESETS = {
+  yellow: ['#fde68a', '#854d0e'],
+  green: ['#bbf7d0', '#166534'],
+  blue: ['#bfdbfe', '#1d4ed8'],
+  red: ['#fecaca', '#b91c1c'],
+  orange: ['#fed7aa', '#9a3412'],
+  purple: ['#e9d5ff', '#7e22ce'],
+  pink: ['#fbcfe8', '#9d174d'],
+  gray: ['#e5e7eb', '#4b5563'],
+};
+
+function colorValue(value, kind) {
+  if (typeof value !== 'string') return null;
+  if (Object.hasOwn(PRESETS, value)) return PRESETS[value][kind === 'highlight' ? 0 : 1];
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : null;
+}
+
+const parseColor = (el, kind) => {
+  const value = el.getAttribute('data-color');
+  return colorValue(value, kind) ? value : null;
+};
+
+const storedAttribute = name => ({
+  default: null,
+  parseHTML: el => el.getAttribute(name),
+  renderHTML: () => ({}),
+});
+
+export const ManagedHighlight = Highlight.extend({
+  addAttributes() {
+    return {
+      color: { default: null, parseHTML: el => parseColor(el, 'highlight'), renderHTML: () => ({}) },
+      id: storedAttribute('data-highlight-id'),
+      highlightId: storedAttribute('data-legacy-highlight-id'),
+      createdAt: storedAttribute('data-highlight-created-at'),
+    };
+  },
+  renderHTML({ mark }) {
+    const color = colorValue(mark.attrs.color, 'highlight');
+    return ['mark', {
+      ...(color && { 'data-color': mark.attrs.color, style: 'background-color:' + color + ';color:#171717' }),
+      ...(mark.attrs.id && { 'data-highlight-id': mark.attrs.id }),
+      ...(mark.attrs.highlightId && { 'data-legacy-highlight-id': mark.attrs.highlightId }),
+      ...(mark.attrs.createdAt && { 'data-highlight-created-at': mark.attrs.createdAt }),
+    }, 0];
+  },
+}).configure({ multicolor: true });
+
+export const ManagedTextColor = Mark.create({
+  name: 'textStyle',
+  priority: 90,
+  addAttributes() {
+    return { color: { default: null, parseHTML: el => parseColor(el, 'text') } };
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-color]', getAttrs: el => (parseColor(el, 'text') ? null : false) }];
+  },
+  renderHTML({ mark }) {
+    const color = colorValue(mark.attrs.color, 'text');
+    const dark = colorValue(mark.attrs.color, 'highlight');
+    const style = color && '--next-font-color:' + color + ';--next-font-color-dark:' + dark;
+    return ['span', color ? { 'data-color': mark.attrs.color, class: 'next-font-color', style } : {}, 0];
+  },
+});
+
+export const WorkspaceTable = Table.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      tableId: { default: null, rendered: false },
+      columnIds: { default: null, rendered: false },
+      sourceResourceId: {
+        default: null,
+        parseHTML: el => el.getAttribute('data-source-resource-id'),
+        renderHTML: attrs => (attrs.sourceResourceId ? { 'data-source-resource-id': attrs.sourceResourceId } : {}),
+      },
+      sourceResourceTitle: {
+        default: null,
+        parseHTML: el => el.getAttribute('data-source-resource-title'),
+        renderHTML: attrs => (attrs.sourceResourceTitle ? { 'data-source-resource-title': attrs.sourceResourceTitle } : {}),
+      },
+      sourceResourceType: {
+        default: null,
+        parseHTML: el => el.getAttribute('data-source-resource-type'),
+        renderHTML: attrs => (attrs.sourceResourceType ? { 'data-source-resource-type': attrs.sourceResourceType } : {}),
+      },
+    };
+  },
+}).configure({ resizable: false });
+
+export const ManagedImage = Node.create({
+  name: 'image',
+  group: 'block',
+  atom: true,
+  draggable: false,
+  addAttributes() {
+    return {
+      resourceId: { default: null },
+      alt: { default: '' },
+      caption: { default: '' },
+      width: { default: 100 },
+      alignment: { default: 'center' },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'figure[data-vaultor-image]', getAttrs: el => ({ resourceId: el.getAttribute('data-vaultor-image') }) }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['figure', mergeAttributes({ 'data-vaultor-image': HTMLAttributes.resourceId }, HTMLAttributes), ['figcaption', HTMLAttributes.caption || HTMLAttributes.alt || 'Image']];
+  },
+});
+
+export const ResourceLinkExtension = Node.create({
+  name: 'resourceLink',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return {
+      resourceId: { default: null },
+      label: { default: null },
+      type: { default: 'note' },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-resource-id]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['span', mergeAttributes({ 'data-resource-id': HTMLAttributes.resourceId, class: 'resource-link' }), HTMLAttributes.label || 'Link'];
+  },
+});
+
+const SYMBOL_RULES = [
+  { re: /->$/, replace: '→ ' },
+  { re: /=>$/, replace: '⇒ ' },
+  { re: /<-$/, replace: '← ' },
+  { re: /<=$/, replace: '≤ ' },
+  { re: />=$/, replace: '≥ ' },
+  { re: /!=$/, replace: '≠ ' },
+  { re: /\.\.\.$/, replace: '… ' },
+  { re: /--$/, replace: '— ' },
+];
+
+const SymbolSystemExtension = Extension.create({
+  name: 'symbolSystem',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('symbolSystem'),
+        props: {
+          handleTextInput(view, from, to, text) {
+            if (text !== ' ') return false;
+            const resolved = view.state.doc.resolve(from);
+            if (resolved.parent.type.spec.code) return false;
+            const before = resolved.parent.textContent.slice(0, resolved.parentOffset);
+            for (const rule of SYMBOL_RULES) {
+              const m = rule.re.exec(before);
+              if (m) {
+                const start = resolved.start() + m.index;
+                view.dispatch(view.state.tr.insertText(rule.replace, start, to));
+                return true;
+              }
+            }
+            return false;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+const lowlight = createLowlight(common);
+
+function sendNative(msg) {
+  if (typeof window !== 'undefined' && window.VaultorEditorHost && typeof window.VaultorEditorHost.postMessage === 'function') {
+    window.VaultorEditorHost.postMessage(JSON.stringify(msg));
+  }
+}
+
+export function createVaultorEditor(element, options = {}) {
+  let currentNoteId = '';
+  let contentError = false;
+  let editable = true;
+  const emit = options.onMessage || sendNative;
+
+  const editor = new Editor({
+    element,
+    enableContentCheck: true,
+    onContentError: ({ editor: ed }) => {
+      contentError = true;
+      ed.setEditable(false, false);
+      emit({ type: 'contentError', noteId: currentNoteId });
+    },
+    extensions: [
+      StarterKit.configure({
+        codeBlock: false,
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
+        link: { openOnClick: false },
+      }),
+      CodeBlockLowlight.configure({ lowlight }),
+      WorkspaceTable,
+      TableRow,
+      TableCell,
+      TableHeader,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      ManagedHighlight,
+      ManagedTextColor,
+      ManagedImage,
+      ResourceLinkExtension,
+      SymbolSystemExtension,
+    ],
+    content: options.content || { type: 'doc', content: [{ type: 'paragraph' }] },
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (transaction.docChanged && !contentError) {
+        emit({
+          type: 'changed',
+          noteId: currentNoteId,
+          content: ed.getJSON(),
+          composing: Boolean(ed.view?.composing),
+        });
+      }
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      const sel = ed.state.selection;
+      emit({
+        type: 'selection',
+        noteId: currentNoteId,
+        empty: sel.empty,
+        canColor: ed.isEditable && !ed.view?.composing && sel instanceof TextSelection && !sel.empty && !ed.isActive('codeBlock'),
+        marks: {
+          bold: ed.isActive('bold'),
+          italic: ed.isActive('italic'),
+          underline: ed.isActive('underline'),
+          strike: ed.isActive('strike'),
+          code: ed.isActive('code'),
+          highlight: ed.getAttributes('highlight')?.color || null,
+          textColor: ed.getAttributes('textStyle')?.color || null,
+        },
+        composing: Boolean(ed.view?.composing),
+      });
+    },
+  });
+
+  if (editor.view?.dom) {
+    editor.view.dom.addEventListener('compositionstart', () => {
+      editor.view.dom.classList.add('writing-composing');
+      emit({ type: 'composition', active: true });
+    });
+    editor.view.dom.addEventListener('compositionend', () => {
+      editor.view.dom.classList.remove('writing-composing');
+      emit({ type: 'composition', active: false });
+    });
+  }
+
+  const controller = {
+    load(noteId, content, isEditable = true) {
+      currentNoteId = noteId || '';
+      contentError = false;
+      editable = Boolean(isEditable);
+      try {
+        editor.commands.setContent(content, { emitUpdate: false });
+        if (!contentError) {
+          editor.setEditable(editable, false);
+        }
+        emit({ type: 'loaded', noteId: currentNoteId, valid: !contentError });
+      } catch (err) {
+        contentError = true;
+        editor.setEditable(false, false);
+        emit({ type: 'contentError', noteId: currentNoteId, detail: String(err) });
+      }
+    },
+    setEditable(next) {
+      editable = Boolean(next);
+      if (!contentError) editor.setEditable(editable, false);
+    },
+    setTheme(theme) {
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.theme = ['light', 'dark', 'oled'].includes(theme) ? theme : 'light';
+      }
+    },
+    getJSON() {
+      return editor.getJSON();
+    },
+    setTextSelection(from, to) {
+      return editor.commands.setTextSelection({ from, to });
+    },
+    focus() {
+      return editor.commands.focus();
+    },
+    command(name, arg) {
+      if (contentError) return false;
+      const chain = editor.chain().focus();
+      switch (name) {
+        case 'undo': return editor.commands.undo();
+        case 'redo': return editor.commands.redo();
+        case 'bold': return chain.toggleBold().run();
+        case 'italic': return chain.toggleItalic().run();
+        case 'underline': return chain.toggleUnderline().run();
+        case 'strike': return chain.toggleStrike().run();
+        case 'code': return chain.toggleCode().run();
+        case 'bulletList': return chain.toggleBulletList().run();
+        case 'orderedList': return chain.toggleOrderedList().run();
+        case 'taskList': return chain.toggleTaskList().run();
+        case 'blockquote': return chain.toggleBlockquote().run();
+        case 'codeBlock': return chain.toggleCodeBlock().run();
+        case 'heading': return chain.toggleHeading({ level: Number(arg) || 1 }).run();
+        case 'paragraph': return chain.setParagraph().run();
+        case 'horizontalRule': return chain.setHorizontalRule().run();
+        case 'highlight': {
+          if (!arg) return chain.unsetMark('highlight').run();
+          if (!colorValue(arg, 'highlight')) return false;
+          const id = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'hl-' + Date.now();
+          return chain.setMark('highlight', { color: arg, id, highlightId: null, createdAt: new Date().toISOString() }).run();
+        }
+        case 'textColor': {
+          if (!arg) return chain.unsetMark('textStyle').run();
+          if (!colorValue(arg, 'text')) return false;
+          return chain.setMark('textStyle', { color: arg }).run();
+        }
+        case 'clearFormatting': return chain.unsetAllMarks().run();
+        default: return false;
+      }
+    },
+    destroy() {
+      editor.destroy();
+    },
+  };
+
+  return { editor, controller };
+}
+
+if (typeof document !== 'undefined') {
+  const root = document.getElementById('editor-root');
+  if (root) {
+    const { controller } = createVaultorEditor(root);
+    window.VaultorEditor = controller;
+    sendNative({ type: 'ready' });
+  }
+}
