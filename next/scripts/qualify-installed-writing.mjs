@@ -133,7 +133,10 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
 
   await typing('typing-opted-in-idle');
   await selectText();
-  await evaluate(`window.__inspectorEditor = document.querySelector(${selector})`);
+  assert.equal(await evaluate(`(() => {
+    window.__inspectorEditor = document.querySelector(${selector});
+    return Boolean(window.__inspectorEditor);
+  })()`),true,'Capture the existing editor identity inside WebView2');
   const metrics=(width,height)=>app().send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   const placement=value=>eventually(()=>evaluate(`document.querySelector(${JSON.stringify(review)})?.dataset.placement===${JSON.stringify(value)}`),value+' inspector placement');
   await metrics(1280,820);
