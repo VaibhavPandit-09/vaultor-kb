@@ -156,7 +156,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     return {x:bounds.left+bounds.width/2,y:bounds.top+90};
   })()`);
   await app().send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
-  await app().send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+48,y,buttons:1});
+  await app().send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+48,y,button:'left',buttons:1,pointerType:'mouse'});
   await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',x:x+48,y,button:'left',buttons:0,clickCount:1});
   await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(resizer)}).getAttribute('aria-valuenow')==='400'`),'pointer resize');
   await app().send('Emulation.setEmulatedMedia',{features:[]});
