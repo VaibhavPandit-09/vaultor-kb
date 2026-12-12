@@ -1,0 +1,62 @@
+name: Capture Vaultor Windows UX baseline
+on:
+  push:
+    branches: [codex/vaultor-windows-ux-v2]
+    paths: [.github/workflows/vaultor-windows-ux-v2-baseline.yml, docs/desktop/windows-ux-v2/capture-baseline.mjs]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Capture installed 0.29.4 with synthetic data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Hosted Windows only' }
+          $source = 'dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85'
+          $sha = '5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'
+          $installer = 'Vaultor-Next-0.29.4-windows-x64-setup.exe'
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-ux-baseline'
+          New-Item -ItemType Directory $fixture | Out-Null
+          Invoke-WebRequest "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.4/$installer" -OutFile (Join-Path $fixture 'first.exe')
+          if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Installer digest mismatch' }
+          @{version='0.29.4'; tag='v0.29.4'; installer=$installer; sha256=$sha; sourceCommit=$source} |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
+          $harness = 'next/scripts/qualify-windows.mjs'
+          $inputScript = ((git show "${source}:$harness") -join "`n") + "`n"
+          $anchor = 'if (expectedInstallerHash) {' + "`n" + "  if (expectedVersion === '0.29.4'"
+          if (!$inputScript.Contains($anchor)) { throw 'Installed harness entry point changed' }
+          $script = $inputScript.Insert($inputScript.IndexOf($anchor), @'
+          const {captureBaseline} = await import('../../docs/desktop/windows-ux-v2/capture-baseline.mjs');
+          await captureBaseline({app:()=>app,request,eventually,doc,directory:process.env.VAULTOR_BASELINE_SCREENSHOTS,restart:async()=>{
+            await quitNext();
+            app=await attach(exe);
+            await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'restarted disposable Library');
+          }});
+          await quitNext();
+          await uninstallNext();
+          process.exit(0);
+          '@ + "`n")
+          [IO.File]::WriteAllText((Join-Path $PWD $harness), $script)
+          $env:VAULTOR_BASELINE_SCREENSHOTS = Join-Path $env:RUNNER_TEMP 'vaultor-baseline-screenshots'
+          node $harness fresh $fixture $sha 0.29.4 $source
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline capture did not finish' }
+      - name: Retain only synthetic WebView screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vaultor-windows-0294-baseline
+          path: |
+            ${{ runner.temp }}/vaultor-baseline-screenshots/*.png
+            ${{ runner.temp }}/vaultor-baseline-screenshots/geometry.json
+          if-no-files-found: error
+          retention-days: 14
