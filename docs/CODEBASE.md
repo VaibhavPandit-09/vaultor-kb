@@ -1392,3 +1392,7 @@ Carried the shipped 0.29.2 installed-version disclosure, bundled notes, and hist
 ### 2026-12-12 — Windows installation controls
 
 Application and Storage uses visible native Check for updates and Update and restart buttons. The installed release notes and adjacent Advanced hosting settings use native full-row disclosures with a persistent state chevron, keyboard focus, and reduced-motion support. Hosting start and stop use the same visible button treatment. Update trust, asynchronous actions, and notes content are unchanged.
+
+### 2026-12-12 — Opt-in writing review and vocabulary
+
+The writing frontend stores on-demand opt-in, dialect, and heading/table choices in the verified profile preference. Opening managed or linked content does not start Harper. The review closes on opt-out or editor context change. Dictionary operations use the exact personal or current-workspace scope without starting the engine. Ignoring or clearing a finding uses the backend note identity and context hash, leaving editor transactions and undo unchanged. Profile and note boundaries are tested with mocked IPC. Native Windows WebView2, typing/DPI validation, and the over-budget active worker footprint remain release gates.

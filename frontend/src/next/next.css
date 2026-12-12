@@ -281,3 +281,10 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
     transition:transform var(--motion-interaction) var(--motion-ease);
   }
 }
+
+.next-writing-dictionary { display:grid; gap:8px; }
+.next-writing-dictionary form, .next-writing-dictionary li { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.next-writing-dictionary input { border:1px solid var(--border-strong); border-radius:8px; padding:6px 8px; min-width:0; background:var(--surface-2); }
+.next-writing-dictionary :is(input, select):focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+.next-writing-dictionary li { padding:4px 0; border-block-end:1px solid var(--border-subtle); }
+.next-writing-dictionary li span { overflow-wrap:anywhere; }

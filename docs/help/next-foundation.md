@@ -278,4 +278,6 @@ Open **Highlights** in the desktop toolbar. Search the saved excerpts or filter 
 
 ## Review writing on demand
 
-In a managed note, open **Note formatting → Review writing**. Choose a dictionary dialect and select **Check note**. Use **Check current paragraph** to limit the review to the paragraph where you left the cursor. Larger notes can be reviewed one section at a time. Select a suggestion to apply it, and use Undo in the editor to revert it. Closing the review requests worker shutdown. Linked Markdown does not offer this command.
+Writing review is off by default. Turn it on in **Settings → Writing Assistant**. Set the default dialect and choose whether to check headings and tables. Add or remove words in the Personal dictionary for this installation or the Current workspace dictionary for that workspace.
+
+In a managed note, open **Note formatting → Review writing**. Choose a dictionary dialect and select **Check note**. Use **Check current paragraph** to limit the review to the paragraph where you left the cursor. Larger notes can be reviewed one section at a time. Select a suggestion to apply it, and use Undo in the editor to revert it. Use **Ignore** to hide a finding in this note or **Clear ignored findings for this note** to show those findings on the next check. Closing the review requests worker shutdown. Linked Markdown does not offer this command.

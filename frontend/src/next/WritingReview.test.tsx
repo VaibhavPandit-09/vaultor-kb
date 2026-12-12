@@ -82,3 +82,33 @@ it('drops a result that arrives during composition even if text has not changed 
   expect(editor.getText()).toBe('Draft text.');
  }finally{mounted.unmount();editor.destroy();}
 });
+
+it('uses the saved review preferences and persists note-scoped ignores without editing the document',async()=>{
+ invoke.mockClear();
+ const editor=new Editor({extensions:[StarterKit],content:'<p>A sentnce.</p>'});
+ invoke.mockImplementation(async (_command,{request})=>{
+  if(request.op!=='check')return {};
+  return {noteId:request.note_id,documentRevision:request.document_revision,checkEpoch:request.check_epoch,
+   hasMore:false,truncated:false,lints:[{
+    id:'typo',problemText:'sentnce',contextHash:'saved-context',message:'Check spelling',suggestions:[],
+   }]};
+ });
+ const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}
+  preferences={{mode:'reviewOnly',dialect:'indian',checkTables:false,checkHeadings:false}} close={()=>{}}/></EscapeManagerProvider>);
+ try{
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Check note'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Ignore “sentnce” in this note'}));
+  expect(await screen.findByText('Finding ignored in this note.')).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith('writing',{request:expect.objectContaining({op:'check',dialect:'indian',check_tables:false,check_headings:false})});
+  expect(invoke).toHaveBeenCalledWith('writing',{request:{op:'ignoreLint',resource_id:'fixture',context_hash:'saved-context'}});
+  expect(screen.queryByText('Check spelling')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Clear ignored findings for this note'}));
+  expect(await screen.findByText('Ignored findings cleared. Run the review again.')).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith('writing',{request:{op:'clearIgnored',resource_id:'fixture'}});
+  expect(editor.getText()).toBe('A sentnce.');
+ }finally{
+  mounted.unmount();
+  editor.destroy();
+ }
+});
