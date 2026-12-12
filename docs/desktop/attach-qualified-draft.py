@@ -12,7 +12,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 REPO = 'VaibhavPandit-09/vaultor-kb'
 VERSION = '0.29.4'
-SOURCE = 'e36c6b9992fa6bde55bcd97d8471a76f9cc7a0b4'
+SOURCE = 'dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85'
 NOTES = '0f72f21f4b70080c858e5884fa4e68e2d8c023c11d76a38da03cbde9aac6e5ef'
 INSTALLER = f'Vaultor-Next-{VERSION}-windows-x64-setup.exe'
 ASSETS = {INSTALLER, INSTALLER + '.sig', 'SHA256SUMS', 'verification-manifest.json'}
