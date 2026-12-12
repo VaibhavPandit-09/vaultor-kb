@@ -32,7 +32,10 @@ jobs:
           @{version='0.29.4'; tag='v0.29.4'; installer=$installer; sha256=$sha; sourceCommit=$source} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
           $harness = 'next/scripts/qualify-windows.mjs'
+          git fetch --no-tags --depth=1 origin $source
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned release source fetch failed' }
           $inputScript = ((git show "${source}:$harness") -join "`n") + "`n"
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned release harness read failed' }
           $anchor = 'if (expectedInstallerHash) {' + "`n" + "  if (expectedVersion === '0.29.4'"
           if (!$inputScript.Contains($anchor)) { throw 'Installed harness entry point changed' }
           $script = $inputScript.Insert($inputScript.IndexOf($anchor), @'
