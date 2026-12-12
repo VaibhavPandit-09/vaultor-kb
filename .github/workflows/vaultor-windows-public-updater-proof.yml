@@ -1,0 +1,85 @@
+name: Verify live Vaultor 0.29.3 Windows update
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-public-updater-proof.yml]
+permissions:
+  contents: read
+jobs:
+  public-update:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'f8b726eed60f058ab533ca9a18f4c919d9f22813' &&
+      github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Use Settings in the exact 0.29.3 installation on the live public route
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
+              (Test-Path Env:HTTPS_PROXY) -or (Test-Path Env:HTTP_PROXY) -or (Test-Path Env:ALL_PROXY)) {
+            throw 'Expected hosted Windows using its ordinary public route'
+          }
+          $source = '33300c746c3eb69a9e77e2ace5b7b81ffa70493c'
+          $sha = '526fb34cfdb841b0501cf6236cd56354b19eb77462bca0c9f79e97daa8ea1d57'
+          $predecessor = 'Vaultor-Next-0.29.3-windows-x64-setup.exe'
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-public-proof'
+          New-Item -ItemType Directory $fixture | Out-Null
+          $root = $PWD
+          git clone --no-checkout --filter=blob:none https://github.com/VaibhavPandit-09/vaultor-kb.git (Join-Path $fixture 'source')
+          if ($LASTEXITCODE -ne 0) { throw 'Public harness source clone failed' }
+          Push-Location (Join-Path $fixture 'source')
+          try {
+            git config core.autocrlf false
+            git checkout --detach $source
+            if ($LASTEXITCODE -ne 0) { throw 'Pinned 0.29.3 harness checkout failed' }
+            git apply --unidiff-zero (Join-Path $root 'docs/desktop/public-updater-qualification/stock-0293.patch')
+            if ($LASTEXITCODE -ne 0) { throw 'Public harness patch failed' }
+            $url = "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.3/$predecessor"
+            Invoke-WebRequest $url -OutFile (Join-Path $fixture 'first.exe')
+            if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Official 0.29.3 installer digest mismatch' }
+            @{version='0.29.3'; tag='v0.29.3'; installer=$predecessor; sha256=$sha; sourceCommit=$source} |
+              ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
+            $env:VAULTOR_VERIFY_PUBLIC_TRANSITION = 'true'
+            $env:VAULTOR_STOCK_CANDIDATE_SHA256 = '5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'
+            node next/scripts/qualify-windows.mjs fresh $fixture $sha 0.29.3 $source
+            if ($LASTEXITCODE -ne 0) { throw 'The stock app did not complete the live public transition' }
+          } finally {
+            Pop-Location
+          }
+      - name: Record public HTTP response and redirect hosts from Windows
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = 'VaibhavPandit-09/vaultor-kb'
+          $items = @(
+            @{label='catalog'; url="https://api.github.com/repos/$repo/releases?per_page=30"},
+            @{label='manifest'; url="https://github.com/$repo/releases/download/v0.29.4/vaultor-next-windows-update.json"; sha='e009ce161c0a2e292a252f0b51adad0fd3fd0307c941d38cc6ce39378813d9bf'},
+            @{label='installer'; url="https://github.com/$repo/releases/download/v0.29.4/Vaultor-Next-0.29.4-windows-x64-setup.exe"; sha='5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'}
+          )
+          foreach ($item in $items) {
+            $body = Join-Path $env:RUNNER_TEMP ($item.label + '.payload')
+            $headers = "$body.headers"
+            Write-Output $item.label
+            curl.exe --silent --show-error --fail --max-time 90 --max-redirs 5 --location --user-agent Vaultor-Next-Windows-Updater --dump-header $headers --output $body $item.url
+            $status = $LASTEXITCODE
+            foreach ($line in (Get-Content $headers)) {
+              if ($line -match '^location:\s*https://([^/]+)') { Write-Output ('Redirect host: '+$Matches[1]) }
+              elseif ($line -match '^(HTTP/|Content-Type:|Content-Encoding:|Content-Length:|Transfer-Encoding:|Cache-Control:|Age:|X-Cache:)') { Write-Output $line }
+            }
+            if ($status -ne 0) { throw "Public HTTP probe failed for $($item.label) with Curl exit $status" }
+            $digest = (Get-FileHash $body).Hash.ToLowerInvariant()
+            Write-Output "$($item.label) bytes $((Get-Item $body).Length) SHA-256 $digest"
+            if ($item.sha -and $digest -cne $item.sha) { throw "Public digest differs for $($item.label)" }
+          }

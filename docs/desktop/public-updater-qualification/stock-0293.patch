@@ -1,0 +1,76 @@
+--- a/next/scripts/qualify-windows.mjs
++++ b/next/scripts/qualify-windows.mjs
+@@ -24,0 +25,13 @@
++const verifyPublicTransition = process.env.VAULTOR_VERIFY_PUBLIC_TRANSITION === 'true';
++const stockCandidateDigest = process.env.VAULTOR_STOCK_CANDIDATE_SHA256;
++if (verifyPublicTransition) {
++  assert.match(stockCandidateDigest ?? '', /^[0-9a-f]{64}$/);
++  assert.equal(stockCandidateDigest,'5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f');
++  assert.equal(predecessor,'fresh');
++  assert.equal(expectedVersion,'0.29.3');
++  assert.equal(expectedInstallerHash,'526fb34cfdb841b0501cf6236cd56354b19eb77462bca0c9f79e97daa8ea1d57');
++  assert.equal(sourceCommit,'33300c746c3eb69a9e77e2ace5b7b81ffa70493c');
++  assert(!verifyOfflineNotes && process.env.VAULTOR_VERIFY_PUBLIC_FEED !== 'true');
++  assert(!Object.keys(process.env).some(key => /^(https?_proxy|all_proxy|vaultor_qualification_update_port)$/i.test(key)),
++    'A public updater check must use the runner’s ordinary network route');
++}
+@@ -585 +598 @@
+-if (expectedInstallerHash) {
++if (expectedInstallerHash && !verifyPublicTransition) {
+@@ -672,0 +686 @@
++if (!verifyPublicTransition) {
+@@ -677,0 +692 @@
++}
+@@ -687,0 +703 @@
++const targetVersion = verifyPublicTransition ? '0.29.4' : '0.28.1';
+@@ -689 +705 @@
+-  const section = document.querySelector('section[aria-label="Release notes for 0.28.1"]');
++  const section = document.querySelector('section[aria-label="Release notes for ${targetVersion}"]');
+@@ -697,0 +714,21 @@
++if (verifyPublicTransition) {
++  await eventually(() => clickButton('Check for updates'), 'stock check from installed Windows Settings');
++  const visibleStatus = () => app.evaluate(`document.querySelector('.next-installation-controls div[role=status]')?.textContent`);
++  const deadline = Date.now()+120_000;
++  let offer;
++  let status;
++  do {
++    status=await visibleStatus();
++    if(status && !status.startsWith('Checking for a signed Windows update')) {
++      offer=await readOffer();
++      break;
++    }
++    await delay(250);
++  } while(Date.now()<deadline);
++  assert(offer?.canInstall, 'Stock Windows update check failed: '+(status ?? 'no status'));
++  console.log('Stock Windows Settings: '+status);
++  const repo = fileURLToPath(new URL('../..', import.meta.url));
++  const notes = execFileSync('git', ['show', 'dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85:docs/desktop/releases/v0.29.4.md'], {cwd:repo, encoding:'utf8'});
++  assert(offer.paragraphs.includes(notes));
++  assert(!offer.containsMarkup);
++} else {
+@@ -713,0 +751 @@
++}
+@@ -716,2 +754,6 @@
+-console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
+-console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
++if (verifyPublicTransition) {
++  console.log('Stock Windows Settings showed the exact public target notes.');
++} else {
++  console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
++  console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
++}
+@@ -737 +779,6 @@
+-assert.deepEqual(await app.invoke('next_update_info'),['0.28.1',true]);
++assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
++if (verifyPublicTransition) {
++  assert.equal(sha(await readFile(exe)), 'cc9df6111e6523eb053b0493cb7dbe597720becc4f11b4df744b8f387682601b',
++    'Updated executable must match the signed production image');
++}
++
+@@ -747,0 +795,4 @@
++if (verifyPublicTransition) {
++  console.log(JSON.stringify({predecessorInstallerSHA256:expectedInstallerHash, targetInstallerSHA256:stockCandidateDigest, targetVersion, stockSettingsUpdate:true,
++    exactPublicRoute:true, releaseNotesMatched:true, restartPreservedData:true}));
++} else {
+@@ -748,0 +800 @@
++}

@@ -1368,3 +1368,7 @@ The follow-on qualification workflow uses the exact published 0.29.0 installer a
 ### 2026-12-12 — Windows 0.29.4 stock updater qualification
 
 The release-ref stock updater proof installs the exact public 0.29.3 installer. It points that unmodified app at an isolated HTTPS fixture for 0.29.4, refuses altered update bytes, loads the canonical release notes, and checks restart and workspace preservation with the exact signed candidate. It then uses WebView2 automation to check a live Writing Assistant opt-in, measure two typing-pause-to-inline samples, and confirm worker shutdown after disabling. The fixture uses no signing inputs and never publishes a feed. Local validation checks the harness patch, Actions syntax and the loopback fixture with disposable inputs. The Windows run supplies the installed-app results.
+
+### 2026-12-12 — Check the Windows updater over the real public route
+
+A read-only hosted Windows check downloads the hash-pinned public 0.29.3 installer and exercises the installed Settings update action with ordinary public networking. No proxy override or feed stand-in is used. The harness records the user-visible result and checks the updated executable against the production qualification digest and the disposable workspace against its saved state. A separate Windows request records response types, lengths, encodings, cache headers and redirect hosts without logging signed redirect URLs. Linux patch application, JavaScript syntax and Actions validation passed before activation.
