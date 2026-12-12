@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'de9bd59192237166647f8ce7503d8292a6c60b29' &&
+      github.event.before == '25240242a63622500946f576b6114780fce21f27' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -190,8 +190,10 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
           $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
-          $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA 2>$null
-          if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
+          $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
+          $qualificationExit = $LASTEXITCODE
+          $qualification | Where-Object { $_.StartsWith('{"writingPhase"') -or $_.StartsWith('Installed Writing:') -or $_.StartsWith('Installed Live Writing:') } | Write-Output
+          if ($qualificationExit -ne 0) { throw 'Exact installer qualification failed' }
           if ($qualification -cnotcontains 'Installed Live Writing: debounced scoped inline findings, IME fencing, exact Undo, idle shutdown and active-worker opt-out.') {
             throw 'Installed live Writing Assistant evidence missing'
           }
