@@ -13,10 +13,10 @@ from threading import Lock
 import ssl
 
 REPO = "VaibhavPandit-09/vaultor-kb"
-VERSION = "0.29.1"
+VERSION = "0.29.2"
 INSTALLER = f"Vaultor-Next-{VERSION}-windows-x64-setup.exe"
 MANIFEST = "vaultor-next-windows-update.json"
-NOTES_HASH = "73dafbdea4dcbfaa612f95ad35e45dcdeb15dc5c7fd89e21a426081fbcb06869"
+NOTES_HASH = "25fe448128e4f8b694271ee4ba2f908280b9b4493271662ba54998a70b068391"
 DOWNLOAD = f"/{REPO}/releases/download/v{VERSION}/"
 
 
@@ -44,13 +44,14 @@ def main():
         "signature": signature.decode("ascii").strip(),
         "url": "https://github.com" + DOWNLOAD + INSTALLER,
     }})
+    manifest_bytes = (json.dumps(manifest, separators=(",", ":")) + "\n").encode()
     catalog = [dict(draft=False, prerelease=False, tag_name=f"v{VERSION}", body=body,
                     assets=[dict(name=MANIFEST, browser_download_url="https://github.com" + DOWNLOAD + MANIFEST)])]
     responses = {
         ("api.github.com", f"/repos/{REPO}/releases?per_page=30"):
             ("application/json", json.dumps(catalog).encode()),
         ("github.com", DOWNLOAD + MANIFEST):
-            ("application/json", json.dumps(manifest).encode()),
+            ("application/json", manifest_bytes),
         ("github.com", DOWNLOAD + INSTALLER):
             ("application/octet-stream", installer),
     }
@@ -111,6 +112,7 @@ def main():
 
     with LoopbackServer(("127.0.0.1", 0), Proxy) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
+        print("Staged updater feed SHA-256: " + hashlib.sha256(manifest_bytes).hexdigest(), flush=True)
         server.serve_forever()
 
 

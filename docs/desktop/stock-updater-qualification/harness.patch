@@ -5,11 +5,11 @@
 +const stockCandidateDigest = process.env.VAULTOR_STOCK_CANDIDATE_SHA256;
 +if (verifyStockUpdate) {
 +  assert.match(stockCandidateDigest ?? '', /^[0-9a-f]{64}$/);
-+  assert.equal(createHash('sha256').update(await readFile(join(dir,'Vaultor-Next-0.29.1-windows-x64-setup.exe'))).digest('hex'), stockCandidateDigest);
++  assert.equal(createHash('sha256').update(await readFile(join(dir,'Vaultor-Next-0.29.2-windows-x64-setup.exe'))).digest('hex'), stockCandidateDigest);
 +  assert.equal(predecessor,'fresh');
-+  assert.equal(expectedVersion,'0.29.0');
-+  assert.equal(expectedInstallerHash,'e897a7c08c852d6154d6c6ffb46de0fd2653dbc44ab263a4c11535efb5330a3a');
-+  assert.equal(sourceCommit,'38b81e5fee668e707f2dc9dfef524b67410724f3');
++  assert.equal(expectedVersion,'0.29.1');
++  assert.equal(expectedInstallerHash,'082f7f624095874e2c03f5b6909133fc54f10981ac7197110e587df0e1c90bb7');
++  assert.equal(sourceCommit,'85a4cc99060161eb5c631d2d5a45b210eb4ffd39');
 +  assert(!verifyOfflineNotes && process.env.VAULTOR_VERIFY_PUBLIC_FEED !== 'true');
 +  assert.match(process.env.HTTPS_PROXY ?? '', /^http:\/\/127[.]0[.]0[.]1:[1-9][0-9]*$/);
 +}
@@ -24,16 +24,16 @@
 @@ -662,0 +679 @@
 +}
 @@ -672,0 +690 @@
-+const targetVersion = verifyStockUpdate ? '0.29.1' : '0.28.1';
++const targetVersion = verifyStockUpdate ? '0.29.2' : '0.28.1';
 @@ -674 +692 @@
 -  const section = document.querySelector('section[aria-label="Release notes for 0.28.1"]');
 +  const section = document.querySelector('section[aria-label="Release notes for ${targetVersion}"]');
 @@ -682,0 +701,8 @@
 +if (verifyStockUpdate) {
 +  await eventually(() => clickButton('Check for updates'), 'stock check from installed Windows Settings');
-+  const offer = await eventually(async()=>{const value=await readOffer();return value?.canInstall && value;}, 'signed 0.29.1 update offer');
++  const offer = await eventually(async()=>{const value=await readOffer();return value?.canInstall && value;}, 'signed 0.29.2 update offer');
 +  const repo = fileURLToPath(new URL('../..', import.meta.url));
-+  const notes = execFileSync('git', ['show', '85a4cc99060161eb5c631d2d5a45b210eb4ffd39:docs/desktop/releases/v0.29.1.md'], {cwd:repo, encoding:'utf8'});
++  const notes = execFileSync('git', ['show', 'dea54bd0f2dea627cd3ebe4d8d94a70017b550a8:docs/desktop/releases/v0.29.2.md'], {cwd:repo, encoding:'utf8'});
 +  assert(offer.paragraphs.includes(notes));
 +  assert(!offer.containsMarkup);
 +} else {
