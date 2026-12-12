@@ -1,4 +1,4 @@
-name: Windows 0.29.2 stock updater proof
+name: Windows 0.29.3 stock updater proof
 on:
   push:
     branches: [codex/vaultor-next-m1]
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '94a126949af3efc9e7bc4e867878bee8637c5b23' &&
+      github.event.before == '25b8a7af1cd8cefe06b081b4d75c5ee80b2c2494' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
@@ -18,10 +18,10 @@ jobs:
     permissions:
       contents: write
     env:
-      CANDIDATE_ASSET_ID: '868065659'
-      SIGNATURE_ASSET_ID: '868065799'
-      CANDIDATE_SHA256: '12730c52e88c5b693ed91b5dfec35390aa0336b60d0e5f1baeb647c22c8418c4'
-      SIGNATURE_SHA256: 'd7d5f2592f2a0469fe785210defb9a73256a27bc1bad01b3bc369ce50b5420a5'
+      CANDIDATE_ASSET_ID: '868822930'
+      SIGNATURE_ASSET_ID: '868823529'
+      CANDIDATE_SHA256: '526fb34cfdb841b0501cf6236cd56354b19eb77462bca0c9f79e97daa8ea1d57'
+      SIGNATURE_SHA256: 'adf97bcf0f015257d30c8072fe180828cedda0a3e6bcd750ad747857fc54f558'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -43,16 +43,16 @@ jobs:
               $env:SIGNATURE_ASSET_ID -cnotmatch '^[1-9][0-9]*$' -or
               $env:CANDIDATE_SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
               $env:SIGNATURE_SHA256 -cnotmatch '^[a-f0-9]{64}$') { throw 'Pin the exact qualified draft assets first' }
-          $candidate = 'Vaultor-Next-0.29.2-windows-x64-setup.exe'
+          $candidate = 'Vaultor-Next-0.29.3-windows-x64-setup.exe'
           gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$env:CANDIDATE_ASSET_ID" > (Join-Path $fixture $candidate)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft installer with the protected workflow token' }
           gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$env:SIGNATURE_ASSET_ID" > (Join-Path $fixture "$candidate.sig")
           if ($LASTEXITCODE -ne 0) { throw 'Cannot retrieve the draft signature with the protected workflow token' }
-          $predecessor = 'Vaultor-Next-0.29.1-windows-x64-setup.exe'
-          Invoke-WebRequest "https://github.com/$repo/releases/download/v0.29.1/$predecessor" -OutFile (Join-Path $fixture 'first.exe')
-          $oldSHA = '082f7f624095874e2c03f5b6909133fc54f10981ac7197110e587df0e1c90bb7'
+          $predecessor = 'Vaultor-Next-0.29.2-windows-x64-setup.exe'
+          Invoke-WebRequest "https://github.com/$repo/releases/download/v0.29.2/$predecessor" -OutFile (Join-Path $fixture 'first.exe')
+          $oldSHA = '12730c52e88c5b693ed91b5dfec35390aa0336b60d0e5f1baeb647c22c8418c4'
           if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $oldSHA) { throw 'Published installer digest mismatch' }
-          @{version='0.29.1'; tag='v0.29.1'; installer=$predecessor; sha256=$oldSHA; sourceCommit='85a4cc99060161eb5c631d2d5a45b210eb4ffd39'} |
+          @{version='0.29.2'; tag='v0.29.2'; installer=$predecessor; sha256=$oldSHA; sourceCommit='dea54bd0f2dea627cd3ebe4d8d94a70017b550a8'} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
       - name: Exercise stock Settings update on exact installers with an isolated feed
         shell: pwsh
@@ -61,7 +61,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN)) { throw 'Expected isolated runner without a token in this step' }
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-stock-proof'
           $tools = Join-Path $PWD 'docs/desktop/stock-updater-qualification'
-          $source = '85a4cc99060161eb5c631d2d5a45b210eb4ffd39'
+          $source = 'dea54bd0f2dea627cd3ebe4d8d94a70017b550a8'
           $clone = Join-Path $env:RUNNER_TEMP 'vaultor-stock-harness'
           git clone --no-checkout --filter=blob:none https://github.com/VaibhavPandit-09/vaultor-kb.git $clone
           if ($LASTEXITCODE -ne 0) { throw 'Harness source clone failed' }
@@ -77,10 +77,10 @@ jobs:
             [IO.File]::WriteAllText($patch, $text)
             git apply --unidiff-zero $patch
             if ($LASTEXITCODE -ne 0) { throw 'Harness patch failed' }
-            git show '85a4cc99060161eb5c631d2d5a45b210eb4ffd39:docs/help/catalogue.json' > $null
+            git show 'dea54bd0f2dea627cd3ebe4d8d94a70017b550a8:docs/help/catalogue.json' > $null
             if ($LASTEXITCODE -ne 0) { throw 'Published Help evidence could not be materialized' }
             $notes = Join-Path $fixture 'release-notes.md'
-            git show 'dea54bd0f2dea627cd3ebe4d8d94a70017b550a8:docs/desktop/releases/v0.29.2.md' > $notes
+            git show '33300c746c3eb69a9e77e2ace5b7b81ffa70493c:docs/desktop/releases/v0.29.3.md' > $notes
             if ($LASTEXITCODE -ne 0) { throw 'Pinned release notes could not be materialized' }
             $env:GIT_NO_LAZY_FETCH = '1'
             Write-Output 'Pinned harness patched and historical metadata available offline'
@@ -119,13 +119,13 @@ jobs:
             $env:NO_PROXY = 'localhost,127.0.0.1'
             $env:VAULTOR_VERIFY_STOCK_UPDATE = 'true'
             $env:VAULTOR_STOCK_CANDIDATE_SHA256 = $candidateSHA
-            node next/scripts/qualify-windows.mjs fresh $fixture 082f7f624095874e2c03f5b6909133fc54f10981ac7197110e587df0e1c90bb7 0.29.1 85a4cc99060161eb5c631d2d5a45b210eb4ffd39
+            node next/scripts/qualify-windows.mjs fresh $fixture 12730c52e88c5b693ed91b5dfec35390aa0336b60d0e5f1baeb647c22c8418c4 0.29.2 dea54bd0f2dea627cd3ebe4d8d94a70017b550a8
             if ($LASTEXITCODE -ne 0) { throw 'Stock updater transition failed' }
             $log = Get-Content $output
             if ($log -cnotcontains 'Served a changed-byte refusal fixture' -or
                 $log -cnotcontains 'Served api.github.com/repos/VaibhavPandit-09/vaultor-kb/releases?per_page=30' -or
-                $log -cnotcontains 'Served github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.2/vaultor-next-windows-update.json' -or
-                @($log | Where-Object { $_ -ceq 'Served github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.2/Vaultor-Next-0.29.2-windows-x64-setup.exe' }).Count -ne 2) {
+                $log -cnotcontains 'Served github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.3/vaultor-next-windows-update.json' -or
+                @($log | Where-Object { $_ -ceq 'Served github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.3/Vaultor-Next-0.29.3-windows-x64-setup.exe' }).Count -ne 2) {
               throw 'Stock fixture traffic did not match the expected updater transition'
             }
           } finally {
