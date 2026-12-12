@@ -1,0 +1,1091 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-13",
+  "baselineRefs": {
+    "windowsRelease": "v0.29.4 (dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85)",
+    "androidRelease": "android/v0.1.0-alpha.29 (f164eba31da75ea0d3f71bfa83f508d2bd49f8ce)",
+    "integrationBranch": "antigravity/vaultor-android-next"
+  },
+  "releaseGateRule": "Do not claim desktop replacement parity until every mandatory row passes or has an owner-approved named platform exception.",
+  "summary": {
+    "totalCapabilities": 51,
+    "fromHelpCatalogue": 43,
+    "fromPost027AndBrief": 8
+  },
+  "capabilities": [
+    {
+      "id": "resource-browse",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Library and search",
+      "capability": "Browse notes and files",
+      "desktopSource": [
+        "frontend/src/next/WorkspaceBrowser.tsx",
+        "frontend/src/next/LibraryList.tsx",
+        "next/src-tauri/src/library.rs"
+      ],
+      "legacyAndroidBaseline": "available",
+      "androidNextStatus": "partial-readonly",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Alpha.29 supports hosted/checkpoint read-only browse; needs local SQLite browse, full Next filters, Trash, and multi-workspace switching."
+    },
+    {
+      "id": "collections",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Organization",
+      "capability": "Manage nested collections and memberships",
+      "desktopSource": [
+        "frontend/src/next/CollectionTree.tsx",
+        "next/src-tauri/src/domain.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "No nested collection create/rename/delete/membership UI or offline queue."
+    },
+    {
+      "id": "tags",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Organization",
+      "capability": "Manage tags and colors",
+      "desktopSource": [
+        "frontend/src/next/TagFilter.tsx",
+        "frontend/src/next/Organization.tsx",
+        "next/src-tauri/src/organization.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "No tag creation, coloring, or resource tag assignment on Android."
+    },
+    {
+      "id": "pins",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Library and search",
+      "capability": "Manage Pinned and Recent desktop navigation",
+      "desktopSource": [
+        "frontend/src/next/QuickAccess.tsx",
+        "frontend/src/next/PinnedBrowser.tsx",
+        "next/src-tauri/src/organization.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "No collection/resource pins or persisted Recents parity."
+    },
+    {
+      "id": "note-edit",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Managed note editing",
+      "desktopSource": [
+        "frontend/src/next/NextEditor.tsx",
+        "frontend/src/next/editing.ts",
+        "next/src-tauri/src/editing.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Alpha.29 uses read-only reader/render.js; no editable Tiptap WebView or durable draft/save."
+    },
+    {
+      "id": "slash",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Slash commands and symbols",
+      "desktopSource": [
+        "frontend/src/components/editor/SlashCommandExtension.ts",
+        "frontend/src/components/editor/SymbolSystemExtension.ts"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Slash menu and symbol replacements missing in mobile editor."
+    },
+    {
+      "id": "resource-links",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Resource links and mentions",
+      "desktopSource": [
+        "frontend/src/components/editor/ResourceLinkDefinition.ts",
+        "next/src-tauri/src/references.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-readonly",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Reader opens resourceLink nodes; insertion, [[ autocomplete, and backlinks UI missing."
+    },
+    {
+      "id": "images",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Managed images",
+      "desktopSource": [
+        "frontend/src/next/MediaView.tsx",
+        "frontend/src/next/EditorImagePicker.tsx",
+        "next/src-tauri/src/media.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-readonly",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Reader displays thumbnails; cannot insert, resize, align, or bind managed images in notes."
+    },
+    {
+      "id": "tables",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Tables and expanded editing",
+      "desktopSource": [
+        "frontend/src/components/editor/WorkspaceTable.ts",
+        "frontend/src/components/editor/TableWorkspace.ts"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-readonly",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Reader renders static tables; table editing, column IDs, filters, and CSV paste/export missing."
+    },
+    {
+      "id": "panes",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Navigation",
+      "capability": "Viewing panes",
+      "desktopSource": [
+        "frontend/src/components/WorkspacePaneLayout.tsx",
+        "frontend/src/next/desktopNavigation.ts"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-adapted",
+        "hosted": "required-adapted",
+        "offline": "required-adapted",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Phone single-pane switcher and tablet side-by-side panes not yet built."
+    },
+    {
+      "id": "sessions",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Navigation",
+      "capability": "Open Notes and session restoration",
+      "desktopSource": [
+        "frontend/src/next/journeyReceipt.ts",
+        "next/src-tauri/src/desktop.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Reader stores reading positions; full multi-note sessions missing."
+    },
+    {
+      "id": "history",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Navigation",
+      "capability": "Back Forward and History",
+      "desktopSource": [
+        "frontend/src/next/journeyReceipt.ts",
+        "mobile/src/journey.ts"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Reader has journey history; needs integration with editable session switcher and predictive Back."
+    },
+    {
+      "id": "workspace",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Workspaces",
+      "capability": "Workspaces and connections",
+      "desktopSource": [
+        "frontend/src/next/NextApp.tsx",
+        "next/src-tauri/src/domain.rs",
+        "next/src-tauri/src/host/mobile.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-readonly",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A1",
+      "evidence": [],
+      "gap": "No standalone local workspaces; host/mobile.rs only lists single active host.workspace."
+    },
+    {
+      "id": "search",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Library and search",
+      "capability": "Title and saved-content search",
+      "desktopSource": [
+        "frontend/src/next/SearchBar.tsx",
+        "next/src-tauri/src/search.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-readonly",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Need local Rust FTS5 search, kind/tag/collection filters, and UTF-16 snippet offsets."
+    },
+    {
+      "id": "palette",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Navigation",
+      "capability": "Command palette",
+      "desktopSource": [
+        "frontend/src/next/CommandPalette.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-adapted",
+        "hosted": "required-adapted",
+        "offline": "required-adapted",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Quick command search/hardware-keyboard palette not implemented on Android."
+    },
+    {
+      "id": "selection",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Organization",
+      "capability": "Page-scoped multi-selection",
+      "desktopSource": [
+        "frontend/src/next/selection.ts"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Multi-select bulk move/tag/pin/Trash missing."
+    },
+    {
+      "id": "context-menus",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Organization",
+      "capability": "Context menus",
+      "desktopSource": [
+        "frontend/src/next/ContextMenu.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required-adapted",
+        "hosted": "required-adapted",
+        "offline": "required-adapted",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Need touch-accessible action sheets/overflow menus for all note/collection/file actions."
+    },
+    {
+      "id": "drag",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Desktop-only operations",
+      "capability": "Internal drag and drop",
+      "desktopSource": [
+        "frontend/src/next/ExplorerDrag.tsx",
+        "next/src-tauri/src/windows_drag.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "platform-equivalent",
+      "applicability": {
+        "local": "equivalent",
+        "hosted": "equivalent",
+        "offline": "equivalent",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Pointer drag-out is desktop-specific; Android uses explicit Move/Organize sheets and Share/picker intents."
+    },
+    {
+      "id": "clipboard",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Resource clipboard",
+      "desktopSource": [
+        "frontend/src/next/markdownClipboard.ts",
+        "frontend/src/next/media.ts"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required-adapted",
+        "hosted": "required-adapted",
+        "offline": "required-adapted",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Need Android clipboard rich/Markdown paste and resource link copy."
+    },
+    {
+      "id": "prepared-copies",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Desktop-only operations",
+      "capability": "Native prepared file copies",
+      "desktopSource": [
+        "next/src-tauri/src/media.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "platform-equivalent",
+      "applicability": {
+        "local": "equivalent",
+        "hosted": "equivalent",
+        "offline": "equivalent",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Windows Explorer prepared copy semantics map to Android SAF export/ShareProvider copies."
+    },
+    {
+      "id": "activity",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Recovery/Activity",
+      "capability": "Background Activity",
+      "desktopSource": [
+        "frontend/src/next/NextActivity.tsx",
+        "next/src-tauri/src/activity.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-imports",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Need unified Activity screen for local/hosted transfers, indexing, and sync receipts."
+    },
+    {
+      "id": "native-activity",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Desktop-only operations",
+      "capability": "OS progress and notifications",
+      "desktopSource": [
+        "next/src-tauri/src/main.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "platform-equivalent",
+      "applicability": {
+        "local": "equivalent",
+        "hosted": "equivalent",
+        "offline": "equivalent",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A6",
+      "evidence": [],
+      "gap": "Windows taskbar progress maps to Android ForegroundService / transfer notifications."
+    },
+    {
+      "id": "linked-source",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Linked sources",
+      "capability": "Local linked Markdown",
+      "desktopSource": [
+        "frontend/src/next/LinkedSources.tsx",
+        "next/src-tauri/src/linked/mod.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-saf",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required-saf"
+      },
+      "targetMilestone": "A7",
+      "evidence": [],
+      "gap": "No local SAF linked source registration or remote linked Markdown reading/editing."
+    },
+    {
+      "id": "linked-links",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Linked sources",
+      "capability": "Markdown links and disk relationships",
+      "desktopSource": [
+        "frontend/src/next/LinkedPane.tsx",
+        "next/src-tauri/src/linked/markdown.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-saf",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required-saf"
+      },
+      "targetMilestone": "A7",
+      "evidence": [],
+      "gap": "Relative Markdown link resolution and backlinks for linked notes missing."
+    },
+    {
+      "id": "linked-recovery",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Linked sources",
+      "capability": "Linked conflict and private recovery",
+      "desktopSource": [
+        "frontend/src/next/LinkedReview.tsx",
+        "next/src-tauri/src/linked/mod.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-saf",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required-saf"
+      },
+      "targetMilestone": "A7",
+      "evidence": [],
+      "gap": "No protected linked drafts, explicit Save intent, or conflict recovery UI."
+    },
+    {
+      "id": "import",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Transfers",
+      "capability": "File and folder import",
+      "desktopSource": [
+        "frontend/src/next/TransferControls.tsx",
+        "next/src-tauri/src/transfers/archive_input.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Alpha.29 queues collected imports to host only; needs local workspace import & review before admission."
+    },
+    {
+      "id": "note-export",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Transfers",
+      "capability": "Note exports",
+      "desktopSource": [
+        "next/src-tauri/src/transfers/exports.rs",
+        "next/src-tauri/src/transfers/exports/pdf.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Offline checkpoint Markdown export exists; needs full DOCX/Typst PDF/Markdown+assets parity."
+    },
+    {
+      "id": "workspace-transfer",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Transfers",
+      "capability": "Workspace ZIP and partial exports",
+      "desktopSource": [
+        "next/src-tauri/src/transfers/portable.rs",
+        "next/src-tauri/src/transfers/duplication.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "n/a",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Need full local/hosted workspace archive export, restore-as-new, and reviewed merge."
+    },
+    {
+      "id": "file-preview",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Files/media",
+      "capability": "File previews and original download",
+      "desktopSource": [
+        "frontend/src/next/MediaView.tsx",
+        "frontend/src/next/PdfPreview.tsx",
+        "frontend/src/next/PlaybackPreview.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "Need parity for local & hosted PDF (password-protected), image, audio/video, and UTF-8 text previews."
+    },
+    {
+      "id": "trash",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Organization",
+      "capability": "Trash Restore and permanent deletion",
+      "desktopSource": [
+        "frontend/src/next/Organization.tsx",
+        "next/src-tauri/src/organization.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A2",
+      "evidence": [],
+      "gap": "No Trash browse, move to Trash, Restore, or safe Purge on Android."
+    },
+    {
+      "id": "draft-recovery",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Recovery/Activity",
+      "capability": "Managed drafts and save conflicts",
+      "desktopSource": [
+        "frontend/src/next/RecoveryReview.tsx",
+        "next/src-tauri/src/editing.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-legacy",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A4",
+      "evidence": [],
+      "gap": "Need unified Next draft/conflict recovery UI and legacy alpha.29 pre-reset export."
+    },
+    {
+      "id": "settings",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Preferences/Help",
+      "capability": "Settings and customization",
+      "desktopSource": [
+        "frontend/src/next/DesktopSettings.tsx",
+        "next/src-tauri/src/desktop.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A1",
+      "evidence": [],
+      "gap": "Need workspace behavior, editor/color/writing prefs, connections, and hosting settings."
+    },
+    {
+      "id": "theme-motion",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Preferences/Help",
+      "capability": "Themes and reduced motion",
+      "desktopSource": [
+        "frontend/src/next/next.css",
+        "docs/design/ANDROID_UI_PHILOSOPHY.md"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-reader",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A1",
+      "evidence": [],
+      "gap": "Light/Dark/OLED/reduced-motion/haptics exist in RN; carry forward cleanly to Next shell."
+    },
+    {
+      "id": "shortcuts",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Navigation",
+      "capability": "Keyboard shortcut reference",
+      "desktopSource": [
+        "frontend/src/next/NextApp.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-kb",
+        "hosted": "required-kb",
+        "offline": "required-kb",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Hardware keyboard shortcuts for Android tablets/DeX missing."
+    },
+    {
+      "id": "updates",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Updates",
+      "capability": "Verified application updates",
+      "desktopSource": [
+        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorUpdates.kt",
+        "mobile/release-trust.json"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "implemented-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "n/a",
+        "offline": "n/a",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A9",
+      "evidence": [],
+      "gap": "Preserve apksig original-signer updater; verify Next-over-alpha.29 and Next-over-Next upgrades."
+    },
+    {
+      "id": "diagnostics",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Recovery/Activity",
+      "capability": "Diagnostics and search coverage",
+      "desktopSource": [
+        "frontend/src/next/NextActivity.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "partial-debug",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Need redacted source-specific diagnostics and coverage indicators."
+    },
+    {
+      "id": "reviews",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Review companion",
+      "capability": "Review evidence and triage",
+      "desktopSource": [
+        "next/src-tauri/src/reviews.rs",
+        "mobile/src/ReviewCapture.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "implemented-companion",
+      "applicability": {
+        "local": "n/a",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "optional"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Keep Review capture/delivery supported without blocking direct authorized edits."
+    },
+    {
+      "id": "android-reader",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Structured notes",
+      "capability": "Android reader and media",
+      "desktopSource": [
+        "mobile/src/ReaderView.tsx",
+        "mobile/reader/render.js"
+      ],
+      "legacyAndroidBaseline": "available",
+      "androidNextStatus": "implemented-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A1",
+      "evidence": [],
+      "gap": "Explicit Reading mode remains 1-tap switch from Editor; render.js lacks multicolor highlight/textStyle."
+    },
+    {
+      "id": "android-offline",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Workspaces",
+      "capability": "Android retained offline reading",
+      "desktopSource": [
+        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorCompanions.kt"
+      ],
+      "legacyAndroidBaseline": "available",
+      "androidNextStatus": "implemented-companion",
+      "applicability": {
+        "local": "n/a",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A4",
+      "evidence": [],
+      "gap": "Upgrade read-only checkpoints to editable downloaded hosted workspaces with pending queue."
+    },
+    {
+      "id": "android-review",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Review companion",
+      "capability": "Android protected Review capture and delivery",
+      "desktopSource": [
+        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorReviews.kt"
+      ],
+      "legacyAndroidBaseline": "available",
+      "androidNextStatus": "implemented-companion",
+      "applicability": {
+        "local": "n/a",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Maintain Review queue compatibility; Next upgrades preserve new Next queues."
+    },
+    {
+      "id": "android-transfers",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Transfers",
+      "capability": "Android import export and APK updates",
+      "desktopSource": [
+        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorImports.kt",
+        "VaultorExports.kt"
+      ],
+      "legacyAndroidBaseline": "available",
+      "androidNextStatus": "implemented-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Extend beyond collected-import proposals to full local/hosted transfers."
+    },
+    {
+      "id": "help",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Preferences/Help",
+      "capability": "Offline Help Center",
+      "desktopSource": [
+        "frontend/src/next/NextHelp.tsx",
+        "docs/help/catalogue.json"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A8",
+      "evidence": [],
+      "gap": "Offline Help Center and release notes missing on Android."
+    },
+    {
+      "id": "next-foundation",
+      "sourceCatalogue": "docs/help/catalogue.json",
+      "domain": "Workspaces",
+      "capability": "Vaultor Next for Windows",
+      "desktopSource": [
+        "next/src-tauri/src/lib.rs",
+        "frontend/src/next/NextApp.tsx"
+      ],
+      "legacyAndroidBaseline": "development",
+      "androidNextStatus": "partial-companion",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A1",
+      "evidence": [],
+      "gap": "Core umbrella entry; full Rust-on-Android + Compose/shared-editor replacement tracked by atomic rows."
+    },
+    {
+      "id": "highlights-colors",
+      "sourceCatalogue": "v0.29.2-release",
+      "domain": "Highlights",
+      "capability": "Multicolor highlight and font color marks, recent/last colors, theme-aware contrast",
+      "desktopSource": [
+        "frontend/src/next/editorColors.tsx",
+        "frontend/src/next/next.css",
+        "next/src-tauri/src/highlights.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A5",
+      "evidence": [],
+      "gap": "mobile/reader/render.js only renders generic <mark>; no ManagedHighlight/ManagedTextColor schema, palette sheet, or last-color split button."
+    },
+    {
+      "id": "highlights-browser",
+      "sourceCatalogue": "v0.29.2-release",
+      "domain": "Highlights",
+      "capability": "Saved Highlights browser, workspace color aliases, search, filters, and exact occurrence jumps",
+      "desktopSource": [
+        "frontend/src/next/HighlightsBrowser.tsx",
+        "next/src-tauri/src/highlights.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required-downloaded",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A5",
+      "evidence": [],
+      "gap": "No Highlights destination, facets, occurrenceId target resolution, or hosted highlights API route."
+    },
+    {
+      "id": "writing-assistant",
+      "sourceCatalogue": "v0.29.4-release",
+      "domain": "Writing",
+      "capability": "Offline Harper Writing Assistant (live paragraph opt-in, manual full-note review, dialects, dictionaries, ignores)",
+      "desktopSource": [
+        "next/src-tauri/src/writing.rs",
+        "frontend/src/next/LiveWriting.tsx",
+        "frontend/src/next/WritingReview.tsx",
+        "frontend/src/next/WritingSettings.tsx"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A5",
+      "evidence": [],
+      "gap": "Requires Android :writing isolated service process for harper-core 3.2.0, IME-safe decorations, single-undo suggestions, and hosted workspace vocabulary sync."
+    },
+    {
+      "id": "host-multi-workspace",
+      "sourceCatalogue": "android-next-brief-s4",
+      "domain": "Connectivity/security",
+      "capability": "Multi-workspace Rust host catalog, explicit workspace grants, and independent desktop active switching",
+      "desktopSource": [
+        "next/src-tauri/src/host.rs",
+        "next/src-tauri/src/host/mobile.rs",
+        "next/src-tauri/src/desktop_host.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "n/a",
+        "hosted": "required",
+        "offline": "n/a",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A3",
+      "evidence": [],
+      "gap": "host/mobile.rs currently binds single host.workspace and desktop main.rs stops hosting on switch; needs persistent catalog + OwnerPool (AN-BE-002)."
+    },
+    {
+      "id": "android-host",
+      "sourceCatalogue": "android-next-brief-s4-s14",
+      "domain": "Connectivity/security",
+      "capability": "Android as host for multiple explicitly shared local workspaces (off by default, Windows/Android clients)",
+      "desktopSource": [
+        "next/src-tauri/src/host.rs",
+        "next/src-tauri/src/host/access/automatic.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "n/a",
+        "hosted": "n/a",
+        "offline": "n/a",
+        "androidHost": "required"
+      },
+      "targetMilestone": "A6",
+      "evidence": [],
+      "gap": "Requires Android HostService foreground lifecycle, Keystore-sealed CA/leaf issuance, NsdManager advertisement, pairing/grants UI, and Windows client integration (AN-BE-005)."
+    },
+    {
+      "id": "offline-connected-editing",
+      "sourceCatalogue": "android-next-brief-s4-s14",
+      "domain": "Workspaces",
+      "capability": "Durable offline editing of downloaded hosted notes, ordered pending queue, receipt reconciliation, conflict UI",
+      "desktopSource": [
+        "frontend/src/next/editing.ts",
+        "next/src-tauri/src/editing.rs",
+        "next/src-tauri/src/host/browser.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "n/a",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A4",
+      "evidence": [],
+      "gap": "No mobile direct-write v2 API, idempotent operation receipts, Keystore-protected offline queue, or side-by-side conflict resolution UX (AN-BE-003)."
+    },
+    {
+      "id": "remote-linked-markdown",
+      "sourceCatalogue": "android-next-brief-s4-s14",
+      "domain": "Linked sources",
+      "capability": "Remote linked Markdown reading/editing with explicit per-source grants, owner-local Save, and offline draft intent",
+      "desktopSource": [
+        "next/src-tauri/src/linked/mod.rs",
+        "next/src-tauri/src/linked/native.rs",
+        "next/src-tauri/src/linked/markdown.rs"
+      ],
+      "legacyAndroidBaseline": "unsupported",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required-saf",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "required-saf"
+      },
+      "targetMilestone": "A7",
+      "evidence": [],
+      "gap": "No host linked-source grants/publication API (AN-BE-006) or SAF provider safety envelope."
+    },
+    {
+      "id": "legacy-fresh-start",
+      "sourceCatalogue": "android-next-brief-s7-s14",
+      "domain": "Updates",
+      "capability": "Consented one-time alpha.29 fresh start with optional recovery export and full preservation of Next data",
+      "desktopSource": [
+        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorModule.kt"
+      ],
+      "legacyAndroidBaseline": "n/a",
+      "androidNextStatus": "missing",
+      "applicability": {
+        "local": "required",
+        "hosted": "required",
+        "offline": "required",
+        "androidHost": "n/a"
+      },
+      "targetMilestone": "A1",
+      "evidence": [],
+      "gap": "Need explicit consent dialog, optional recovery ZIP export, idempotent completion marker, and zero touch to external/SAF originals."
+    }
+  ]
+}

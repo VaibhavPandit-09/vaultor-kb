@@ -119,6 +119,8 @@ The [Windows Next 0.28.0 candidate](desktop/releases/v0.28.0.md) records the pla
 - [EXPORTS-AND-CONNECTIONS](android/EXPORTS-AND-CONNECTIONS.md): Full/partial exports, discovery, pinned recovery and verified APK updates.
 - [INTERACTION-FOUNDATIONS](android/INTERACTION-FOUNDATIONS.md): Current hybrid motion/theme/haptic engine and physical acceptance limits.
 - [HAPTIC-CAPTURE-TRACE](android/HAPTIC-CAPTURE-TRACE.md): Build-gated genuine capture diagnostics and user-owned hardware procedure.
+- [ADR-001-ANDROID-NEXT](android/ADR-001-ANDROID-NEXT.md): Android Next shell, shared Tiptap engine, Rust core portability, and hosting ADR (proposed, pending A0 benchmarks).
+- [A0-PLAN](android/A0-PLAN.md): Android Next repository audit, A0 spikes, A0–A9 milestone breakdown, and dependency graph; paired with [parity-ledger.json](android/parity-ledger.json) and [AN-BE-001](handoffs/vaultor-android-next/LATEST.md).
 
 ## Remaining work
 
