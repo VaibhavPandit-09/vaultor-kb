@@ -1,8 +1,8 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {SettingsRow} from '../components/SettingsPresentation';
 import {
-  changeWritingWord,listWritingWords,writingDialects,writingEnabled,
-  type DictionaryScope,type WritingDialect,type WritingPreferences,
+  changeWritingWord,listWritingWords,liveWritingModes,writingDialects,writingEnabled,
+  type DictionaryScope,type LiveWritingMode,type WritingDialect,type WritingPreferences,
 } from './writing';
 
 export default function WritingSettings({preferences,saving,workspaceAvailable,save}:{
@@ -12,11 +12,18 @@ export default function WritingSettings({preferences,saving,workspaceAvailable,s
   const [scope,setScope]=useState<DictionaryScope>('personal');
   return <section className="settings-section">
     <div className="settings-section-heading"><h3>Writing Assistant</h3><span>This installation</span></div>
-    <SettingsRow label="On-demand review" description="Check spelling and grammar locally in managed notes when you choose Review writing.">
-      <button type="button" role="switch" className="settings-switch" aria-label="Enable writing review"
-        aria-checked={enabled} disabled={saving} onClick={()=>save({...preferences,mode:enabled?'off':'reviewOnly'})}><span/></button>
+    <SettingsRow label="Writing Assistant" description="Check the active paragraph after a typing pause. Full-note review is always on demand.">
+      <button type="button" role="switch" className="settings-switch" aria-label="Enable Writing Assistant"
+        aria-checked={enabled} disabled={saving} onClick={()=>save({...preferences,mode:enabled?'off':'essential'})}><span/></button>
     </SettingsRow>
     {enabled&&<>
+      <SettingsRow label="Writing mode" description="Review only keeps inline findings off.">
+        <select aria-label="Writing mode" disabled={saving} value={preferences?.mode??'essential'}
+          onChange={event=>save({...preferences,mode:event.target.value as LiveWritingMode|'reviewOnly'})}>
+          {Object.entries(liveWritingModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+          <option value="reviewOnly">Review only</option>
+        </select>
+      </SettingsRow>
       <SettingsRow label="Dictionary dialect">
         <select aria-label="Default dictionary dialect" disabled={saving} value={preferences?.dialect??'american'}
           onChange={event=>save({...preferences,dialect:event.target.value as WritingDialect})}>

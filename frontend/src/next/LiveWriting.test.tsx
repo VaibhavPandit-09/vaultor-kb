@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {Editor} from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import {afterEach,beforeAll,expect,it,vi} from 'vitest';
+import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
+import {LiveWritingDecorations,LiveWritingFindings,useLiveWriting} from './LiveWriting';
+import type {WritingPreferences} from './writing';
+
+const invoke=vi.hoisted(()=>vi.fn());
+vi.mock('@tauri-apps/api/core',()=>({invoke}));
+afterEach(()=>{cleanup();});
+beforeAll(()=>Object.defineProperties(Range.prototype,{
+ getClientRects:{configurable:true,value:()=>[]},getBoundingClientRect:{configurable:true,value:()=>new DOMRect(0,0,1,16)},
+}));
+
+function setup(){
+ const element=document.body.appendChild(document.createElement('div'));
+ const editor=new Editor({element,extensions:[StarterKit,LiveWritingDecorations],
+   content:'<p>Protected sibling</p><p>teh answer</p>'});
+ function View({mode}:{mode?:WritingPreferences['mode']}){
+  const results=useLiveWriting(editor,{id:'note',revision:2},true,mode?preferences[mode]:undefined);
+  return <EscapeManagerProvider><LiveWritingFindings editor={editor} {...results}/></EscapeManagerProvider>;
+ }
+ const preferences={off:{mode:'off'},reviewOnly:{mode:'reviewOnly'},essential:{mode:'essential'},
+   spellingOnly:{mode:'spellingOnly'},enhanced:{mode:'enhanced'}} as const;
+ const mounted=render(<View/>);
+ const changeMode=(mode:WritingPreferences['mode'])=>mounted.rerender(<View mode={mode}/>);
+ act(()=>{editor.view.focus();editor.commands.setTextSelection(editor.state.doc.content.size-1);});
+ const type=()=>act(()=>{editor.commands.insertContent('x');});
+ return {editor,changeMode,type,close:()=>{mounted.unmount();editor.destroy();element.remove();}};
+}
+
+function reply(request:{check_epoch:number;document_revision:number}){
+ return {noteId:'note',documentRevision:request.document_revision,checkEpoch:request.check_epoch,lints:[{
+  id:'a',kind:'Typo',rule:'The',message:'Spelling',blockPath:'0',nodePath:'0/0',problemText:'teh',
+  segments:[{nodePath:'0/0',utf16Span:{start:0,end:3},text:'teh'}],
+  suggestions:[{kind:'replace',text:'the'}],
+ }]};
+}
+
+it('debounces one bounded paragraph, decorates without editing, and applies with one Undo',async()=>{
+ invoke.mockClear();
+ invoke.mockImplementation(async (_command,{request})=>request.op==='check'?reply(request):null);
+ const {editor,changeMode,type,close}=setup();
+ try{
+  changeMode('essential');
+  expect(invoke).not.toHaveBeenCalled();
+  type();type();type();
+  expect(invoke).not.toHaveBeenCalled();
+  const original=editor.getJSON();
+  const button=await screen.findByRole('button',{name:'Writing · 1 finding in this paragraph'});
+  expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(1);
+  expect(invoke.mock.calls[0][1].request).toMatchObject({mode:'essential',block_paths:['0']});
+  expect(JSON.stringify(invoke.mock.calls[0][1].request.content)).not.toContain('Protected sibling');
+  expect(editor.view.dom.querySelectorAll('.next-writing-spelling')).toHaveLength(1);
+  expect(editor.getJSON()).toEqual(original);
+  fireEvent.click(button);
+  fireEvent.click(await screen.findByRole('button',{name:'Replace teh with the'}));
+  expect(editor.getText()).toBe('Protected sibling\n\nthe answerxxx');
+  act(()=>{editor.commands.undo();});
+  expect(editor.getJSON()).toEqual(original);
+  changeMode('off');
+  await vi.waitFor(()=>expect(invoke).toHaveBeenLastCalledWith('writing',{request:{op:'shutdown'}}));
+  expect(editor.view.dom.querySelector('.next-writing-spelling')).toBeNull();
+ }finally{close();}
+});
+
+it('cancels stale findings during composition and leaves Review only idle',async()=>{
+ invoke.mockClear();
+ let finish:(()=>void)|undefined;
+ invoke.mockImplementation((_command,{request})=>request.op!=='check'?Promise.resolve(null):
+   new Promise(resolve=>{finish=()=>resolve(reply(request));}));
+ const {editor,changeMode,type,close}=setup();
+ try{
+  changeMode('reviewOnly');type();
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,380));});
+  expect(invoke).not.toHaveBeenCalled();
+  changeMode('essential');type();
+  await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));
+  fireEvent.compositionStart(editor.view.dom);
+  type();
+  await act(async()=>{finish?.();await new Promise(resolve=>setTimeout(resolve,380));});
+  expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(1);
+  expect(editor.view.dom.querySelector('.next-writing-spelling')).toBeNull();
+  fireEvent.compositionEnd(editor.view.dom);
+  await vi.waitFor(()=>expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(2));
+  await act(async()=>finish?.());
+  expect(await screen.findByRole('button',{name:'Writing · 1 finding in this paragraph'})).toBeTruthy();
+  changeMode('off');
+  await vi.waitFor(()=>expect(invoke).toHaveBeenLastCalledWith('writing',{request:{op:'shutdown'}}));
+ }finally{close();}
+});

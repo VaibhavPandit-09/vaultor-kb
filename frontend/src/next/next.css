@@ -288,3 +288,8 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-writing-dictionary :is(input, select):focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
 .next-writing-dictionary li { padding:4px 0; border-block-end:1px solid var(--border-subtle); }
 .next-writing-dictionary li span { overflow-wrap:anywhere; }
+
+.next-writing-spelling { text-decoration:underline wavy var(--danger,#dc2626); text-underline-offset:3px; }
+.next-writing-grammar { text-decoration:underline wavy var(--primary); text-underline-offset:3px; }
+.next-writing-style { text-decoration:underline dotted #a855f7; text-underline-offset:3px; }
+.next-writing-status { margin:4px 0; font-size:12px; }

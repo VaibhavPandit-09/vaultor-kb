@@ -1396,3 +1396,7 @@ Application and Storage uses visible native Check for updates and Update and res
 ### 2026-12-12 — Opt-in writing review and vocabulary
 
 The writing frontend stores on-demand opt-in, dialect, and heading/table choices in the verified profile preference. Opening managed or linked content does not start Harper. The review closes on opt-out or editor context change. Dictionary operations use the exact personal or current-workspace scope without starting the engine. Ignoring or clearing a finding uses the backend note identity and context hash, leaving editor transactions and undo unchanged. Profile and note boundaries are tested with mocked IPC. Native Windows WebView2, typing/DPI validation, and the over-budget active worker footprint remain release gates.
+
+### 2026-12-12 — Opt-in live paragraph feedback
+
+Writing Assistant defaults to Off. Essential, Spelling only and Enhanced debounce the focused managed paragraph. A bounded Tiptap fragment retains only its ancestor types and mapped text spans, with one serialized worker shared with manual review. Composition and revision checks discard stale results, decorations do not save or enter history, and verified suggestions use normal undo. Review only remains available, and Off, leaving the editor and live inactivity shut down the worker.

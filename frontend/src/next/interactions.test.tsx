@@ -748,11 +748,11 @@ it('finds Writing Assistant in Settings and persists opt-in without starting a c
  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
  const settings=await screen.findByRole('dialog',{name:'Settings'});
  fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:'dictionary'}});
- const toggle=await within(settings).findByRole('switch',{name:'Enable writing review'});
+ const toggle=await within(settings).findByRole('switch',{name:'Enable Writing Assistant'});
  expect(toggle.getAttribute('aria-checked')).toBe('false');
  fireEvent.click(toggle);
  await waitFor(()=>expect(invoke).toHaveBeenCalledWith(expect.objectContaining({
-  kind:'preferences',value:expect.objectContaining({writingAssistant:{mode:'reviewOnly'}}),
+  kind:'preferences',value:expect.objectContaining({writingAssistant:{mode:'essential'}}),
  })));
  expect(nativeInvoke.mock.calls.some(([command,args])=>command==='writing'&&args?.request?.op==='check')).toBe(false);
 });

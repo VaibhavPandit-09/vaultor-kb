@@ -24,26 +24,37 @@ function textAtPath(doc:ProseMirrorNode,path:string){
 const splitsSurrogate=(text:string,index:number)=>index>0&&index<text.length&&
   /[\uD800-\uDBFF]/.test(text[index-1])&&/[\uDC00-\uDFFF]/.test(text[index]);
 
-export function applyWritingSuggestion(editor:Editor,snapshot:ProseMirrorNode,lint:WritingLint,
-  suggestion:WritingLint['suggestions'][number]){
-  if(editor.isDestroyed||!editor.isEditable||editor.view.composing||editor.state.doc!==snapshot||
-    !lint.segments?.length)return false;
+function verifiedWritingRanges(snapshot:ProseMirrorNode,lint:WritingLint){
+  if(!lint.segments?.length)return null;
   const ranges:{from:number;to:number;marks:readonly Mark[]}[]=[];
   let actual='';
   for(const segment of lint.segments){
-    if(!segment.nodePath.startsWith(lint.blockPath+'/'))return false;
+    if(!segment.nodePath.startsWith(lint.blockPath+'/'))return null;
     const found=textAtPath(snapshot,segment.nodePath);
     const {start,end}=segment.utf16Span;
     if(!found||!Number.isInteger(start)||!Number.isInteger(end)||start<0||start>=end||end>found.text.length||
       splitsSurrogate(found.text,start)||splitsSurrogate(found.text,end)||
-      found.marks.some(mark=>mark.type.name==='code'||mark.type.name==='link'))return false;
+      found.marks.some(mark=>mark.type.name==='code'||mark.type.name==='link'))return null;
     const text=found.text.slice(start,end);
     const from=found.position+start,to=found.position+end;
-    if(text!==segment.text||(ranges.length&&ranges[ranges.length-1].to!==from))return false;
+    if(text!==segment.text||(ranges.length&&ranges[ranges.length-1].to!==from))return null;
     ranges.push({from,to,marks:found.marks});
     actual+=text;
   }
-  if(actual!==lint.problemText)return false;
+  if(actual!==lint.problemText)return null;
+  return ranges;
+}
+
+export function writingFindingRange(snapshot:ProseMirrorNode,lint:WritingLint){
+  const ranges=verifiedWritingRanges(snapshot,lint);
+  return ranges&&{from:ranges[0].from,to:ranges[ranges.length-1].to};
+}
+
+export function applyWritingSuggestion(editor:Editor,snapshot:ProseMirrorNode,lint:WritingLint,
+  suggestion:WritingLint['suggestions'][number]){
+  if(editor.isDestroyed||!editor.isEditable||editor.view.composing||editor.state.doc!==snapshot)return false;
+  const ranges=verifiedWritingRanges(snapshot,lint);
+  if(!ranges)return false;
   const first=ranges[0],last=ranges[ranges.length-1];
   const transaction=closeHistory(editor.state.tr);
   if(suggestion.kind==='remove')transaction.delete(first.from,last.to);

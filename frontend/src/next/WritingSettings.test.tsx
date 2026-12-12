@@ -17,14 +17,14 @@ it('starts Off and stores review opt-in, dialect and paragraph categories withou
  }
  invoke.mockResolvedValue({words:[]});
  render(<Settings/>);
- const toggle=screen.getByRole('switch',{name:'Enable writing review'});
+ const toggle=screen.getByRole('switch',{name:'Enable Writing Assistant'});
  expect(toggle.getAttribute('aria-checked')).toBe('false');
  expect(invoke).not.toHaveBeenCalled();
  fireEvent.click(toggle);
- expect(save).toHaveBeenLastCalledWith({mode:'reviewOnly'});
+ expect(save).toHaveBeenLastCalledWith({mode:'essential'});
  fireEvent.change(screen.getByRole('combobox',{name:'Default dictionary dialect'}),{target:{value:'indian'}});
  fireEvent.click(screen.getByRole('switch',{name:'Check tables'}));
- expect(save).toHaveBeenLastCalledWith({mode:'reviewOnly',dialect:'indian',checkTables:false});
+ expect(save).toHaveBeenLastCalledWith({mode:'essential',dialect:'indian',checkTables:false});
  fireEvent.click(toggle);
  expect(save).toHaveBeenLastCalledWith({mode:'off',dialect:'indian',checkTables:false});
  expect(screen.queryByRole('combobox',{name:'Dictionary scope'})).toBeNull();
@@ -39,7 +39,7 @@ it('keeps dictionary scopes separate when adding and removing words',async()=>{
   if(request.op==='dictionaryRemove')words[scope]=words[scope].filter(word=>word!==request.word);
   return {words:[...words[scope]]};
  });
- render(<WritingSettings workspaceAvailable saving={false} preferences={{mode:'reviewOnly'}} save={()=>{}}/>);
+ render(<WritingSettings workspaceAvailable saving={false} preferences={{mode:'essential'}} save={()=>{}}/>);
  expect(await screen.findByText('personalword')).toBeTruthy();
  fireEvent.change(screen.getByRole('combobox',{name:'Dictionary scope'}),{target:{value:'workspace'}});
  const workspace=screen.getByRole('region',{name:'Workspace dictionary'});
@@ -60,7 +60,7 @@ it('does not show a late personal response after switching to the workspace dict
  invoke.mockImplementation((_command,{request})=>request.scope==='personal'
    ? new Promise(resolve=>{finish=resolve;})
    : Promise.resolve({words:['workspaceword']}));
- render(<WritingSettings workspaceAvailable saving={false} preferences={{mode:'reviewOnly'}} save={()=>{}}/>);
+ render(<WritingSettings workspaceAvailable saving={false} preferences={{mode:'essential'}} save={()=>{}}/>);
  fireEvent.change(screen.getByRole('combobox',{name:'Dictionary scope'}),{target:{value:'workspace'}});
  expect(await screen.findByText('workspaceword')).toBeTruthy();
  await act(async()=>finish({words:['latepersonalword']}));
