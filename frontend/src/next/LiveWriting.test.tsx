@@ -121,3 +121,29 @@ it('suppresses an existing underline during composition without replacing its te
   expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(1);
  }finally{close();}
 });
+
+it('shows overlapping findings and retires the open correction when composition starts',async()=>{
+ invoke.mockClear();
+ invoke.mockImplementation(async (_command,{request})=>{
+  if(request.op!=='check')return null;
+  const result=reply(request);
+  return {...result,lints:[...result.lints,{
+   ...result.lints[0],id:'overlap',kind:'Grammar',message:'Second finding on the same text',suggestions:[],
+  }]};
+ });
+ const {editor,changeMode,type,close}=setup();
+ try{
+  changeMode('essential');
+  type();
+  await screen.findByRole('button',{name:'Writing · 2 findings in this paragraph'});
+  const mark=editor.view.dom.querySelector<HTMLElement>('[data-writing-hit]')!;
+  const original=editor.getJSON();
+  fireEvent.click(mark);
+  expect(await screen.findByText(/Second finding on the same text/)).toBeTruthy();
+  const correction=screen.getByRole('button',{name:'Replace teh with the'});
+  fireEvent.compositionStart(editor.view.dom);
+  expect(screen.queryByRole('dialog',{name:'Writing suggestions'})).toBeNull();
+  fireEvent.click(correction);
+  expect(editor.getJSON()).toEqual(original);
+ }finally{close();}
+});
