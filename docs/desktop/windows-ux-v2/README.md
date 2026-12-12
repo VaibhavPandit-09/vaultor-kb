@@ -45,3 +45,11 @@ W1 requires no Rust changes. The Highlight list already accepts a resource scope
 ## Baseline screenshots
 
 The feature branch has a read-only hosted Windows capture workflow using the exact public installer. It records WebView pixels and geometry from synthetic data. Emulated device scale factors characterize the WebView only. Physical monitor DPI, refresh, keyboard feel and screen-reader behavior are separate acceptance work.
+
+[W0 baseline Windows job](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49015960716/job/150766023205) passed at test source `7b440e8`. The [ten screenshots and geometry](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49015960716/artifacts/16634517218) have archive SHA-256 `9d9a4e65726187d80999232499ca805213bf649d1fea315bf3be8902b38061ec`. Review of the captures confirmed that Note formatting occupies a separate floating surface, manual review darkens the workspace and captures focus, and Highlights takes focus in its own centered dialog. The Library Import and More captures have distinct menu footprints. The 1540-pixel wide OLED capture showed two visible editors. The 780-pixel narrow OLED capture kept the active editor visible while retaining the split in Open Notes. Light, Dark and OLED and 1x, 1.25x and 1.5x WebView scaling were captured. A third installed pane, physical DPI/input, screen readers and performance limits remain open.
+
+The Android v2 companion was reviewed. Its host and editor portability proposals remain design input until the numbered code handoffs arrive. Shared preference semantics, document fixtures and exact target locators can be coordinated without a common platform UI.
+
+## W1 checkpoint
+
+TypeScript, 101 renderer tests across the inspector, editor, live and manual writing, and app interactions, and 17 Help tests passed locally. The renderer exercises one-to-three-pane placement logic, the toolbar and keyboard entry, resizing, Escape and focus return, active-note changes, preservation of mounted editor identity, unchanged selection, and Undo. These tests exercise the app and editor code with disposable renderer fixtures. The allowlisted feature-branch fixture job uses a disposable updater signer and exercises the installed Windows entry point independently. The installer does not carry a new release version.

@@ -18,7 +18,7 @@ it('checks on demand, pages through findings, discards an edited snapshot and st
    checkEpoch:request.check_epoch,hasMore:true,truncated:false,lints:[{id:'lint',problemText:'sentnce',message:'Check spelling'}]};
   return new Promise(resolve=>{complete=resolve;});
  });
- const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3} close={()=>{}}/></EscapeManagerProvider>);
+ const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}/></EscapeManagerProvider>);
  try{
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('combobox',{name:'Dictionary dialect'}),{target:{value:'british'}});
@@ -56,7 +56,7 @@ it('checks only the active paragraph, applies an exact UTF-16 suggestion once an
     problemText:'sentnce',contextHash:'fixture',suggestions:[{kind:'replace',text:'sentence'}],
    }]};
  });
- const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3} close={()=>{}}/></EscapeManagerProvider>);
+ const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}/></EscapeManagerProvider>);
  try{
   fireEvent.click(screen.getByRole('button',{name:'Check current paragraph'}));
   fireEvent.click(await screen.findByRole('button',{name:'Replace “sentnce” with “sentence”'}));
@@ -72,7 +72,7 @@ it('drops a result that arrives during composition even if text has not changed 
  const editor=new Editor({extensions:[StarterKit],content:'<p>Draft text.</p>'});
  let complete:((value:unknown)=>void)|undefined;
  invoke.mockImplementation(async (_command,{request})=>request.op==='shutdown'?{}:new Promise(resolve=>{complete=resolve;}));
- const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3} close={()=>{}}/></EscapeManagerProvider>);
+ const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}/></EscapeManagerProvider>);
  try{
   fireEvent.click(screen.getByRole('button',{name:'Check current paragraph'}));
   await vi.waitFor(()=>expect(complete).toBeTypeOf('function'));
@@ -96,7 +96,7 @@ it('uses the saved review preferences and persists note-scoped ignores without e
    }]};
  });
  const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}
-  preferences={{mode:'reviewOnly',dialect:'indian',checkTables:false,checkHeadings:false}} close={()=>{}}/></EscapeManagerProvider>);
+  preferences={{mode:'reviewOnly',dialect:'indian',checkTables:false,checkHeadings:false}}/></EscapeManagerProvider>);
  try{
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Check note'}));

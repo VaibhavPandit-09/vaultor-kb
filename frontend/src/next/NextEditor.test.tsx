@@ -189,9 +189,14 @@ it('offers writing review only after installation opt-in on a managed note',asyn
  const prepare=documents.prepare.bind(documents);
  vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
  const note={id:'writing-note',title:'Writing',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Draft text'}]}]}};
- const view=(enabled=false,linked=false)=><EscapeManagerProvider>
-  <NextEditor pane={0} note={note} documents={documents} locked={false} changed={()=>{}}
-   followLink={linked?()=>{}:undefined} writingPreferences={enabled?{mode:'reviewOnly'}:undefined}/>
+ const host=document.createElement('aside');
+ document.body.append(host);
+ const open=vi.fn();
+ const changed=vi.fn();
+ const view=(enabled=false,linked=false,reviewOpen=false)=><EscapeManagerProvider>
+  <NextEditor pane={0} note={note} documents={documents} locked={false} changed={changed}
+   followLink={linked?()=>{}:undefined} writingPreferences={enabled?{mode:'reviewOnly'}:undefined}
+   openWritingInspector={open} writingInspectorHost={reviewOpen?host:null}/>
  </EscapeManagerProvider>;
  const selectWord=()=>act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
  const mounted=render(view());
@@ -202,14 +207,26 @@ it('offers writing review only after installation opt-in on a managed note',asyn
   expect(mounted.queryByRole('button',{name:'Review writing'})).toBeNull();
   mounted.rerender(view(true));
   fireEvent.click(await mounted.findByRole('button',{name:'Review writing'}));
-  expect(await mounted.findByRole('dialog',{name:'Review writing'})).toBeTruthy();
-  mounted.rerender(view());
+  expect(open).toHaveBeenCalledOnce();
+  const original=editor;
+  act(()=>{editor.commands.insertContentAt(1,'Keep ');});
+  selectWord();
+  const selection=editor.state.selection;
+  mounted.rerender(view(true,false,true));
+  expect(await mounted.findByRole('button',{name:'Check note'})).toBeTruthy();
   expect(mounted.queryByRole('dialog',{name:'Review writing'})).toBeNull();
+  expect(editor).toBe(original);
+  expect(editor.state.selection.eq(selection)).toBe(true);
+  expect(changed).toHaveBeenCalledTimes(1);
+  mounted.rerender(view());
+  expect(host.childElementCount).toBe(0);
+  act(()=>{editor.commands.undo();});
+  expect(editor.getText()).toBe('Draft text');
  }finally{mounted.unmount();}
  const linked=render(view(true,true));
  try{
   await waitFor(()=>expect(editor?.isInitialized).toBe(true));
   selectWord();
   expect(linked.queryByRole('button',{name:'Review writing'})).toBeNull();
- }finally{linked.unmount();}
+ }finally{linked.unmount();host.remove();}
 });

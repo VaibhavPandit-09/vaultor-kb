@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 
 const editor = '[contenteditable=true][aria-label="Note body 1"]';
-const review = '[role=dialog]';
+const review = 'aside[aria-label="Writing inspector"]';
+const inlineCorrection = '[role=dialog]';
 const typo = 'I have teh answer.';
 const owned = '--internal-writing-worker';
 
@@ -132,6 +133,42 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
 
   await typing('typing-opted-in-idle');
   await selectText();
+  await evaluate(`window.__inspectorEditor = document.querySelector(${selector})`);
+  const metrics=(width,height)=>app().send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+  const placement=value=>eventually(()=>evaluate(`document.querySelector(${JSON.stringify(review)})?.dataset.placement===${JSON.stringify(value)}`),value+' inspector placement');
+  await metrics(1280,820);
+  await click('.next-inspector-toggle','open Writing from toolbar');
+  await placement('docked');
+  await noWorker('inspector-open-idle');
+  const resizer=review+' [role=separator]';
+  await evaluate(`document.querySelector(${JSON.stringify(resizer)}).focus()`);
+  for(const type of ['rawKeyDown','keyUp']) {
+    await app().send('Input.dispatchKeyEvent',{type,key:'End',code:'End',windowsVirtualKeyCode:35});
+  }
+  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(resizer)}).getAttribute('aria-valuenow')==='448'`),'keyboard resize');
+  await app().send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(review)})).animationName`),'none');
+  const {x,y}=await evaluate(`(() => {
+    const bounds=document.querySelector(${JSON.stringify(resizer)}).getBoundingClientRect();
+    return {x:bounds.left+bounds.width/2,y:bounds.top+90};
+  })()`);
+  await app().send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+  await app().send('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+48,y,buttons:1});
+  await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',x:x+48,y,button:'left',buttons:0,clickCount:1});
+  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(resizer)}).getAttribute('aria-valuenow')==='400'`),'pointer resize');
+  await app().send('Emulation.setEmulatedMedia',{features:[]});
+  await metrics(780,640);
+  await placement('drawer');
+  assert.equal(await evaluate(`window.__inspectorEditor===document.querySelector(${selector})`),true,'Inspector resize preserves the mounted editor');
+  await evaluate(`document.querySelector(${JSON.stringify(resizer)}).focus()`);
+  for(const type of ['rawKeyDown','keyUp']) {
+    await app().send('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  }
+  await eventually(()=>evaluate(`!document.querySelector(${JSON.stringify(review)})`),'Escape closes the narrow inspector');
+  await eventually(()=>evaluate(`document.activeElement === document.querySelector(${selector})`),'focus returns to the editor');
+  log('inspector-layout',{dock:true,drawer:true,keyboard:true,pointer:true,reducedMotion:true,sameEditor:true});
+  await app().send('Emulation.clearDeviceMetricsOverride');
+  await selectText();
   await evaluate(`(() => {
     window.__imeProbe=[];
     for(const type of ['compositionstart','compositionupdate','compositionend']){
@@ -150,11 +187,12 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await eventually(async()=>JSON.stringify((await request({kind:'read',id:note.id})).content).includes(current),'typing saved before review');
   await selectText(true);
   await button('Review writing');
-  assert.equal((await status()).initialized,false,'Opening the dialog is lazy');
+  await eventually(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(review)}))`),'formatting action opens the Writing inspector');
+  assert.equal((await status()).initialized,false,'Opening the inspector is lazy');
   await button('Check current paragraph',review);
   const ignore='Ignore “teh” in this note';
   const replacement='Replace “teh” with “the”';
-  const hasButton=label=>evaluate(`[...document.querySelectorAll('[role=dialog] button')].some(b=>b.textContent.trim()===${JSON.stringify(label)})`);
+  const hasButton=label=>evaluate(`[...document.querySelectorAll(${JSON.stringify(review+' button')})].some(b=>b.textContent.trim()===${JSON.stringify(label)})`);
   await eventually(()=>hasButton(ignore),'scoped review returned expected word');
   const active=workerProbe();
   assert.equal(active.workers.length,1);
@@ -162,7 +200,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await button(ignore,review);
   await eventually(()=>evaluate("document.body.innerText.includes('Finding ignored in this note.')"),'ignore saved');
   await button('Check note',review);
-  await eventually(()=>evaluate("[...document.querySelectorAll('[role=dialog] [role=status]')].some(p=>p.textContent.includes('findings in this section')||p.textContent.includes('No findings in this section'))"),'full note review after ignore');
+  await eventually(()=>evaluate(`[...document.querySelectorAll(${JSON.stringify(review+' [role=status]')})].some(p=>p.textContent.includes('findings in this section')||p.textContent.includes('No findings in this section'))`),'full note review after ignore');
   assert.equal(await hasButton(ignore),false,'ignored context stays suppressed on a fresh native check');
   await button('Clear ignored findings for this note',review);
   await eventually(()=>evaluate("document.body.innerText.includes('Ignored findings cleared.')"),'clear ignored context');
@@ -171,7 +209,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   log('active-after-full-note',workerProbe());
   await button(replacement,review);
   await eventually(async()=>String(await text()).includes('I have the answer.'),'suggestion changed only the intended prose');
-  await click('[role=dialog] button[aria-label="Close modal"]','close writing review');
+  await click(review+' button[aria-label="Close inspector"]','close writing review');
   await eventually(async()=>!(await status()).initialized,'worker shutdown after close');
   await noWorker('after-review-close');
   await evaluate(`document.querySelector(${selector}).focus()`);
@@ -207,7 +245,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     settled.push(samples.at(-1));
     log('repeated-review',{cycle,worker,privateBytes:samples});
     assert.equal(await text(),expectedText,'Review does not edit the note');
-    await click('[role=dialog] button[aria-label="Close modal"]','close review after cycle '+cycle);
+    await click(review+' button[aria-label="Close inspector"]','close review after cycle '+cycle);
     await eventually(async()=>!(await status()).initialized,'worker stopped after cycle '+cycle);
     await noWorker('cycle-'+cycle+'-after-close');
   }
@@ -265,7 +303,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
 
   const beforeSuggestion=await text();
   await click('button.next-writing-status','open current paragraph findings');
-  await button('Replace teh with the',review);
+  await button('Replace teh with the',inlineCorrection);
   await eventually(async()=>String(await text()).includes('I have the answer.'),'apply live suggestion');
   await eventually(()=>evaluate(`document.activeElement===document.querySelector(${selector})`),'focus returned to the editor');
   for(const type of ['rawKeyDown','keyUp']){

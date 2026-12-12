@@ -1517,3 +1517,8 @@ The first [signed live Windows qualification](https://github.com/VaibhavPandit-0
 ### 2026-12-12 — Windows workspace and editor UX v2 baseline
 
 The independent Windows UX branch starts at the released 0.29.4 source. See the [Windows UX milestone ledger](desktop/windows-ux-v2/README.md) for release ancestry, surface ownership, baseline capture and open qualification. The capture workflow uses a hash-pinned public installer on hosted Windows and retains only synthetic WebView screenshots and geometry.
+
+
+### 2026-12-12 — Writing inspector foundation
+
+On the Windows UX branch, the existing on-demand Writing review renders in a single workspace inspector. The toolbar, formatting action and configurable keyboard command open it for eligible managed notes. Docking follows existing pane capacity; a narrow drawer preserves the mounted editors. Width is an installation-local WebView preference. Focus mode suspends the view, navigation retires stale requests, and opening review alone performs no analysis. Existing writing mode, IME, suggestion safety and worker APIs remain in use. Help lists the new entrance and resizing behavior. See the Windows UX ledger for exact host evidence and open W2 and W3 work.

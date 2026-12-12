@@ -2,16 +2,14 @@ import {useEffect,useRef,useState} from 'react';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {activeWritingParagraph,applyWritingSuggestion} from './writingSelection';
 import type {Editor} from '@tiptap/core';
-import {createPortal} from 'react-dom';
-import AppModal from '../components/modals/AppModal';
 import {
   checkWritingPage,clearWritingIgnores,ignoreWritingFinding,stopWriting,writingDialects,
   type WritingDialect,type WritingLint,type WritingPreferences,
 } from './writing';
 
 const pageSize=50;
-export default function WritingReview({editor,noteId,revision,preferences,close}:{
-  editor:Editor;noteId:string;revision:number;preferences?:WritingPreferences;close:()=>void;
+export default function WritingReview({editor,noteId,revision,preferences,locked=false}:{
+  editor:Editor;noteId:string;revision:number;preferences?:WritingPreferences;locked?:boolean;
 }){
   const [dialect,setDialect]=useState<WritingDialect>(preferences?.dialect??'american');
   const [findings,setFindings]=useState<WritingLint[]>();
@@ -48,7 +46,7 @@ export default function WritingReview({editor,noteId,revision,preferences,close}
   },[editor]);
 
   const review=async(chunkOffset:number,blockPath?:string)=>{
-    if(changingIgnore||editor.isDestroyed||editor.view.composing)return;
+    if(locked||changingIgnore||editor.isDestroyed||editor.view.composing)return;
     const document=editor.state.doc;
     const current=++request.current;
     const isCurrent=()=>active.current&&current===request.current&&!editor.isDestroyed&&!editor.view.composing&&editor.state.doc===document;
@@ -66,12 +64,12 @@ export default function WritingReview({editor,noteId,revision,preferences,close}
 
   const paragraph=activeWritingParagraph(editor);
   const apply=(lint:WritingLint,suggestion:WritingLint['suggestions'][number])=>{
-    if(changingIgnore||!reviewed.current||!applyWritingSuggestion(editor,reviewed.current,lint,suggestion)){
+    if(locked||changingIgnore||!reviewed.current||!applyWritingSuggestion(editor,reviewed.current,lint,suggestion)){
       setFeedback('This suggestion could not be applied safely. Check the note again or edit it directly.');
     }else setFeedback('Suggestion applied. Undo in the editor to revert it.');
   };
   const updateIgnores=async(lint?:WritingLint)=>{
-    if(pending||changingIgnore||editor.isDestroyed||editor.view.composing||
+    if(locked||pending||changingIgnore||editor.isDestroyed||editor.view.composing||
       (lint&&reviewed.current!==editor.state.doc))return;
     const current=request.current;
     setChangingIgnore(true);setFeedback('');
@@ -87,26 +85,29 @@ export default function WritingReview({editor,noteId,revision,preferences,close}
     }catch(error){if(active.current&&current===request.current)setFeedback(String(error));}
     finally{if(active.current)setChangingIgnore(false);}
   };
-  return createPortal(<AppModal open title="Review writing" description="Run an on-demand check of this managed note." onClose={close}>
-    <label>Dictionary dialect <select aria-label="Dictionary dialect" disabled={pending||changingIgnore} value={dialect} onChange={event=>{
+  return <div className="next-inspector-review">
+    <p>Run an on-demand check of this managed note.</p>
+    <div className="next-inspector-review-actions">
+    <label>Dictionary dialect <select aria-label="Dictionary dialect" disabled={locked||pending||changingIgnore} value={dialect} onChange={event=>{
       setDialect(event.target.value as WritingDialect);setFindings(undefined);setMore(false);setOffset(0);setFeedback('');
     }}>
       {Object.entries(writingDialects).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </select></label>
-    <button type="button" className="library-button" disabled={pending||changingIgnore} onClick={()=>void review(0)}>Check note</button>
-    <button type="button" className="library-button" disabled={pending||changingIgnore||paragraph===null} onClick={()=>{
+    <button type="button" className="library-button" disabled={locked||pending||changingIgnore} onClick={()=>void review(0)}>Check note</button>
+    <button type="button" className="library-button" disabled={locked||pending||changingIgnore||paragraph===null} onClick={()=>{
       const path=activeWritingParagraph(editor);if(path!==null)void review(0,path);
     }}>Check current paragraph</button>
-    <button type="button" className="library-button" disabled={pending||changingIgnore}
+    <button type="button" className="library-button" disabled={locked||pending||changingIgnore}
       onClick={()=>void updateIgnores()}>Clear ignored findings for this note</button>
+    </div>
     {pending&&<p role="status">Checking writing…</p>}
     {feedback&&<p role="status">{feedback}</p>}
     {findings&&<><p role="status">{findings.length?findings.length+' findings in this section':'No findings in this section'}{truncated?' · results limited':''}</p>
       <ol>{findings.map((lint,index)=><li key={lint.id+':'+index}><strong>{lint.problemText}</strong> {preferences?.showExplanations!==false&&lint.message}{(lint.suggestions??[]).map((suggestion,i)=><button type="button" className="library-button" key={i}
-        disabled={changingIgnore} onClick={()=>apply(lint,suggestion)}>{suggestion.kind==='remove'?'Remove “'+lint.problemText+'”':
+        disabled={locked||changingIgnore} onClick={()=>apply(lint,suggestion)}>{suggestion.kind==='remove'?'Remove “'+lint.problemText+'”':
           suggestion.kind==='insertAfter'?'Insert “'+suggestion.text+'” after “'+lint.problemText+'”':'Replace “'+lint.problemText+'” with “'+suggestion.text+'”'}</button>)}{lint.contextHash&&<button type="button" className="library-button"
-          disabled={changingIgnore} onClick={()=>void updateIgnores(lint)}>Ignore “{lint.problemText}” in this note</button>}</li>)}</ol>
-      {more&&<button type="button" className="library-button" disabled={changingIgnore} onClick={()=>void review(offset+pageSize)}>Check next section</button>}
+          disabled={locked||changingIgnore} onClick={()=>void updateIgnores(lint)}>Ignore “{lint.problemText}” in this note</button>}</li>)}</ol>
+      {more&&<button type="button" className="library-button" disabled={locked||changingIgnore} onClick={()=>void review(offset+pageSize)}>Check next section</button>}
     </>}
-  </AppModal>,document.body);
+  </div>;
 }

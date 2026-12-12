@@ -24,7 +24,7 @@ vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
-function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean;motion?:'reduced'},tags:{id:string;name:string;color:string}[]=[]){
+function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=>Promise<unknown>,storedSession?:unknown,settings?:{openBeside?:boolean;motion?:'reduced';writingAssistant?:{mode:'reviewOnly'}},tags:{id:string;name:string;color:string}[]=[]){
  invoke.mockReset();invoke.mockImplementation(async(r:{kind:string;cursor?:unknown;id?:string;options?:SearchOptions;request?:{op:string;id:string;ids:string[];mode:string}})=>{
   if(r.kind==='preferences')return settings??{};
   if(r.kind==='reviews')return {items:[],page:0,size:50,totalItems:0,totalPages:0,counts:{open:0,resolved:0,dismissed:0},generation:'fixture-generation'};
@@ -1395,4 +1395,37 @@ it('finds Writing Assistant in Settings and persists opt-in without starting a c
   kind:'preferences',value:expect.objectContaining({writingAssistant:{mode:'essential'}}),
  })));
  expect(nativeInvoke.mock.calls.some(([command,args])=>command==='writing'&&args?.request?.op==='check')).toBe(false);
+});
+
+
+it('opens the writing inspector from the toolbar and keyboard without remounting split editors',async()=>{
+ setup(undefined,undefined,{writingAssistant:{mode:'reviewOnly'}});
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ const first=await screen.findByRole('textbox',{name:'Editor body'});
+ expect(screen.queryByRole('complementary',{name:'Writing inspector'})).toBeNull();
+ const toggle=screen.getByRole('button',{name:'Writing'});
+ toggle.focus();
+ fireEvent.click(toggle);
+ const inspector=await screen.findByRole('complementary',{name:'Writing inspector'});
+ expect(inspector.querySelector('header')?.textContent).toContain('Note 1');
+ const resizer=within(inspector).getByRole('separator',{name:'Resize inspector'});
+ fireEvent.keyDown(resizer,{key:'End'});
+ expect(resizer.getAttribute('aria-valuenow')).toBe('448');
+ fireEvent.keyDown(resizer,{key:'Home'});
+ expect(resizer.getAttribute('aria-valuenow')).toBe('272');
+ fireEvent.click(within(first).getByRole('button',{name:'Open note 2 beside'}));
+ await waitFor(()=>expect(screen.getAllByRole('textbox',{name:'Editor body'})).toHaveLength(2));
+ const editors=screen.getAllByRole('textbox',{name:'Editor body'});
+ expect(editors[0]).toBe(first);
+ await waitFor(()=>expect(inspector.querySelector('header')?.textContent).toContain('Note 2'));
+ await act(async()=>within(inspector).getByRole('button',{name:'Close inspector'}).focus());
+ fireEvent.keyDown(window,{key:'Escape'});
+ await waitFor(()=>expect(screen.queryByRole('complementary',{name:'Writing inspector'})).toBeNull());
+ await waitFor(()=>expect(document.activeElement).toBe(toggle));
+ fireEvent.keyDown(window,{key:'r',ctrlKey:true,altKey:true});
+ const reopened=await screen.findByRole('complementary',{name:'Writing inspector'});
+ expect(within(reopened).getByRole('separator',{name:'Resize inspector'}).getAttribute('aria-valuenow')).toBe('272');
+ expect(screen.getAllByRole('textbox',{name:'Editor body'})).toEqual(editors);
+ expect(nativeInvoke.mock.calls.some(([command,args])=>command==='writing'&&args?.request?.op==='check')).toBe(false);
+ localStorage.removeItem('vaultor-next.inspector-width');
 });
