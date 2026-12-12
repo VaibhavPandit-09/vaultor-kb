@@ -1,3 +1,4 @@
+import {ChevronDown} from 'lucide-react';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
 import {useEffect, useRef, useState} from 'react';
@@ -116,14 +117,14 @@ export default function HostingSettings() {
       : status?.recovering
         ? 'Sharing is paused while the selected network is unavailable.'
         : 'Sharing is off. On Windows, Vaultor sets up the host certificate when you start sharing.'}>
-      <button type="button" className="settings-text-action" disabled={busy || !status}
+      <button type="button" className="library-button next-settings-action" disabled={busy || !status}
         onClick={() => void refresh(status?.running ? {op: 'stop'} : {op: 'start', address: customAddress || `${address}:8443`, recover: recover && !customAddress && address !== '127.0.0.1'})}>
         {status?.running ? 'Stop hosting' : 'Start hosting'}
       </button>
     </SettingsRow>
     {status?.recovering && <SettingsRow label="Pending network recovery"
       description="Stop automatic recovery or choose an address below to resume hosting.">
-      <button type="button" className="settings-text-action" disabled={busy} onClick={() => void refresh({op: 'stop'})}>
+      <button type="button" className="library-button next-settings-action" disabled={busy} onClick={() => void refresh({op: 'stop'})}>
         Stop hosting
       </button>
     </SettingsRow>}
@@ -145,8 +146,8 @@ export default function HostingSettings() {
         aria-checked={status?.startup ?? false} disabled={busy || (!status?.running && !status?.startup)}
         onClick={() => void refresh({op: 'startup', enabled: !status?.startup})}><span /></button>
     </SettingsRow>
-    {status && <details>
-      <summary>Advanced hosting settings</summary>
+    {status && <details className="next-settings-disclosure">
+      <summary>Advanced hosting settings <ChevronDown size={18} aria-hidden="true"/></summary>
       {!status.running && <SettingsRow label="Custom listening address" description="Specify an IP and port to override the address above.">
         <label className="settings-search"><input aria-label="Custom listening address" value={customAddress}
           onChange={event => setCustomAddress(event.target.value)} /></label>
@@ -183,7 +184,7 @@ export default function HostingSettings() {
         ? 'Automatic renewal failed. Vaultor will retry while hosting is active.'
         : `Renews automatically before ${new Date(status.certificate.expiresAt * 1000).toLocaleDateString()}.`}>{null}</SettingsRow>}
       <SettingsRow label="Devices" description="Compare codes before approving a request, then grant access to this workspace.">
-        <button type="button" className="settings-text-action" disabled={busy} onClick={() => void refresh()}>Refresh devices</button>
+        <button type="button" className="library-button next-settings-action" disabled={busy} onClick={() => void refresh()}>Refresh devices</button>
       </SettingsRow>
       {pending.map(request => <SettingsRow key={request.id} label={request.name} description={`Pairing code ${request.code}`}>
         <div className="next-recovery-actions">

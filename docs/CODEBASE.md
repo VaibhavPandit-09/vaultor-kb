@@ -1489,3 +1489,7 @@ The isolated Windows integration layers managed-note colors, the revision-scoped
 TypeScript, 100 focused renderer tests and 17 Help validator tests passed. The disposable Windows workflow includes a fresh-installer Highlights check covering palette selection and color reuse, committed marks across restart, repeated-occurrence navigation and refusal of stale and protected-draft targets. That fixture uses WebView automation. Exact production bytes and the official 0.29.1 updater transition require separate Windows qualification before release.
 
 The [first disposable Windows run](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/48906439054) passed installation, menu entry points, and color save and reopen, then timed out on the second-occurrence assertion. Newest-first ordering can reverse two occurrences sharing one mark timestamp. The fixture now identifies the second document occurrence by its visible prefix and still requires the exact selected non-BMP text and second paragraph. The product source and release notes are unchanged.
+
+### 2026-12-12 — Windows 0.29.3 Settings affordances
+
+Carried the standalone Settings affordance patch onto stable 0.29.2. Update actions use visible buttons, and installed notes and Advanced hosting settings use full-row keyboard-accessible disclosures with persistent chevrons. Added exact-installer checks for resting and keyboard states, alongside the offline notes and updater gates. Writing Assistant remains in its separate feature branch.

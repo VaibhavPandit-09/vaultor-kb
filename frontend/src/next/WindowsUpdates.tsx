@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {ChevronDown} from 'lucide-react';
 import {invoke} from '@tauri-apps/api/core';
 import {linkedCommand} from './linked';
 
@@ -54,10 +55,10 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
     finally { setBusy(false); }
   }
 
-  return <div>
+  return <div className="next-installation-controls">
     <div>{application}</div>
-    <details>
-      <summary>What's New</summary>
+    <details className="next-settings-disclosure">
+      <summary>What's New <ChevronDown size={18} aria-hidden="true"/></summary>
       <section aria-label="Installed release notes">
         {currentVersion&&<h3>Vaultor Next {currentVersion}</h3>}
         {notes
@@ -68,7 +69,7 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
       </section>
     </details>
     {available&&install&&<>
-      <button type="button" className="settings-action" disabled={busy} onClick={()=>void check()}>Check for updates</button>
+      <button type="button" className="library-button next-settings-action" disabled={busy} onClick={()=>void check()}>Check for updates</button>
       {status&&<div role="status">{status}</div>}
       {offer&&<section aria-label={`Release notes for ${offer.version}`}>
         <h3>Release notes for {offer.version}</h3>
@@ -76,7 +77,7 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
           ? <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{offer.notes}</p>
           : <p>Release notes for this version are unavailable here.</p>}
         <p>This screen shows notes for the target version only. For changes after {currentVersion} through {offer.version}, see GitHub Releases at {releaseHistory}.</p>
-        <button type="button" className="settings-action" disabled={busy} onClick={()=>void apply(offer.version)}>Update and restart</button>
+        <button type="button" className="library-button next-settings-action" disabled={busy} onClick={()=>void apply(offer.version)}>Update and restart</button>
       </section>}
     </>}
   </div>;

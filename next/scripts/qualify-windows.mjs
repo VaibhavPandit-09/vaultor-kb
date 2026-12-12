@@ -8,6 +8,7 @@ import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {verifyInstalledHighlights} from './qualify-installed-highlights.mjs';
+import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -605,6 +606,10 @@ if (expectedInstallerHash) {
   await app.evaluate("document.querySelector('button[title=Settings]').click()");
   await app.evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Application and Storage').click()");
   await eventually(() => app.evaluate(`document.body.innerText.split('\\n').some(line=>line.trim()===${JSON.stringify('Vaultor Next '+expectedVersion)}) && [...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='Check for updates')`), 'installed version and update controls');
+  if (expectedVersion === '0.29.3' && predecessor === 'fresh') {
+    assert(verifyOfflineNotes, 'Settings qualification requires offline notes');
+    await verifyInstalledSettings(app,eventually);
+  }
   if (verifyOfflineNotes) await verifyInstalledNotes();
   await app.evaluate("document.querySelector('button[aria-label=\"Help with settings\"]').click()");
   await eventually(() => app.evaluate(`document.body.innerText.includes('Settings and keyboard commands') && document.querySelector('.help-platform')?.textContent.trim()===${JSON.stringify('Windows · Help '+expectedHelpVersion)}`), 'installed Help');
