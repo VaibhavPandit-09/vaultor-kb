@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'b7be70943b929a98ac5444c9b5badb6e5197578b' &&
+      github.event.before == '5252de6e7cf4efed45bace71762fe9134b488877' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,10 +29,10 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '85a4cc99060161eb5c631d2d5a45b210eb4ffd39'
-      CANDIDATE_VERSION: '0.29.1'
-      APPROVED_DRAFT_ID: '473201761'
-      APPROVED_NOTES_SHA256: '73dafbdea4dcbfaa612f95ad35e45dcdeb15dc5c7fd89e21a426081fbcb06869'
+      SOURCE_SHA: 'dea54bd0f2dea627cd3ebe4d8d94a70017b550a8'
+      CANDIDATE_VERSION: '0.29.2'
+      APPROVED_DRAFT_ID: '479043250'
+      APPROVED_NOTES_SHA256: '25fe448128e4f8b694271ee4ba2f908280b9b4493271662ba54998a70b068391'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -192,6 +192,9 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
           $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA 2>$null
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
+          if ($qualification -cnotcontains 'Installed Highlights: Library menus, editor palettes, last-color controls, save/reopen, second shared-ID UTF-16 occurrence and stale revision and protected draft refusals.') {
+            throw 'Installed Highlights acceptance evidence missing'
+          }
           $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
           $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
           $preservation = @($receipts | Where-Object { $_.predecessor -ceq 'fresh' })
@@ -230,6 +233,7 @@ jobs:
           $report = $evidence | ConvertFrom-Json
           $report | Add-Member -NotePropertyName activationCommit -NotePropertyValue $env:GITHUB_SHA
           $report | Add-Member -NotePropertyName runId -NotePropertyValue $env:GITHUB_RUN_ID
+          $report | Add-Member -NotePropertyName installedHighlightsWebView -NotePropertyValue $true
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM

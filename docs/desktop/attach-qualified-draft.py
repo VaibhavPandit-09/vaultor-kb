@@ -11,9 +11,9 @@ from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 REPO = 'VaibhavPandit-09/vaultor-kb'
-VERSION = '0.29.1'
-SOURCE = '85a4cc99060161eb5c631d2d5a45b210eb4ffd39'
-NOTES = '73dafbdea4dcbfaa612f95ad35e45dcdeb15dc5c7fd89e21a426081fbcb06869'
+VERSION = '0.29.2'
+SOURCE = 'dea54bd0f2dea627cd3ebe4d8d94a70017b550a8'
+NOTES = '25fe448128e4f8b694271ee4ba2f908280b9b4493271662ba54998a70b068391'
 INSTALLER = f'Vaultor-Next-{VERSION}-windows-x64-setup.exe'
 ASSETS = {INSTALLER, INSTALLER + '.sig', 'SHA256SUMS', 'verification-manifest.json'}
 
