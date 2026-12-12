@@ -9,7 +9,7 @@ const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('@tauri-apps/api/core',()=>({invoke}));
 afterEach(()=>{cleanup();invoke.mockReset();});
 
-it('starts Off and stores review opt-in, dialect and paragraph categories without starting the worker',async()=>{
+it('starts Off and stores live opt-in, dialect and paragraph categories without starting the worker',async()=>{
  const save=vi.fn();
  function Settings(){
   const [value,setValue]=useState<WritingPreferences>();
@@ -17,9 +17,10 @@ it('starts Off and stores review opt-in, dialect and paragraph categories withou
  }
  invoke.mockResolvedValue({words:[]});
  render(<Settings/>);
- const toggle=screen.getByRole('switch',{name:'Enable Writing Assistant'});
+ const toggle=screen.getByRole('switch',{name:'Live writing feedback'});
  expect(toggle.getAttribute('aria-checked')).toBe('false');
- expect(invoke).not.toHaveBeenCalled();
+ await act(async()=>{});
+ expect(invoke.mock.calls.every(([,args])=>args.request.op==='dictionaryList')).toBe(true);
  fireEvent.click(toggle);
  expect(save).toHaveBeenLastCalledWith({mode:'essential'});
  fireEvent.change(screen.getByRole('combobox',{name:'Default dictionary dialect'}),{target:{value:'indian'}});
@@ -27,7 +28,8 @@ it('starts Off and stores review opt-in, dialect and paragraph categories withou
  expect(save).toHaveBeenLastCalledWith({mode:'essential',dialect:'indian',checkTables:false});
  fireEvent.click(toggle);
  expect(save).toHaveBeenLastCalledWith({mode:'off',dialect:'indian',checkTables:false});
- expect(screen.queryByRole('combobox',{name:'Dictionary scope'})).toBeNull();
+ expect(screen.getByRole('combobox',{name:'Dictionary scope'})).toBeTruthy();
+ expect(screen.queryByRole('combobox',{name:'Live feedback level'})).toBeNull();
  expect(invoke.mock.calls.every(([,args])=>args.request.op==='dictionaryList')).toBe(true);
 });
 
@@ -66,4 +68,16 @@ it('does not show a late personal response after switching to the workspace dict
  await act(async()=>finish({words:['latepersonalword']}));
  expect(screen.queryByText('latepersonalword')).toBeNull();
  expect(screen.getByText('workspaceword')).toBeTruthy();
+});
+
+
+it('maps legacy Review only to live Off and retains its settings until an explicit opt-in',()=>{
+ invoke.mockResolvedValue({words:[]});
+ const save=vi.fn();
+ render(<WritingSettings workspaceAvailable saving={false} preferences={{mode:'reviewOnly',dialect:'indian'}} save={save}/>);
+ const toggle=screen.getByRole('switch',{name:'Live writing feedback'});
+ expect(toggle.getAttribute('aria-checked')).toBe('false');
+ expect(save).not.toHaveBeenCalled();
+ fireEvent.click(toggle);
+ expect(save).toHaveBeenLastCalledWith({mode:'essential',dialect:'indian'});
 });

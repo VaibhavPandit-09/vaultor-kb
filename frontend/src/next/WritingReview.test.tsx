@@ -49,6 +49,10 @@ it('checks only the active paragraph, applies an exact UTF-16 suggestion once an
  invoke.mockImplementation(async (_command,{request})=>{
   if(request.op==='shutdown')return {};
   expect(request.block_paths).toEqual(['1']);
+  if(JSON.stringify(request.content).includes('A sentence.'))return {
+   noteId:request.note_id,documentRevision:request.document_revision,checkEpoch:request.check_epoch,
+   hasMore:false,truncated:false,lints:[],
+  };
   return {noteId:request.note_id,documentRevision:request.document_revision,checkEpoch:request.check_epoch,
    hasMore:false,truncated:false,lints:[{
     id:'typo',rule:'Spelling',kind:'spelling',message:'Check spelling',blockPath:'1',nodePath:'1/0',
@@ -62,6 +66,8 @@ it('checks only the active paragraph, applies an exact UTF-16 suggestion once an
   fireEvent.click(await screen.findByRole('button',{name:'Replace “sentnce” with “sentence”'}));
   expect(editor.getText()).toBe('Keep this paragraph.\n\n😀 A sentence.');
   expect(await screen.findByText(/Undo in the editor/)).toBeTruthy();
+  expect(await screen.findByText('No findings in this section')).toBeTruthy();
+  expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(2);
   act(()=>{editor.commands.undo();});
   expect(editor.getText()).toBe('Keep this paragraph.\n\n😀 A sentnce.');
  }finally{mounted.unmount();editor.destroy();}

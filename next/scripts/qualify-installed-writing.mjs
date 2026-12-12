@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 
 const editor = '[contenteditable=true][aria-label="Note body 1"]';
 const review = 'aside[aria-label="Writing inspector"]';
-const inlineCorrection = '[role=dialog]';
+const inlineCorrection = '[role=dialog][aria-label="Writing suggestions"]';
 const typo = 'I have teh answer.';
 const owned = '--internal-writing-worker';
 
@@ -55,7 +55,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     await button('Writing Assistant','.settings-rail');
   };
   const closeSettings=()=>click('button[aria-label="Close settings"]','close installed Settings');
-  const enable='button[aria-label="Enable Writing Assistant"]';
+  const enable='button[aria-label="Live writing feedback"]';
   const status=async()=>await writing({op:'status'});
   const noWorker=async(label)=>{
     assert.equal((await status()).initialized,false,label);
@@ -76,7 +76,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await click('button[data-row-open="'+note.id+'"]','open managed writing note');
   await eventually(async()=>await text()===typo,'open saved writing text');
   await selectText(true);
-  assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review writing')"),false);
+  await eventually(()=>evaluate("Boolean(document.querySelector('.next-inspector-toggle'))"),'manual review is available by default');
   await noWorker('idle-default-off');
 
   async function typing(label) {
@@ -101,13 +101,6 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await typing('typing-off');
   await openSettings();
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(enable)}).getAttribute('aria-checked')`),'false');
-  await click(enable,'enable on-demand review');
-  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='true'`),'opt-in shown');
-  await eventually(()=>evaluate(`(() => {
-    const mode=document.querySelector('[aria-label="Writing mode"]');
-    if(!mode||mode.disabled)return false;
-    mode.value='reviewOnly';mode.dispatchEvent(new Event('change',{bubbles:true}));return true;
-  })()`),'select Review only for manual review qualification');
   async function addWord(scope,word) {
     await evaluate(`(() => {
       const select=document.querySelector('[aria-label="Dictionary scope"]');
@@ -128,10 +121,10 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await addWord('workspace','vaultorworkspace');
   assert.deepEqual((await writing({op:'dictionaryList',scope:'personal'})).words,['vaultorpersonal']);
   assert.deepEqual((await writing({op:'dictionaryList',scope:'workspace'})).words,['vaultorworkspace']);
-  await noWorker('opted-in-dictionaries-idle');
+  await noWorker('dictionaries-idle-with-live-off');
   await closeSettings();
 
-  await typing('typing-opted-in-idle');
+  await typing('typing-before-manual-review');
   await selectText();
   assert.equal(await evaluate(`(() => {
     window.__inspectorEditor = document.querySelector(${selector});
@@ -212,6 +205,9 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   log('active-after-full-note',workerProbe());
   await button(replacement,review);
   await eventually(async()=>String(await text()).includes('I have the answer.'),'suggestion changed only the intended prose');
+  await eventually(async()=>!(await hasButton(replacement))&&await evaluate(`[...document.querySelectorAll(${JSON.stringify(review+' [role=status]')})].some(item=>/findings in this section/.test(item.textContent))`),
+    'applied revision refreshes while the manual inspector stays open');
+  log('manual-refresh-with-live-off',{refreshed:true});
   await click(review+' button[aria-label="Close inspector"]','close writing review');
   await eventually(async()=>!(await status()).initialized,'worker shutdown after close');
   await noWorker('after-review-close');
@@ -255,15 +251,14 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   assert(Math.max(...settled)-settled[0]<=16*1024*1024,'Settled worker memory grew across review cycles');
 
   await openSettings();
-  await click(enable,'disable writing review');
-  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='false'`),'opt-out shown');
+  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='false'`),'live stayed Off throughout manual review');
   await noWorker('post-disable');
   await closeSettings();
   console.log('Installed Writing: offline on-demand review, CDP composition, dictionaries, ignores, exact Undo, three repeated review cycles and worker exit.');
 
   await openSettings();
   await click(enable,'enable the live writing default');
-  await eventually(()=>evaluate(`document.querySelector('[aria-label="Writing mode"]')?.value==='essential'`),'default opt-in mode is Essential');
+  await eventually(()=>evaluate(`document.querySelector('[aria-label="Live feedback level"]')?.value==='essential'`),'default opt-in mode is Essential');
   await closeSettings();
   await noWorker('live-enabled-before-edit');
   const finding=()=>evaluate("Boolean(document.querySelector('.next-writing-spelling'))");
@@ -285,7 +280,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     const body=document.querySelector(${selector});
     const marks=body.querySelectorAll('.next-writing-spelling,.next-writing-grammar,.next-writing-style');
     return body.hasAttribute('data-writing-composing') && body.textContent.endsWith('にほん') &&
-      !document.querySelector('button.next-writing-status') &&
+      !document.querySelector('.next-writing-status button[aria-haspopup=dialog]') &&
       [...marks].every(mark=>getComputedStyle(mark).textDecorationLine==='none');
   })()`);
   try {
@@ -305,7 +300,16 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await eventually(finding,'live checks resume after composition');
 
   const beforeSuggestion=await text();
-  await click('button.next-writing-status','open current paragraph findings');
+  const hit=await evaluate(`(() => {
+    const mark=[...document.querySelectorAll('.next-writing-spelling[data-writing-hit]')].find(item=>item.textContent==='teh');
+    const bounds=mark?.getBoundingClientRect();
+    return bounds&&{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2};
+  })()`);
+  assert(hit,'Use the visible spelling underline as the actual pointer anchor');
+  await app().send('Input.dispatchMouseEvent',{type:'mousePressed',...hit,button:'left',buttons:1,clickCount:1});
+  await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',...hit,button:'left',buttons:0,clickCount:1});
+  await eventually(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(inlineCorrection)}))`),'anchored writing suggestion');
+  await eventually(()=>evaluate("Boolean(document.querySelector('.next-writing-correction:not([aria-modal])'))"),'correction remains nonmodal');
   await button('Replace teh with the',inlineCorrection);
   await eventually(async()=>String(await text()).includes('I have the answer.'),'apply live suggestion');
   await eventually(()=>evaluate(`document.activeElement===document.querySelector(${selector})`),'focus returned to the editor');

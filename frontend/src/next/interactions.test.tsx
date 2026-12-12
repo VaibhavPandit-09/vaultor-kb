@@ -1388,7 +1388,7 @@ it('finds Writing Assistant in Settings and persists opt-in without starting a c
  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
  const settings=await screen.findByRole('dialog',{name:'Settings'});
  fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:'dictionary'}});
- const toggle=await within(settings).findByRole('switch',{name:'Enable Writing Assistant'});
+ const toggle=await within(settings).findByRole('switch',{name:'Live writing feedback'});
  expect(toggle.getAttribute('aria-checked')).toBe('false');
  fireEvent.click(toggle);
  await waitFor(()=>expect(invoke).toHaveBeenCalledWith(expect.objectContaining({
@@ -1399,7 +1399,7 @@ it('finds Writing Assistant in Settings and persists opt-in without starting a c
 
 
 it('opens the writing inspector from the toolbar and keyboard without remounting split editors',async()=>{
- setup(undefined,undefined,{writingAssistant:{mode:'reviewOnly'}});
+ setup();
  fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
  const first=await screen.findByRole('textbox',{name:'Editor body'});
  expect(screen.queryByRole('complementary',{name:'Writing inspector'})).toBeNull();

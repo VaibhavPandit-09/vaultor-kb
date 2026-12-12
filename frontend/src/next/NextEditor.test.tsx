@@ -183,7 +183,7 @@ it('selects a verified highlight in the mounted managed editor and keeps selecti
  mounted.unmount();
 });
 
-it('offers writing review only after installation opt-in on a managed note',async()=>{
+it('offers writing review with live feedback off on a managed note and preserves Undo',async()=>{
  const documents=new SharedNoteDocuments();
  let editor!:Editor;
  const prepare=documents.prepare.bind(documents);
@@ -204,15 +204,13 @@ it('offers writing review only after installation opt-in on a managed note',asyn
   await waitFor(()=>expect(editor?.isInitialized).toBe(true));
   selectWord();
   await mounted.findByRole('button',{name:'Apply last highlight color'});
-  expect(mounted.queryByRole('button',{name:'Review writing'})).toBeNull();
-  mounted.rerender(view(true));
   fireEvent.click(await mounted.findByRole('button',{name:'Review writing'}));
   expect(open).toHaveBeenCalledOnce();
   const original=editor;
   act(()=>{editor.commands.insertContentAt(1,'Keep ');});
   selectWord();
   const selection=editor.state.selection;
-  mounted.rerender(view(true,false,true));
+  mounted.rerender(view(false,false,true));
   expect(await mounted.findByRole('button',{name:'Check note'})).toBeTruthy();
   expect(mounted.queryByRole('dialog',{name:'Review writing'})).toBeNull();
   expect(editor).toBe(original);

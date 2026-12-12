@@ -1,10 +1,11 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Extension,type Editor,type JSONContent} from '@tiptap/core';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {Plugin,PluginKey,type Transaction} from '@tiptap/pm/state';
 import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import {createPortal} from 'react-dom';
-import AppModal from '../components/modals/AppModal';
+import {ESCAPE_PRIORITIES,focusWithoutScroll,useEscapeLayer} from '../lib/escape/escape';
+import {useAnchoredPortalPosition} from '../lib/useAnchoredPortalPosition';
 import {checkWritingPage,liveWritingModes,stopWriting,type WritingLint,type WritingPreferences} from './writing';
 import {applyWritingSuggestion,writingFindingRange} from './writingSelection';
 
@@ -69,6 +70,7 @@ type LiveResult={document:ProseMirrorNode;lints:WritingLint[]};
 export function useLiveWriting(editor:Editor|null, note:{id:string;revision:number}, enabled:boolean, preferences?:WritingPreferences){
   const [result,setResult]=useState<LiveResult>();
   const [unavailable,setUnavailable]=useState(false);
+  const [checking,setChecking]=useState(false);
   const revision=useRef(note.revision);
   revision.current=note.revision;
 
@@ -101,6 +103,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       clearTimeout(timer);
       setResult(undefined);
       setUnavailable(false);
+      setChecking(false);
       contextPath=undefined;
     };
     const run=async()=>{
@@ -114,6 +117,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       const isCurrent=()=>live&&generation===current&&!composing&&!editor.isDestroyed&&
         !editor.view.composing&&editor.state.doc===document&&paragraphAtSelection(editor)?.path===paragraph.path;
       waiting=true;
+      setChecking(true);
       started=true;
       clearTimeout(idle);
       try{
@@ -132,7 +136,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
           const range=writingFindingRange(document,finding);
           if(!range)continue;
           lints.push(finding);
-          decorations.push(Decoration.inline(range.from,range.to,{class:decorationClass(lint.kind)}));
+          decorations.push(Decoration.inline(range.from,range.to,{class:decorationClass(lint.kind),'data-writing-hit':String(lints.length-1)}));
         }
         if(decorations.length){
           editor.view.dispatch(editor.state.tr.setMeta(liveKey,DecorationSet.create(document,decorations)).setMeta('addToHistory',false));
@@ -143,6 +147,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       }finally{
         waiting=false;
         if(live){
+          setChecking(false);
           idle=setTimeout(stop,releaseMs);
           if(ready)void run();
         }
@@ -150,6 +155,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
     };
     const schedule=()=>{
       const path=paragraphAtSelection(editor)?.path;
+      clearTimeout(timer);
       timer=setTimeout(()=>{
         if(paragraphAtSelection(editor)?.path!==path)return;
         ready=true;void run();
@@ -199,33 +205,114 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
     };
   },[editor,enabled,note.id,preferences]);
 
-  return {result,unavailable};
+  return {result,unavailable,checking};
 }
 
-export function LiveWritingFindings({editor,result,unavailable,showExplanations=true}:{
-  editor:Editor;result?:LiveResult;unavailable:boolean;showExplanations?:boolean;
+export function LiveWritingFindings({editor,result,unavailable,checking=false,liveEnabled=false,paused=false,showExplanations=true,onToggleLive,toggleDisabled=false}:{
+  editor:Editor;result?:LiveResult;unavailable:boolean;checking?:boolean;liveEnabled?:boolean;paused?:boolean;showExplanations?:boolean;
+  onToggleLive?:()=>void;toggleDisabled?:boolean;
 }){
-  const [opened,setOpened]=useState<LiveResult>();
+  const [opened,setOpened]=useState<{result:LiveResult;indexes:number[]}>();
   const [failure,setFailure]=useState(false);
-  if(!result)return unavailable?<p role="status" className="next-writing-status">Live writing check unavailable. Keep editing or try Review writing.</p>:null;
-  const close=()=>setOpened(undefined);
+  const anchor=useRef<HTMLElement|null>(null);
+  const panel=useRef<HTMLDivElement>(null);
+  const button=useRef<HTMLButtonElement>(null);
+  const current=opened&&opened.result===result?opened:undefined;
+  const {position}=useAnchoredPortalPosition(Boolean(current),anchor,{width:300});
+  const open=(target:HTMLElement,indexes:number[])=>{
+    if(!result||editor.isDestroyed||editor.view.composing||
+      editor.view.dom.hasAttribute('data-writing-composing')||editor.state.doc!==result.document)return;
+    anchor.current=target;
+    setFailure(false);
+    setOpened({result,indexes});
+  };
+  const close=(restore=false)=>{
+    setOpened(undefined);
+    if(restore){
+      const target=anchor.current===button.current?button.current:editor.isDestroyed?null:editor.view.dom;
+      focusWithoutScroll(target);
+    }
+  };
+  useEscapeLayer({active:Boolean(current),priority:ESCAPE_PRIORITIES.popover,close:()=>close(true),restoreFocusOnEscape:false});
+  useLayoutEffect(()=>{
+    if(position&&current&&panel.current&&!panel.current.contains(document.activeElement))
+      panel.current.querySelector<HTMLElement>('button')?.focus({preventScroll:true});
+  },[Boolean(position),current]);
+  useEffect(()=>{
+    if(!result||editor.isDestroyed)return;
+    const dom=editor.view.dom;
+    const hit=(target:Element|null)=>target?.closest<HTMLElement>('[data-writing-hit]');
+    const openDocumentMatches=()=>editor.state.doc===result.document&&!editor.view.composing&&!dom.hasAttribute('data-writing-composing');
+    const matchesAt=(point:number)=>result.lints.flatMap((lint,index)=>{
+      const range=writingFindingRange(result.document,lint);
+      return range&&range.from<=point&&point<range.to?[index]:[];
+    });
+    const click=(event:MouseEvent)=>{
+      if(event.button!==0||event.ctrlKey||event.altKey||event.shiftKey||event.metaKey||
+        !dom.ownerDocument.getSelection()?.isCollapsed)return;
+      const mark=hit(event.target instanceof Element?event.target:null);
+      if(!mark||!dom.contains(mark))return;
+      const finding=result.lints[Number(mark.dataset.writingHit)];
+      const range=finding&&writingFindingRange(result.document,finding);
+      if(!range||!openDocumentMatches())return;
+      const position=event.detail?editor.view.posAtCoords({left:event.clientX,top:event.clientY})?.pos:undefined;
+      const point=Math.max(range.from,Math.min(range.to-1,position??range.from));
+      const indexes=matchesAt(point);
+      if(indexes.length)open(mark,indexes);
+    };
+    const keyboard=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||event.isComposing||event.getModifierState?.('AltGraph')||
+        !event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.key!=='Enter')return;
+      if(!openDocumentMatches())return;
+      const indexes=matchesAt(editor.state.selection.head);
+      const mark=indexes.length?dom.querySelector<HTMLElement>(`[data-writing-hit="${indexes[0]}"]`):null;
+      if(!mark)return;
+      event.preventDefault();
+      open(mark,indexes);
+    };
+    dom.addEventListener('click',click);
+    dom.addEventListener('keydown',keyboard);
+    return()=>{dom.removeEventListener('click',click);dom.removeEventListener('keydown',keyboard);};
+  },[editor,result]);
+  useEffect(()=>{
+    if(!current)return;
+    const dismiss=(event:PointerEvent)=>{
+      if(event.target instanceof Node&&!panel.current?.contains(event.target)&&!anchor.current?.contains(event.target))close();
+    };
+    const scroll=(event:Event)=>{
+      if(event.target instanceof Node&&panel.current?.contains(event.target))return;
+      close();
+    };
+    document.addEventListener('pointerdown',dismiss);
+    window.addEventListener('scroll',scroll,true);
+    return()=>{document.removeEventListener('pointerdown',dismiss);window.removeEventListener('scroll',scroll,true);};
+  },[current]);
   return <>
-    <button type="button" className="library-button next-writing-status" onClick={()=>{setFailure(false);setOpened(result);}}>
-      Writing · {result.lints.length} {result.lints.length===1?'finding':'findings'} in this paragraph
-    </button>
-    {opened===result&&createPortal(<AppModal open title="Current paragraph findings" onClose={close}>
-      {failure&&<p role="status">This suggestion no longer matches the note. Edit the text directly or run another check.</p>}
-      <ol>{result.lints.map(lint=><li key={lint.id}>
+    <div className="next-writing-status">
+      {onToggleLive&&<button type="button" className="library-button" aria-label="Live writing feedback"
+        aria-pressed={liveEnabled} aria-disabled={toggleDisabled} onClick={onToggleLive}>Live {liveEnabled?'On':'Off'}</button>}
+      {result?<button type="button" ref={button} className="library-button" aria-expanded={Boolean(current)}
+        aria-haspopup="dialog" aria-keyshortcuts="Alt+Enter" onClick={()=>current?close(true):button.current&&open(button.current,result.lints.map((_,index)=>index))}>
+        Writing · {result.lints.length} {result.lints.length===1?'finding':'findings'} in this paragraph
+      </button>:<span role="status">{unavailable?'Live check unavailable':paused&&liveEnabled?'Live paused during review':checking?'Checking paragraph…':''}</span>}
+    </div>
+    {current&&position&&createPortal(<div ref={panel} className="library-popover next-writing-correction"
+      role="dialog" aria-label="Writing suggestions" style={{position:'fixed',zIndex:85,
+        left:position.left,top:position.top,width:position.width,maxHeight:position.maxHeight,
+        transform:position.placement==='top'?'translateY(-100%)':undefined}}>
+      <button type="button" className="browse-icon-button" onClick={()=>close(true)}>Close suggestions</button>
+      {failure&&<p role="status">This suggestion no longer matches the note.</p>}
+      <ol>{current.indexes.map(index=>current.result.lints[index]).map((lint,index)=><li key={lint.id+':'+index}>
         <p><strong>{lint.kind} · {lint.problemText}</strong>{showExplanations&&` — ${lint.message}`}</p>
         {lint.suggestions.map((suggestion,index)=><button key={index} type="button" className="library-button"
           onClick={()=>{
-            if(!applyWritingSuggestion(editor,result.document,lint,suggestion)){setFailure(true);return;}
+            if(!applyWritingSuggestion(editor,current.result.document,lint,suggestion)){setFailure(true);return;}
             close();
-            requestAnimationFrame(()=>{if(!editor.isDestroyed&&editor.isEditable)editor.view.focus();});
+            focusWithoutScroll(editor.view.dom);
           }}>{suggestion.kind==='remove'?'Remove '+lint.problemText:
             suggestion.kind==='insertAfter'?'Insert '+suggestion.text+' after '+lint.problemText:
             'Replace '+lint.problemText+' with '+suggestion.text}</button>)}
       </li>)}</ol>
-    </AppModal>,document.body)}
+    </div>,document.body)}
   </>;
 }

@@ -1522,3 +1522,8 @@ The independent Windows UX branch starts at the released 0.29.4 source. See the 
 ### 2026-12-12 — Writing inspector foundation
 
 On the Windows UX branch, the existing on-demand Writing review renders in a single workspace inspector. The toolbar, formatting action and configurable keyboard command open it for eligible managed notes. Docking follows existing pane capacity; a narrow drawer preserves the mounted editors. Width is an installation-local WebView preference. Focus mode suspends the view, navigation retires stale requests, and opening review alone performs no analysis. Existing writing mode, IME, suggestion safety and worker APIs remain in use. Help lists the new entrance and resizing behavior. See the Windows UX ledger for exact host evidence and open W2 and W3 work.
+
+
+### 2026-12-12 — Independent manual review and anchored live corrections
+
+Managed notes can open manual review with live feedback Off. Existing `off` and `reviewOnly` values map to live Off and prior live opt-ins keep their mode. Settings preserve existing preferences and dictionaries. The live editor uses the existing scoped check and IME fences. A verified underline or the keyboard opens an anchored, nonmodal suggestion panel. The Writing inspector keeps one exact document snapshot for its current results and refreshes the same section after a correction. Live checking pauses while manual review owns the view. No backend schema or commands change.

@@ -293,7 +293,9 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-writing-grammar { text-decoration:underline wavy var(--primary); text-underline-offset:3px; }
 .next-writing-style { text-decoration:underline dotted #a855f7; text-underline-offset:3px; }
 [data-writing-composing] :is(.next-writing-spelling,.next-writing-grammar,.next-writing-style) { text-decoration:none; }
-.next-writing-status { margin:4px 0; font-size:12px; }
+.next-writing-status { display:flex; align-items:center; gap:6px; min-block-size:28px; margin:4px 0; font-size:12px; }
+.next-writing-correction li+li { border-block-start:1px solid var(--border); margin-block-start:6px; padding-block-start:6px; }
+.next-writing-correction li button { margin-block-start:6px; }
 
 /* A workspace utility shares the allocated row without becoming an editor pane. */
 .next-workspace:has(>.next-workspace-inspector) { position:relative; }
@@ -337,3 +339,5 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-inspector-review li { padding-block:8px; border-block-start:1px solid var(--border); }
 .next-desktop-toolbar .next-inspector-toggle { display:inline-flex; align-items:center; gap:4px; }
 .next-inspector-toggle[aria-expanded=true] { color:var(--primary); background:var(--surface-hover); }
+
+.next-inspector-review li[data-current=true] { border-inline-start:2px solid var(--accent); padding-inline-start:6px; }

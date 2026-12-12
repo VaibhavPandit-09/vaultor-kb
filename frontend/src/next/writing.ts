@@ -12,7 +12,7 @@ export type WritingPreferences={
   dialect?:WritingDialect;checkTables?:boolean;checkHeadings?:boolean;
   showExplanations?:boolean;disabledRules?:string[];
 };
-export const writingEnabled=(preferences?:WritingPreferences)=>Boolean(preferences?.mode&&preferences.mode!=='off');
+export const liveWritingEnabled=(preferences?:WritingPreferences)=>Object.hasOwn(liveWritingModes,preferences?.mode??'off');
 
 export type WritingDialect=keyof typeof writingDialects;
 export type WritingLint={
