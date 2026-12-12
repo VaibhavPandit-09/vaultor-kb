@@ -1504,6 +1504,8 @@ The worker was absent with the feature Off, while opted in and idle, after typin
 
 The owner accepted about 220 MiB during an explicitly requested review for this release. The 100 MiB target remains a backend optimization. A physical Windows IME and longer typing/resource soak remain separate qualification work.
 
-### 2026-12-12 — Windows 0.29.4 Writing Assistant release qualification
+### 2026-12-12 — Disposable Writing Assistant lifecycle qualification
 
-Prepared the opted-in, on-demand Writing Assistant on the validated integration source. The exact signed installer repeats typing and three checks per review across three open/close cycles with WebView networking disabled. It records process memory, refuses substantial memory accumulation, verifies worker exit after each close, and retains bundled release notes and the same updater identity.
+Prepared the opted-in, on-demand Writing Assistant on the validated integration source. The disposable signed fixture repeats typing and three checks per review across three open/close cycles with WebView networking disabled. It records process memory, refuses substantial memory accumulation, verifies worker exit after each close, and retains bundled release notes and the same updater identity.
+
+Publication is held while live feedback scope is reconciled with the original feature design. This qualification covers the existing manual review workflow.
