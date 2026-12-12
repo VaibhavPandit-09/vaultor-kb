@@ -1508,4 +1508,4 @@ The owner accepted about 220 MiB during an explicitly requested review for this 
 
 Prepared the opted-in, on-demand Writing Assistant on the validated integration source. The disposable signed fixture repeats typing and three checks per review across three open/close cycles with WebView networking disabled. It records process memory, refuses substantial memory accumulation, verifies worker exit after each close, and retains bundled release notes and the same updater identity.
 
-Publication is held while live feedback scope is reconciled with the original feature design. This qualification covers the existing manual review workflow.
+The manual-only draft was held while the original live feedback scope was confirmed. The live candidate retains all manual coverage and adds live debounce, composition, Undo, and active-worker opt-out checks. The renderer tests independently fence a delayed stale response..

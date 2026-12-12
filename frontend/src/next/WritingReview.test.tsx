@@ -26,6 +26,7 @@ it('checks on demand, pages through findings, discards an edited snapshot and st
   await screen.findByText('Check spelling');
   expect(invoke).toHaveBeenCalledWith('writing',{request:expect.objectContaining({op:'check',mode:'reviewOnly',dialect:'british',document_revision:3,chunk_offset:0,chunk_limit:50})});
   fireEvent.click(screen.getByRole('button',{name:'Check next section'}));
+  await vi.waitFor(()=>expect(complete).toBeTypeOf('function'));
   const request=invoke.mock.calls.at(-1)?.[1].request;
   expect(request.chunk_offset).toBe(50);
   act(()=>{editor.commands.insertContentAt(1,'New text ');});
@@ -37,7 +38,7 @@ it('checks on demand, pages through findings, discards an edited snapshot and st
  }finally{
   mounted.unmount();editor.destroy();
  }
- expect(invoke).toHaveBeenLastCalledWith('writing',{request:{op:'shutdown'}});
+ await vi.waitFor(()=>expect(invoke).toHaveBeenLastCalledWith('writing',{request:{op:'shutdown'}}));
 });
 
 it('checks only the active paragraph, applies an exact UTF-16 suggestion once and supports undo',async()=>{
@@ -74,6 +75,7 @@ it('drops a result that arrives during composition even if text has not changed 
  const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3} close={()=>{}}/></EscapeManagerProvider>);
  try{
   fireEvent.click(screen.getByRole('button',{name:'Check current paragraph'}));
+  await vi.waitFor(()=>expect(complete).toBeTypeOf('function'));
   const request=invoke.mock.calls.at(-1)?.[1].request;
   fireEvent.compositionStart(editor.view.dom);
   await act(async()=>complete?.({noteId:'fixture',documentRevision:3,checkEpoch:request.check_epoch,hasMore:false,truncated:false,

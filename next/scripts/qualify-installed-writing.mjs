@@ -54,7 +54,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     await button('Writing Assistant','.settings-rail');
   };
   const closeSettings=()=>click('button[aria-label="Close settings"]','close installed Settings');
-  const enable='button[aria-label="Enable writing review"]';
+  const enable='button[aria-label="Enable Writing Assistant"]';
   const status=async()=>await writing({op:'status'});
   const noWorker=async(label)=>{
     assert.equal((await status()).initialized,false,label);
@@ -102,6 +102,11 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(enable)}).getAttribute('aria-checked')`),'false');
   await click(enable,'enable on-demand review');
   await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='true'`),'opt-in shown');
+  await eventually(()=>evaluate(`(() => {
+    const mode=document.querySelector('[aria-label="Writing mode"]');
+    if(!mode||mode.disabled)return false;
+    mode.value='reviewOnly';mode.dispatchEvent(new Event('change',{bubbles:true}));return true;
+  })()`),'select Review only for manual review qualification');
   async function addWord(scope,word) {
     await evaluate(`(() => {
       const select=document.querySelector('[aria-label="Dictionary scope"]');
@@ -214,4 +219,45 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await noWorker('post-disable');
   await closeSettings();
   console.log('Installed Writing: offline on-demand review, CDP composition, dictionaries, ignores, exact Undo, three repeated review cycles and worker exit.');
+
+  await openSettings();
+  await click(enable,'enable the live writing default');
+  await eventually(()=>evaluate(`document.querySelector('[aria-label="Writing mode"]')?.value==='essential'`),'default opt-in mode is Essential');
+  await closeSettings();
+  await noWorker('live-enabled-before-edit');
+  const finding=()=>evaluate("Boolean(document.querySelector('.next-writing-spelling'))");
+  await typing('typing-live-enabled');
+  await eventually(finding,'debounced live underline');
+  log('live-active',workerProbe());
+  await eventually(async()=>!(await status()).initialized,'live idle timeout shuts down the worker');
+  await noWorker('live-after-idle-timeout');
+
+  await selectText();
+  await app().send('Input.imeSetComposition',{text:'にほん',selectionStart:3,selectionEnd:3});
+  await eventually(async()=>!(await finding()),'composition clears pre-edit decorations');
+  // Hold composition beyond the live debounce to check the actual cold worker stays off.
+  await new Promise(resolve=>setTimeout(resolve,450));
+  await noWorker('live-during-ime-composition');
+  await app().send('Input.insertText',{text:'日本'});
+  await eventually(async()=>String(await text()).endsWith('日本'),'live IME text committed');
+  await eventually(finding,'live checks resume after composition');
+
+  const beforeSuggestion=await text();
+  await click('button.next-writing-status','open current paragraph findings');
+  await button('Replace teh with the',review);
+  await eventually(async()=>String(await text()).includes('I have the answer.'),'apply live suggestion');
+  await eventually(()=>evaluate(`document.activeElement===document.querySelector(${selector})`),'focus returned to the editor');
+  for(const type of ['rawKeyDown','keyUp']){
+    await app().send('Input.dispatchKeyEvent',{type,key:'z',code:'KeyZ',windowsVirtualKeyCode:90,modifiers:2});
+  }
+  await eventually(async()=>await text()===beforeSuggestion,'one Undo restores the live correction exactly');
+  await eventually(finding,'findings refresh after Undo');
+  await openSettings();
+  assert.equal(workerProbe().workers.length,1,'A live worker is active before opt-out');
+  await click(enable,'disable live Writing Assistant with an active worker');
+  await eventually(async()=>!(await status()).initialized,'opt-out releases live worker');
+  await noWorker('live-after-disable');
+  assert.equal(await finding(),false,'Off clears inline findings');
+  await closeSettings();
+  console.log('Installed Live Writing: debounced scoped inline findings, IME fencing, exact Undo, idle shutdown and active-worker opt-out.');
 }
