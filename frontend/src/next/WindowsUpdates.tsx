@@ -1,5 +1,10 @@
 import {useEffect,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
+import {linkedCommand} from './linked';
+
+const installedNotes = import.meta.glob('./installed-release-notes/*.txt', {
+  eager:true, query:'?raw', import:'default',
+}) as Record<string,string>;
 
 type UpdateOffer = {version:string; notes:string|null};
 const releaseHistory = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases';
@@ -11,6 +16,14 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
   const [currentVersion,setCurrentVersion]=useState('');
   const [offer,setOffer]=useState<UpdateOffer|null>(null);
   const [status,setStatus]=useState('');
+  const [historyError,setHistoryError]=useState(false);
+  const notes=installedNotes['./installed-release-notes/'+currentVersion+'.txt'];
+
+  async function openHistory() {
+    setHistoryError(false);
+    try { await linkedCommand({op:'web',url:releaseHistory}); }
+    catch { setHistoryError(true); }
+  }
 
   useEffect(()=>{
     void invoke<[string,boolean]>('next_update_info').then(([current,installed])=>{
@@ -43,6 +56,17 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
 
   return <div>
     <div>{application}</div>
+    <details>
+      <summary>What's New</summary>
+      <section aria-label="Installed release notes">
+        {currentVersion&&<h3>Vaultor Next {currentVersion}</h3>}
+        {notes
+          ? <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{notes.trim()}</p>
+          : <p>{currentVersion?'Notes for this version are not bundled.':'The installed version is unavailable.'}</p>}
+        <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>Earlier release notes on GitHub</a>
+        {historyError&&<p role="status">Could not open GitHub. Visit {releaseHistory} in your browser.</p>}
+      </section>
+    </details>
     {available&&install&&<>
       <button type="button" className="settings-action" disabled={busy} onClick={()=>void check()}>Check for updates</button>
       {status&&<div role="status">{status}</div>}

@@ -2,7 +2,7 @@
 
 Vaultor Next development builds use their own Windows profile. The production Windows installer replaces a verified Electron installation and starts a fresh workspace. It removes the verified old managed workspace and settings once. External linked files and independent backups outside that storage are retained. Next can still open explicitly supported portable imports through Workspace transfers.
 
-The installed Next application's **Settings → Application and Storage** offers **Check for updates**. Once the installer signature is verified, review the target version’s release notes before choosing **Update and restart**. The notes come from that version’s GitHub release. If notes are unavailable or you are skipping versions, use the GitHub release history shown there to review the changes, including any required steps. **Update and restart** protects pending edits and preserves the new workspace. Finish active transfers before installing.
+The installed Next application's **Settings → Application and Storage** offers **Check for updates**. Once the installer signature is verified, review the target version’s release notes before choosing **Update and restart**. The notes come from that version’s GitHub release. If notes are unavailable or you are skipping versions, use the GitHub release history shown there to review the changes, including any required steps. **Update and restart** protects pending edits and preserves the new workspace. Finish active transfers before installing. Open **What's New** there to see the installed version’s notes offline and find the link to earlier releases.
 
 ## Workspaces
 

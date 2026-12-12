@@ -1,0 +1,10 @@
+One-time clean manual install. This release introduces a new updater signing key, so the existing app cannot install it through its updater. Before switching, quit Vaultor and back up your workspace or exports and linked originals outside the app’s storage. Keep your old profile, backups, and installer until you’ve reopened and verified your workspace.
+
+- Linked Markdown preserves a newer draft when you keep typing during Save. After restarting, you can recover it and save it explicitly.
+- Backup restore opens a copy in an empty folder. Links stay inactive, and the original workspace, draft, and linked files are preserved.
+- Editing and navigation improve Library rename eligibility, editor focus when dismissing previews or PDF Find, and handling of text composition.
+- Update notes appear as plain text before installation when available. Release history covers skipped versions or missing notes.
+
+The NSIS installer has a verified Tauri updater signature. It does not have Authenticode signing or established Microsoft SmartScreen publisher reputation. Hosted Windows qualification verified the exact installation, executable, embedded updater key, and version. Interactive Windows keyboard and pointer behavior, motion and refresh rate, and delivery through the live production updater remain unverified. This release is Windows-only. A macOS build can be qualified on request, and an Android APK is optional.
+
+Download Vaultor-Next-0.29.0-windows-x64-setup.exe for the manual installation. The detached signature and SHA-256 checksums are provided for verification. This release does not ship an automatic updater feed manifest.

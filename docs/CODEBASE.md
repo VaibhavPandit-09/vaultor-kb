@@ -1384,3 +1384,7 @@ The Highlights browser sends the WH-BE-004 revision and both occurrence selector
 ### 2026-12-12 — Writing request wire compatibility
 
 Desktop writing IPC sends the pinned Rust request enum's snake_case fields and continues to validate camelCase receipts. A disposable Linux worker checked a full note and one paragraph. Its actual UTF-16 suggestion was applied and undone in the renderer via a replayed receipt. The worker test exited cleanly. In one Linux process sample the worker's proportional set size rose from about 37 MiB before checking to about 194 MiB after checking, and the worker process exited when its input closed. Windows IME, desktop IPC shutdown, active memory, typing latency and packaged execution remain unverified. Background writing remains off.
+
+### 2026-12-12 — Carry forward installed release notes
+
+Carried the shipped 0.29.2 installed-version disclosure, bundled notes, and history link onto the writing frontend branch. The Windows updater still checks and installs separately.

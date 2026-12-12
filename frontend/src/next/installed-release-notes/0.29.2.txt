@@ -1,0 +1,8 @@
+Vaultor Next 0.29.2 for Windows
+
+- Select text in a managed note to apply a highlight or change its font color. Use either last-color button to apply that color again. Your marks stay with the note when you save and reopen it. Linked Markdown keeps its existing formatting rules.
+- Open Highlights in the workspace toolbar to search saved highlights and filter by color or collection. Jump to the exact saved occurrence, including repeated highlights. If a note has changed or has a protected draft, Vaultor explains why it cannot confirm the location and leaves your draft intact.
+- Library Import and three-dot menus fit their actions more closely, align labels to the left, and stay closer to their triggers. In Review managed import, long file paths wrap separately from the per-file action selectors.
+- Read these notes offline in Settings → Application and Storage → What's New. The same panel links to earlier releases.
+
+Keep an independent backup of your workspace and linked originals before updating. If you are upgrading from before Vaultor Next 0.29.0, follow the one-time clean manual install instructions in the 0.29.0 release notes.
