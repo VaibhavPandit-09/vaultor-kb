@@ -83,8 +83,11 @@ export async function verifyInstalledHighlights({app, request, eventually, doc, 
   })()`), 'reopened note displays both marks');
 
   const twins = await request({kind:'createNote',title:'Repeated occurrence fixture',collection:null});
+  const occurrences = ['First: ', 'Second: '].map(text => ({
+    ...paragraph,content:[{type:'text',text},...paragraph.content],
+  }));
   await request({kind:'save',id:twins.id,title:twins.title,revision:twins.revision,
-    content:{type:'doc',content:[paragraph,paragraph]}});
+    content:{type:'doc',content:occurrences}});
   await click('button[aria-label="Return to Library"]', 'return to Library before highlight jump');
   const openBrowser = async () => {
     await eventually(() => app().evaluate(`(() => {
@@ -102,23 +105,42 @@ export async function verifyInstalledHighlights({app, request, eventually, doc, 
     'two repeated-mark results');
   const selectSecond = async () => {
     await waitForRepeatedRows();
-    await app().evaluate(`(${repeatedRows})[1].click()`);
+    // Newest-first ties can reverse the document order of a shared mark.
+    const found = await app().evaluate(`(() => {
+      const matches = (${repeatedRows}).filter(button =>
+        button.querySelector('span')?.textContent === 'Second: 🧭 Shared highlight');
+      if (matches.length !== 1) return false;
+      matches[0].click();
+      return true;
+    })()`);
+    assert.equal(found,true,'Identify the second document occurrence by its visible context');
   };
   await openBrowser();
   await selectSecond();
-  await eventually(() => app().evaluate(`(() => {
-    const body = document.querySelector(${JSON.stringify(editor)});
-    const selection = getSelection();
-    const second = body?.querySelectorAll('p')[1];
-    return selection.toString() === '🧭 Shared highlight' &&
-      second?.contains(selection.anchorNode) && second.contains(selection.focusNode);
-  })()`), 'exact second occurrence with non-BMP selection');
+  let jumpState;
+  try {
+    await eventually(async () => {
+      jumpState = await app().evaluate(`(() => {
+        const body = document.querySelector(${JSON.stringify(editor)});
+        const selection = getSelection();
+        const paragraphs = [...(body?.querySelectorAll('p') ?? [])];
+        return {selected:selection.toString(),
+          anchor:paragraphs.findIndex(p=>p.contains(selection.anchorNode)),
+          focus:paragraphs.findIndex(p=>p.contains(selection.focusNode)),
+          dialogOpen:Boolean(document.querySelector('[role=dialog]')),
+          status:[...document.querySelectorAll('[role=status], [role=alert]')].map(node=>node.textContent).slice(-8)};
+      })()`);
+      return jumpState.selected === '🧭 Shared highlight' && jumpState.anchor === 1 && jumpState.focus === 1 && !jumpState.dialogOpen;
+    }, 'exact second occurrence with non-BMP selection');
+  } catch (error) {
+    throw new Error(`Second occurrence did not select the required range: ${JSON.stringify(jumpState)}`, {cause:error});
+  }
 
   await openBrowser();
   await waitForRepeatedRows();
   const beforeRevision = await request({kind:'read',id:twins.id});
   await request({kind:'save',id:twins.id,title:twins.title,revision:beforeRevision.revision,
-    content:{type:'doc',content:[paragraph,paragraph,...doc('New saved revision').content]}});
+    content:{type:'doc',content:[...occurrences,...doc('New saved revision').content]}});
   await selectSecond();
   await eventually(() => app().evaluate(`[...document.querySelectorAll('[role=status]')].some(node =>
     node.textContent.includes('saved highlight location could not be confirmed'))`), 'stale revision refusal');

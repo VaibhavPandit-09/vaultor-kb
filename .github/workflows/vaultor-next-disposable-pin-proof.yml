@@ -116,7 +116,7 @@ jobs:
           $staged = "next/src-tauri/target/release/windows-assets/$env:VERSION"
           node next/scripts/verify-windows-candidate.mjs $staged $source $env:VERSION $digest $fingerprint | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'Disposable signature or digest verification failed' }
-          Write-Output 'Detached signature and exact installer SHA-256 verified.'
+          Write-Output "Detached signature verified; exact installer SHA-256: $digest"
 
           $fixture = Join-Path $env:RUNNER_TEMP 'disposable-installed-proof'
           New-Item -ItemType Directory -Path $fixture | Out-Null
