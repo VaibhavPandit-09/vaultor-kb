@@ -1,3 +1,4 @@
+import type {WritingPreferences} from './writing';
 import type {ColorPreferences} from './editorColors';
 import {normalizeSidebarSections,type SidebarSections} from '../lib/sidebarPreferences';
 import type {Pane,ReadingPosition} from '../lib/paneNavigation';
@@ -13,7 +14,7 @@ export const commandDefinitions=[
  ['back','Navigate Back','Ctrl+Alt+ArrowLeft'],['forward','Navigate Forward','Ctrl+Alt+ArrowRight'],['previousPane','Focus previous pane','Alt+ArrowLeft'],['nextPane','Focus next pane','Alt+ArrowRight'],['previousSession','Previous open note','Ctrl+Alt+PageUp'],['nextSession','Next open note','Ctrl+Alt+PageDown'],['split','Split active note','Ctrl+Shift+\\'],['closePane','Close active pane','Ctrl+W'],['help','Help','F1'],
 ] as const;
 export type CommandId=typeof commandDefinitions[number][0];
-export type Preferences=ColorPreferences & {maxVisiblePanes:1|2|3;noteOpening:'fill'|'reuse';autosaveDelay:number;focusMode:boolean;previewMode:'side'|'floating';sidebarWidth:number;theme:'light'|'dark'|'oled'|'system';motion:'smooth'|'fast'|'reduced';accent:string;opacity:number;density:'comfortable'|'compact';sidebarMode:'fixed'|'floating';sidebarSections:SidebarSections;startup:'library'|'collections'|'tags'|'sources';restoreSession:boolean;sidebarOpen:boolean;autoCompanion:boolean;openBeside:boolean;focusEditor:boolean;shortcuts:Partial<Record<CommandId,string>>};
+export type Preferences=ColorPreferences & {writingAssistant?:WritingPreferences;maxVisiblePanes:1|2|3;noteOpening:'fill'|'reuse';autosaveDelay:number;focusMode:boolean;previewMode:'side'|'floating';sidebarWidth:number;theme:'light'|'dark'|'oled'|'system';motion:'smooth'|'fast'|'reduced';accent:string;opacity:number;density:'comfortable'|'compact';sidebarMode:'fixed'|'floating';sidebarSections:SidebarSections;startup:'library'|'collections'|'tags'|'sources';restoreSession:boolean;sidebarOpen:boolean;autoCompanion:boolean;openBeside:boolean;focusEditor:boolean;shortcuts:Partial<Record<CommandId,string>>};
 export const defaults:Preferences={maxVisiblePanes:2,noteOpening:'fill',autosaveDelay:1000,focusMode:false,previewMode:'side',sidebarWidth:288,theme:'system',motion:'smooth',accent:'blue',opacity:.85,density:'comfortable',sidebarMode:'fixed',sidebarSections:normalizeSidebarSections(undefined),startup:'library',restoreSession:true,sidebarOpen:true,autoCompanion:true,openBeside:false,focusEditor:true,shortcuts:{}};
 export const behaviorKeys=['maxVisiblePanes','noteOpening','autosaveDelay','focusMode'] as const;
 export const accents:Record<string,string>={blue:'#3b82f6',purple:'#8b5cf6',green:'#22c55e',orange:'#f97316',red:'#ef4444',teal:'#14b8a6',pink:'#ec4899',cyan:'#06b6d4'};

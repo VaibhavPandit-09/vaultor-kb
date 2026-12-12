@@ -1493,3 +1493,7 @@ The [first disposable Windows run](https://github.com/VaibhavPandit-09/vaultor-k
 ### 2026-12-12 — Windows 0.29.3 Settings affordances
 
 Carried the standalone Settings affordance patch onto stable 0.29.2. Update actions use visible buttons, and installed notes and Advanced hosting settings use full-row keyboard-accessible disclosures with persistent chevrons. Added exact-installer checks for resting and keyboard states, alongside the offline notes and updater gates. Writing Assistant remains in its separate feature branch.
+
+### 2026-12-12 — Disposable Windows writing integration
+
+Integrated the pinned WH-BE-004 native worker and writing frontend on the released 0.29.3 product baseline in a dedicated qualification branch. The read-only Windows workflow builds a disposable NSIS installer and measures the exact installed application and worker with synthetic managed notes. It exercises default Off, opt-in, idle typing, WebView2 composition via CDP, dictionary scopes, scoped and full review, persisted ignores, single Undo and shutdown. These checks do not certify a physical Windows IME or key-to-paint latency. Active memory remains subject to the 100 MiB review threshold. TypeScript, Help validation and 19 focused renderer tests passed locally.

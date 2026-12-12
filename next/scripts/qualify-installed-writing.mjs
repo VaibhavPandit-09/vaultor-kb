@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+
+const editor = '[contenteditable=true][aria-label="Note body 1"]';
+const review = '[role=dialog]';
+const typo = 'I have teh answer.';
+const owned = '--internal-writing-worker';
+
+function resources(parent) {
+  assert(Number.isSafeInteger(parent) && parent>0);
+  return JSON.parse(execFileSync('pwsh',['-NoProfile','-Command',String.raw`
+    $ErrorActionPreference='Stop'
+    $appPid=${parent}
+    $app=Get-Process -Id $appPid
+    $children=@(Get-CimInstance Win32_Process -Filter "ParentProcessId=$appPid" |
+      Where-Object { $_.CommandLine -match '(?:^|\s)${owned}(?:\s|$)' } | ForEach-Object {
+        $process=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+        if ($process) { @{pid=$process.Id; privateBytes=$process.PrivateMemorySize64;
+          workingSetBytes=$process.WorkingSet64; cpuSeconds=$process.CPU} }
+      })
+    @{app=@{pid=$app.Id;privateBytes=$app.PrivateMemorySize64;workingSetBytes=$app.WorkingSet64;cpuSeconds=$app.CPU};
+      workers=$children} | ConvertTo-Json -Depth 4 -Compress
+  `],{encoding:'utf8',timeout:15000,windowsHide:true}));
+}
+
+export async function verifyInstalledWriting({app,request,eventually,restart,doc}) {
+  const title='Disposable writing qualification';
+  const note=await request({kind:'createNote',title,collection:null});
+  await request({kind:'save',id:note.id,title,revision:note.revision,content:doc(typo)});
+  await restart();
+  const evaluate=expression=>app().evaluate(expression);
+  const writing=payload=>app().invoke('writing',{request:payload});
+  const selector=JSON.stringify(editor);
+  const workerProbe=()=>resources(app().child.pid);
+  const log=(phase,data)=>console.log(JSON.stringify({writingPhase:phase,...data}));
+
+  async function click(selector,label) {
+    await eventually(()=>evaluate(`(() => {
+      const target=document.querySelector(${JSON.stringify(selector)});
+      if(!target || target.disabled || !target.getClientRects().length)return false;
+      target.click();return true;
+    })()`),label);
+  }
+  async function button(label,scope='') {
+    await eventually(()=>evaluate(`(() => {
+      const root=${scope?'document.querySelector('+JSON.stringify(scope)+')':'document'};
+      const item=[...(root?.querySelectorAll('button')??[])].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled&&b.getClientRects().length);
+      if(!item)return false;
+      item.click();return true;
+    })()`),label);
+  }
+  const openSettings=async()=>{
+    await click('button[title="Settings"]','open installed Settings');
+    await button('Writing Assistant','.settings-rail');
+  };
+  const closeSettings=()=>click('button[aria-label="Close settings"]','close installed Settings');
+  const enable='button[aria-label="Enable writing review"]';
+  const status=async()=>await writing({op:'status'});
+  const noWorker=async(label)=>{
+    assert.equal((await status()).initialized,false,label);
+    const sample=workerProbe();
+    assert.equal(sample.workers.length,0,label);
+    log(label,sample);
+  };
+  const selectText=async(all=false)=>evaluate(`(() => {
+    const body=document.querySelector(${selector});
+    body.focus();
+    const range=document.createRange();
+    range.selectNodeContents(body.querySelector('p'));
+    if(!${all})range.collapse(false);
+    getSelection().removeAllRanges();getSelection().addRange(range);
+  })()`);
+  const text=()=>evaluate(`document.querySelector(${selector})?.textContent`);
+
+  await click('button[data-row-open="'+note.id+'"]','open managed writing note');
+  await eventually(async()=>await text()===typo,'open saved writing text');
+  await selectText(true);
+  assert.equal(await evaluate("[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review writing')"),false);
+  await noWorker('idle-default-off');
+
+  async function typing(label) {
+    await selectText();
+    await evaluate(`(() => {
+      const target=document.querySelector(${selector});
+      window.__writingProbe=[];
+      let start;
+      const before=()=>{start=performance.now();};
+      const after=()=>{const since=start;if(since!==undefined)requestAnimationFrame(()=>window.__writingProbe.push(performance.now()-since));};
+      target.addEventListener('beforeinput',before);
+      target.addEventListener('input',after);
+      window.__clearWritingProbe=()=>{target.removeEventListener('beforeinput',before);target.removeEventListener('input',after);};
+    })()`);
+    for(let i=0;i<12;i++)await app().send('Input.insertText',{text:'x'});
+    const values=await eventually(()=>evaluate('window.__writingProbe.length >= 12 && window.__writingProbe'),label);
+    await evaluate('window.__clearWritingProbe()');
+    values.sort((a,b)=>a-b);
+    log(label,{samples:values.length,rendererBeforeInputToNextFrameMs:{median:values[Math.floor(values.length/2)],max:values.at(-1)}});
+  }
+
+  await typing('typing-off');
+  await openSettings();
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(enable)}).getAttribute('aria-checked')`),'false');
+  await click(enable,'enable on-demand review');
+  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='true'`),'opt-in shown');
+  async function addWord(scope,word) {
+    await evaluate(`(() => {
+      const select=document.querySelector('[aria-label="Dictionary scope"]');
+      select.value=${JSON.stringify(scope)};
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    const label=scope==='personal'?'Personal dictionary':'Workspace dictionary';
+    const region='[aria-label="'+label+'"]';
+    const input=region+' input[aria-label="Word to add"]';
+    await eventually(()=>evaluate(`(() => {const field=document.querySelector(${JSON.stringify(input)});
+      if(!field||field.disabled)return false;
+      field.focus();return true;})()`),label+' ready');
+    await app().send('Input.insertText',{text:word});
+    await button('Add word',region);
+    await eventually(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(region+' [aria-label="Remove '+word+'"]')}))`),word+' persisted');
+  }
+  await addWord('personal','vaultorpersonal');
+  await addWord('workspace','vaultorworkspace');
+  assert.deepEqual((await writing({op:'dictionaryList',scope:'personal'})).words,['vaultorpersonal']);
+  assert.deepEqual((await writing({op:'dictionaryList',scope:'workspace'})).words,['vaultorworkspace']);
+  await noWorker('opted-in-dictionaries-idle');
+  await closeSettings();
+
+  await typing('typing-opted-in-idle');
+  await selectText();
+  await evaluate(`(() => {
+    window.__imeProbe=[];
+    for(const type of ['compositionstart','compositionupdate','compositionend']){
+      document.querySelector(${selector}).addEventListener(type,event=>window.__imeProbe.push([type,event.data]),{once:true});
+    }
+  })()`);
+  await app().send('Input.imeSetComposition',{text:'にほん',selectionStart:3,selectionEnd:3});
+  await app().send('Input.insertText',{text:'日本'});
+  await eventually(async()=>String(await text()).endsWith('日本'),'committed CDP composition');
+  const ime=await evaluate('window.__imeProbe');
+  assert(ime.some(([event])=>event==='compositionstart')&&ime.some(([event])=>event==='compositionend'));
+  log('cdp-composition',{startAndEnd:true,textCommitted:true});
+  await noWorker('post-typing-and-composition');
+
+  const current=await text();
+  await eventually(async()=>JSON.stringify((await request({kind:'read',id:note.id})).content).includes(current),'typing saved before review');
+  await selectText(true);
+  await button('Review writing');
+  assert.equal((await status()).initialized,false,'Opening the dialog is lazy');
+  await button('Check current paragraph',review);
+  const ignore='Ignore “teh” in this note';
+  const replacement='Replace “teh” with “the”';
+  const hasButton=label=>evaluate(`[...document.querySelectorAll('[role=dialog] button')].some(b=>b.textContent.trim()===${JSON.stringify(label)})`);
+  await eventually(()=>hasButton(ignore),'scoped review returned expected word');
+  const active=workerProbe();
+  assert.equal(active.workers.length,1);
+  log('active-after-paragraph',active);
+  await button(ignore,review);
+  await eventually(()=>evaluate("document.body.innerText.includes('Finding ignored in this note.')"),'ignore saved');
+  await button('Check note',review);
+  await eventually(()=>evaluate("[...document.querySelectorAll('[role=dialog] [role=status]')].some(p=>p.textContent.includes('findings in this section')||p.textContent.includes('No findings in this section'))"),'full note review after ignore');
+  assert.equal(await hasButton(ignore),false,'ignored context stays suppressed on a fresh native check');
+  await button('Clear ignored findings for this note',review);
+  await eventually(()=>evaluate("document.body.innerText.includes('Ignored findings cleared.')"),'clear ignored context');
+  await button('Check note',review);
+  await eventually(()=>hasButton(replacement),'cleared context restored in native review');
+  log('active-after-full-note',workerProbe());
+  await button(replacement,review);
+  await eventually(async()=>String(await text()).includes('I have the answer.'),'suggestion changed only the intended prose');
+  await click('[role=dialog] button[aria-label="Close modal"]','close writing review');
+  await eventually(async()=>!(await status()).initialized,'worker shutdown after close');
+  await noWorker('after-review-close');
+  await evaluate(`document.querySelector(${selector}).focus()`);
+  for(const type of ['rawKeyDown','keyUp']){
+    await app().send('Input.dispatchKeyEvent',{type,key:'z',code:'KeyZ',windowsVirtualKeyCode:90,modifiers:2});
+  }
+  await eventually(async()=>await text()===current,'one editor Undo restores exact original typo and neighboring text');
+  await openSettings();
+  await click(enable,'disable writing review');
+  await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='false'`),'opt-out shown');
+  await noWorker('post-disable');
+  await closeSettings();
+  console.log('Installed Writing: opt-in, typing, CDP composition, scoped dictionaries, review, ignore/clear, exact undo and worker exit.');
+}

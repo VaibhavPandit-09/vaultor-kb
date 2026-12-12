@@ -59,6 +59,7 @@ qrcode = { version = "0.14", default-features = false, optional = true }
 typst-as-lib = "=0.15.5"
 typst-pdf = "=0.14.2"
 image = { version = "=0.25.10", default-features = false, features = ["png", "gif", "webp", "jpeg"] }
+harper-core = { version = "=3.2.0", default-features = false, features = ["concurrent"] }
 
 [dev-dependencies]
 rcgen = "0.14"

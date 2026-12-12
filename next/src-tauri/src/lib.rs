@@ -31,6 +31,7 @@ mod organization;
 pub mod media;
 pub mod native_exports;
 pub mod reviews;
+pub mod writing;
 
 mod file_category;
 

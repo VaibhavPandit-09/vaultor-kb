@@ -9,6 +9,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {verifyInstalledHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
+import {verifyInstalledWriting} from './qualify-installed-writing.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -583,6 +584,15 @@ async function verifyInstalledNotes() {
     notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
 }
 if (expectedInstallerHash) {
+  if (process.env.VAULTOR_VERIFY_INSTALLED_WRITING === 'true') {
+    assert.equal(predecessor,'fresh');
+    await verifyInstalledWriting({app:()=>app,request,eventually,doc,restart:async()=>{
+      await quitNext();
+      app=await attach(exe);
+      await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
+        'reopened writing fixture workspace');
+    }});
+  }
   if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
     assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');
     await verifyInstalledHighlights({app:()=>app,request,eventually,doc,restart:async()=>{

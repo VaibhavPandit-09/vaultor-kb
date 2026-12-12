@@ -1381,3 +1381,18 @@ it('keeps managed import choices tied to individual files when a long path wraps
   }}));
  }finally{nativeInvoke.mockImplementation(call);}
 });
+
+it('finds Writing Assistant in Settings and persists opt-in without starting a check',async()=>{
+ setup();
+ await screen.findByRole('button',{name:'Note 1'});
+ fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+ const settings=await screen.findByRole('dialog',{name:'Settings'});
+ fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:'dictionary'}});
+ const toggle=await within(settings).findByRole('switch',{name:'Enable writing review'});
+ expect(toggle.getAttribute('aria-checked')).toBe('false');
+ fireEvent.click(toggle);
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith(expect.objectContaining({
+  kind:'preferences',value:expect.objectContaining({writingAssistant:{mode:'reviewOnly'}}),
+ })));
+ expect(nativeInvoke.mock.calls.some(([command,args])=>command==='writing'&&args?.request?.op==='check')).toBe(false);
+});

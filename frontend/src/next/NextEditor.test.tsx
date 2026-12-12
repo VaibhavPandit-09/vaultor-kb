@@ -182,3 +182,34 @@ it('selects a verified highlight in the mounted managed editor and keeps selecti
  expect(changed).not.toHaveBeenCalled();
  mounted.unmount();
 });
+
+it('offers writing review only after installation opt-in on a managed note',async()=>{
+ const documents=new SharedNoteDocuments();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'writing-note',title:'Writing',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Draft text'}]}]}};
+ const view=(enabled=false,linked=false)=><EscapeManagerProvider>
+  <NextEditor pane={0} note={note} documents={documents} locked={false} changed={()=>{}}
+   followLink={linked?()=>{}:undefined} writingPreferences={enabled?{mode:'reviewOnly'}:undefined}/>
+ </EscapeManagerProvider>;
+ const selectWord=()=>act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
+ const mounted=render(view());
+ try{
+  await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+  selectWord();
+  await mounted.findByRole('button',{name:'Apply last highlight color'});
+  expect(mounted.queryByRole('button',{name:'Review writing'})).toBeNull();
+  mounted.rerender(view(true));
+  fireEvent.click(await mounted.findByRole('button',{name:'Review writing'}));
+  expect(await mounted.findByRole('dialog',{name:'Review writing'})).toBeTruthy();
+  mounted.rerender(view());
+  expect(mounted.queryByRole('dialog',{name:'Review writing'})).toBeNull();
+ }finally{mounted.unmount();}
+ const linked=render(view(true,true));
+ try{
+  await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+  selectWord();
+  expect(linked.queryByRole('button',{name:'Review writing'})).toBeNull();
+ }finally{linked.unmount();}
+});

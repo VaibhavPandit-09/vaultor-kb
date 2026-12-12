@@ -37,6 +37,9 @@ pub enum Request {
     Highlights {
         request: crate::highlights::Request,
     },
+    WritingData {
+        request: crate::writing::StorageRequest,
+    },
     Linked {
         request: crate::linked::Request,
     },
@@ -256,6 +259,7 @@ impl Workspace {
         crate::media::initialize(&db)?;
         crate::references::initialize(&db)?;
         crate::highlights::initialize(&db)?;
+        crate::writing::initialize(&db)?;
         crate::reviews::initialize(&db)?;
         #[cfg(feature = "host")]
         crate::host::initialize_browser(&db)?;
@@ -271,6 +275,7 @@ impl Workspace {
             Request::Linked { request } => self.linked(request),
             Request::Organization {request} => self.organization(request),
             Request::Highlights { request } => self.highlights(request),
+            Request::WritingData { request } => self.writing_data(request),
             Request::Media {request,workspace} => {
                 if workspace.is_some_and(|path| !self.is_path(Path::new(&path))) {
                     return Err("Workspace changed; resource operation refused".into());
