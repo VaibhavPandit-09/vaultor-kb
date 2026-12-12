@@ -167,7 +167,7 @@ it('selects a verified highlight in the mounted managed editor and keeps selecti
  const note={id:'jump',title:'Journal',revision:3,content:{type:'doc',content:[{type:'paragraph',content:[
   {type:'text',text:'😀 '},{type:'text',text:'jump here',marks:[{type:'highlight',attrs:{id:'jump-id',color:'blue'}}]},
  ]}]}};
- const target={status:'resolved' as const,resourceId:note.id,highlightId:'jump-id',committedRevision:3,
+ const target={status:'resolved' as const,resourceId:note.id,highlightId:'jump-id',committedRevision:3,occurrenceIdx:0,occurrenceId:'3:0',
   blockPath:'0',nodePath:'0/1',utf16Span:{start:3,end:12},matchedText:'jump here'};
  const view=(revision:number)=><EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false}
   changed={changed} highlightTarget={{...target,committedRevision:revision}} highlightHandled={handled}/></EscapeManagerProvider>;

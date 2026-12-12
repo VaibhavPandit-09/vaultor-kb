@@ -1333,7 +1333,7 @@ it('opens Highlights from the workspace toolbar and refuses a draft jump without
   if(request.kind==='highlights'){
    if(request.request.op==='facets')return {colors:[{color:'blue'}]};
    if(request.request.op==='resolveTarget')return {status:'unsaved_draft',resourceId:'1',highlightId:'fixture'};
-   return {items:[{resourceId:'1',resourceTitle:'Note 1',highlightId:'fixture',committedRevision:1,color:'blue',
+   return {items:[{resourceId:'1',resourceTitle:'Note 1',highlightId:'fixture',committedRevision:1,occurrenceIdx:0,occurrenceId:'1:0',color:'blue',
     blockPath:'0',nodePath:'0/0',utf16Span:{start:0,end:7},excerpt:'excerpt',excerptHighlight:{start:0,end:7},isLegacy:false}],
     total:1,next:null,indexComplete:true};
   }
