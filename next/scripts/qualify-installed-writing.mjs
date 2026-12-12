@@ -55,7 +55,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     await button('Writing Assistant','.settings-rail');
   };
   const closeSettings=()=>click('button[aria-label="Close settings"]','close installed Settings');
-  const enable='button[aria-label="Live writing feedback"]';
+  const enable='button[role="switch"][aria-label="Live writing feedback"]';
   const status=async()=>await writing({op:'status'});
   const noWorker=async(label)=>{
     assert.equal((await status()).initialized,false,label);
