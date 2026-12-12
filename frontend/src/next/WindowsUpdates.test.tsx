@@ -53,6 +53,7 @@ it('labels a skipped-version offer as target-only and names the history range', 
 it.each([
  ['0.29.0','Linked Markdown preserves a newer draft'],
  ['0.29.1','Three-dot menus in the Library, editor, and Settings are more consistent.'],
+ ['0.29.2','Select text in a managed note to apply a highlight'],
 ])('shows bundled notes for installed version %s without checking for an update',async(version, expectedNote)=>{
  invoke.mockImplementation(async command=>{
   if(command==='next_update_info')return [version,true];
@@ -77,4 +78,28 @@ it('does not substitute older bundled notes for an unknown installed version',as
  expect(screen.queryByText(/Linked Markdown preserves a newer draft/)).toBeNull();
  fireEvent.click(screen.getByRole('link',{name:'Earlier release notes on GitHub'}));
  await vi.waitFor(()=>expect(invoke).toHaveBeenCalledWith('workspace',{request:{kind:'linked',request:{op:'web',url:'https://github.com/VaibhavPandit-09/vaultor-kb/releases'}}}));
+});
+
+it('keeps the update button disabled during the native check and retains a separate disclosure',async()=>{
+ let finish!: (offer:null)=>void;
+ invoke.mockImplementation(command=>command==='next_update_info'
+   ? Promise.resolve(['0.29.2',true])
+   : new Promise<null>(resolve=>{finish=resolve;}));
+ render(<WindowsUpdates install={vi.fn()}/>);
+ const button=await screen.findByRole<HTMLButtonElement>('button',{name:'Check for updates'});
+ expect(button.classList.contains('library-button')).toBe(true);
+ fireEvent.click(button);
+ expect(button.disabled).toBe(true);
+ const summary=screen.getByText("What's New").closest('summary')!;
+ const details=summary.closest('details')!;
+ expect(details.open).toBe(false);
+ expect(summary.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+ fireEvent.click(summary);
+ expect(details.open).toBe(true);
+ expect(button.disabled).toBe(true);
+ finish(null);
+ await vi.waitFor(()=>expect(button.disabled).toBe(false));
+ expect(details.open).toBe(true);
+ fireEvent.click(summary);
+ expect(details.open).toBe(false);
 });

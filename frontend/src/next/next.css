@@ -246,3 +246,38 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-highlight-results button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;padding:8px;border-radius:6px;overflow-wrap:anywhere}
 .next-highlight-results button:hover{background:var(--surface-hover)}
 .next-highlight-results button span{grid-column:1/-1}
+
+.next-installation-controls { display:grid; gap:8px; min-width:0; }
+.next-installation-controls > button { justify-self:start; }
+.next-settings-action.library-button {
+  border-color:color-mix(in srgb,var(--text-secondary) 65%,var(--surface-2));
+}
+.next-settings-disclosure > summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  min-height:36px;
+  padding:7px 10px;
+  list-style:none;
+  border:1px solid color-mix(in srgb,var(--text-secondary) 65%,var(--surface-2));
+  border-radius:8px;
+  background:var(--surface-2);
+  color:var(--text-primary);
+  cursor:pointer;
+  font-weight:550;
+}
+.next-settings-disclosure > summary::-webkit-details-marker { display:none; }
+.next-settings-disclosure > summary:hover { background:var(--surface-hover); }
+.next-settings-disclosure > summary:focus-visible {
+  outline:2px solid var(--primary);
+  outline-offset:1px;
+}
+.next-settings-disclosure > summary > svg { flex:none; }
+.next-settings-disclosure[open] > summary > svg { transform:rotate(180deg); }
+.next-settings-disclosure[open] > section { padding:8px 10px 0; }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-animation='reduced']) .next-settings-disclosure > summary > svg {
+    transition:transform var(--motion-interaction) var(--motion-ease);
+  }
+}

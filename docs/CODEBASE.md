@@ -1388,3 +1388,7 @@ Desktop writing IPC sends the pinned Rust request enum's snake_case fields and c
 ### 2026-12-12 — Carry forward installed release notes
 
 Carried the shipped 0.29.2 installed-version disclosure, bundled notes, and history link onto the writing frontend branch. The Windows updater still checks and installs separately.
+
+### 2026-12-12 — Windows installation controls
+
+Application and Storage uses visible native Check for updates and Update and restart buttons. The installed release notes and adjacent Advanced hosting settings use native full-row disclosures with a persistent state chevron, keyboard focus, and reduced-motion support. Hosting start and stop use the same visible button treatment. Update trust, asynchronous actions, and notes content are unchanged.
