@@ -136,7 +136,21 @@ impl Layout<'_, '_> {
                 Some("italic") => format!("#text(style: \"italic\")[{body}]"),
                 Some("underline") => format!("#underline[{body}]"),
                 Some("strike") => format!("#strike[{body}]"),
-                Some("highlight") => format!("#highlight(fill: rgb(\"#fff2a8\"))[{body}]"),
+                Some("highlight") => {
+                    let hex = crate::highlights::export_highlight_hex(
+                        mark["attrs"]["color"].as_str(),
+                    );
+                    format!("#highlight(fill: rgb(\"{hex}\"))[{body}]")
+                }
+                Some("textStyle") => {
+                    if let Some(hex) = crate::highlights::export_text_hex(
+                        mark["attrs"]["color"].as_str(),
+                    ) {
+                        format!("#text(fill: rgb(\"{hex}\"))[{body}]")
+                    } else {
+                        body
+                    }
+                }
                 Some("code") => format!("#text(font: (\"Noto Sans Mono\", \"Noto Sans\"), size: 0.92em, fill: rgb(\"#374151\"))[{body}]"),
                 Some("link") => {
                     let href = mark["attrs"]["href"].as_str().unwrap_or("");

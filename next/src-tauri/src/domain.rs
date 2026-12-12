@@ -34,6 +34,9 @@ pub enum Request {
     Organization {
         request: crate::organization::Request,
     },
+    Highlights {
+        request: crate::highlights::Request,
+    },
     Linked {
         request: crate::linked::Request,
     },
@@ -252,6 +255,7 @@ impl Workspace {
         crate::organization::initialize(&db)?;
         crate::media::initialize(&db)?;
         crate::references::initialize(&db)?;
+        crate::highlights::initialize(&db)?;
         crate::reviews::initialize(&db)?;
         #[cfg(feature = "host")]
         crate::host::initialize_browser(&db)?;
@@ -266,6 +270,7 @@ impl Workspace {
             Request::Open { .. } | Request::New { .. } => Err("Open belongs to workspace lifecycle".into()),
             Request::Linked { request } => self.linked(request),
             Request::Organization {request} => self.organization(request),
+            Request::Highlights { request } => self.highlights(request),
             Request::Media {request,workspace} => {
                 if workspace.is_some_and(|path| !self.is_path(Path::new(&path))) {
                     return Err("Workspace changed; resource operation refused".into());
@@ -308,7 +313,16 @@ impl Workspace {
             Request::DiscardDraft { id, token, sequence } => self.discard_draft(id,token,sequence),
             Request::RebaseDraft { id, token, sequence, revision } => self.rebase_draft(id,token,sequence,revision),
             Request::Setting { key, value } => {
-                if !((key == "theme" && [json!("light"),json!("dark"),json!("oled")].contains(&value)) || (key == "session" && value.is_object() && value.to_string().len()<=32768)) { return Err("Unsupported setting".into()); }
+                let valid = match key.as_str() {
+                    "theme" => [json!("light"), json!("dark"), json!("oled")].contains(&value),
+                    "session" => value.is_object() && value.to_string().len() <= 32768,
+                    "highlightAliases" => crate::desktop::validate_highlight_aliases(&value).is_ok(),
+                    "writingConfig" => crate::desktop::validate_writing_config(&value).is_ok(),
+                    _ => false,
+                };
+                if !valid {
+                    return Err("Unsupported setting".into());
+                }
                 self.db.execute("INSERT INTO settings VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value.to_string()]).map_err(error)?;
                 Ok(Value::Null)
             },

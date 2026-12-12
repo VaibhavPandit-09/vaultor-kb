@@ -2,7 +2,7 @@ name: Windows follow-up disposable installer qualification
 
 on:
   push:
-    branches: [codex/vaultor-next-post-029]
+    branches: [codex/vaultor-next-post-029, codex/vaultor-windows-0292]
     paths:
       - .github/workflows/vaultor-next-disposable-pin-proof.yml
       - docs/desktop/windows-candidate-evidence.mjs
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   disposable-pin-proof:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-next-post-029'
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && (github.ref == 'refs/heads/codex/vaultor-next-post-029' || github.ref == 'refs/heads/codex/vaultor-windows-0292')
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:

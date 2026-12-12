@@ -1043,6 +1043,9 @@ fn import(
                     ],
                 )
                 .map_err(error)?;
+                if original.kind == "note" {
+                    crate::highlights::reconcile_note_in_tx(&tx, &original.id, 1, &content.to_string())?;
+                }
                 insert_original(&tx, &original)?;
                 if let Some((state, body)) = extracted {
                     crate::file_text::save(
@@ -1560,11 +1563,13 @@ pub(crate) fn restore(
         .map_err(error)?;
     }
     for r in &m.resources {
+        let content_str = r.content.to_string();
         tx.execute(
             "INSERT INTO resources(id,title,content,revision,updated_at)VALUES(?1,?2,?3,?4,?5)",
-            params![r.id, r.title, r.content.to_string(), r.revision, r.updated],
+            params![r.id, r.title, content_str, r.revision, r.updated],
         )
         .map_err(error)?;
+        crate::highlights::reconcile_note_in_tx(&tx, &r.id, r.revision, &content_str)?;
     }
     portable::store_descriptors(&tx, &m.linked)?;
     for (r, c) in &m.memberships {
@@ -2259,6 +2264,72 @@ mod tests {
             s.dict.get(b"Subtype").and_then(|value| value.as_name()).is_ok_and(|value| value==b"Image"))));
         assert!(doc.objects.values().any(|object| object.as_dict().is_ok_and(|d|
             d.get(b"Subtype").and_then(|value| value.as_name()).is_ok_and(|value| value==b"Link"))));
+    }
+
+    #[test]
+    fn multicolor_highlights_and_text_colors_export_and_duplicate_safely() {
+        let h = Harness::new();
+        let id = h.worker.storage().call(&h.root, |w| {
+            let note = w.execute(DomainRequest::CreateNote { title: "Color note".into(), collection: None })?;
+            let id = note["id"].as_str().unwrap().to_owned();
+            let content = json!({
+                "type": "doc",
+                "content": [{
+                    "type": "paragraph",
+                    "content": [
+                        { "type": "text", "text": "Green mark", "marks": [{ "type": "highlight", "attrs": { "id": "hl-exp-1", "color": "green" } }] },
+                        { "type": "text", "text": " and " },
+                        { "type": "text", "text": "Blue text", "marks": [{ "type": "textStyle", "attrs": { "color": "#1d4ed8" } }] }
+                    ]
+                }]
+            });
+            w.execute(DomainRequest::Save { id: id.clone(), revision: 1, title: "Color note".into(), content, proof: None })?;
+            Ok(json!(id))
+        }).unwrap().as_str().unwrap().to_owned();
+
+        let md_dir = h.temp.path().join("md");
+        let md_res = h.task(Request::Export { ids: vec![id.clone()], destination: md_dir.to_string_lossy().into_owned(), format: "markdown".into() });
+        assert_eq!(md_res.state, "completed", "{:?}", md_res.error);
+        let md_body = fs::read_to_string(md_dir.join(format!("{id}-Color note.md"))).unwrap();
+        assert!(md_body.contains("<mark style=\"background-color:#BBF7D0\">Green mark</mark>"), "{md_body}");
+        assert!(md_body.contains("<span style=\"color:#1D4ED8\">Blue text</span>"), "{md_body}");
+
+        let docx_dir = h.temp.path().join("docx");
+        let docx_res = h.task(Request::Export { ids: vec![id.clone()], destination: docx_dir.to_string_lossy().into_owned(), format: "docx".into() });
+        assert_eq!(docx_res.state, "completed", "{:?}", docx_res.error);
+        let docx_file = fs::File::open(docx_dir.join(format!("{id}-Color note.docx"))).unwrap();
+        let mut archive = zip::ZipArchive::new(docx_file).unwrap();
+        let mut doc_xml = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut doc_xml).unwrap();
+        assert!(doc_xml.contains("w:fill=\"BBF7D0\""), "{doc_xml}");
+        assert!(doc_xml.contains("w:color w:val=\"1D4ED8\""), "{doc_xml}");
+
+        let pdf_dir = h.temp.path().join("pdf");
+        let pdf_res = h.task(Request::Export { ids: vec![id.clone()], destination: pdf_dir.to_string_lossy().into_owned(), format: "pdf".into() });
+        assert_eq!(pdf_res.state, "completed", "{:?}", pdf_res.error);
+        let pdf_doc = lopdf::Document::load(pdf_dir.join(format!("{id}-Color note.pdf"))).unwrap();
+        let extracted = pdf_doc.extract_text(&[1]).unwrap();
+        assert!(extracted.contains("Green mark") && extracted.contains("Blue text"), "{extracted}");
+
+        // Duplicating a note gives an independent highlight ID namespace.
+        let dup = h.task(Request::Duplicate { ids: vec![id], workspace: h.root.clone() });
+        assert_eq!(dup.state, "completed", "{:?}", dup.error);
+        h.worker.storage().call(&h.root, |w| {
+            let list = w.execute(DomainRequest::Highlights {
+                request: crate::highlights::Request::List {
+                    query: String::new(), search_title: false, search_headings: false,
+                    colors: vec![], collection: None, include_child_collections: false,
+                    tag: None, tags: vec![], any_tag: false, resource_id: None,
+                    date_from: None, date_to: None, include_trashed: false,
+                    order: "newest".into(), cursor: None, limit: None,
+                },
+            })?;
+            assert_eq!(list["total"], 2);
+            let id0 = list["items"][0]["highlightId"].as_str().unwrap();
+            let id1 = list["items"][1]["highlightId"].as_str().unwrap();
+            assert_ne!(id0, id1);
+            Ok(Value::Null)
+        }).unwrap();
     }
 
     #[cfg(all(windows, feature = "host"))]

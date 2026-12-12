@@ -1478,14 +1478,12 @@ The Next toolbar opens a keyboard-accessible browser using the WH-BE-002 list, f
 Shared command popovers measure bounded content width and keep their anchor through resize. Library Import starts at its invoking edge. The managed import review gives wrapping file descriptions and native decisions stable columns with inset focus. Renderer tests cover anchoring, keyboard navigation, focus restoration and decision routing. No changes to transfer semantics or user Help procedures.
 
 
-### 2026-12-11 — Desktop Writing Assistant on-demand review
-
-The managed Note formatting surface opens a read-only WH-BE-003 review. Checking sends a bounded page with a document snapshot, note revision, dialect and check epoch. The renderer suppresses stale responses after edits and asks the worker to stop on review exit. No background checking or suggestion application is wired in this checkpoint. The renderer test covers paging, stale replies and shutdown IPC. Native Windows execution and worker memory remain unverified.
-
-### 2026-12-11 — Scoped writing checks and safe suggestions
-
-Desktop writing review can request one paragraph by its Tiptap path. Composition and document edits invalidate outstanding checks. A suggestion resolves each UTF-16 segment against the original live document and applies one independent undo transaction only when the exact text and formatting boundaries still match. Background checking remains off. The renderer regressions cover paragraph scope, emoji offsets, undo and composition fencing.
-
 ### 2026-12-12 — Revision-scoped Highlights navigation
 
 The Highlights browser sends the WH-BE-004 revision and both occurrence selectors. It keys each result by resource, mark, revision, and occurrence, and verifies all of those fields before checking the editor path, UTF-16 range and text. Missing and stale occurrences keep the safe fallback. The wire sends snake_case request fields because the pinned Rust enum renames variants only. Responses retain camelCase. The disposable Linux backend passed seven Highlights tests, color export, and a fixture that committed frontend-shaped color marks, reopened SQLite, filtered the list, and resolved the second occurrence. Native Windows navigation remains unverified.
+
+### 2026-12-12 — Windows 0.29.2 integration and qualification
+
+The isolated Windows integration layers managed-note colors, the revision-scoped Highlights browser and reviewed menu changes onto the shipped 0.29.1 source. The Rust highlights module is byte-identical to WH-BE-004. The integration retains the WH-BE-002 settings validation and does not register a writing endpoint, build Harper, or include Writing Assistant UI. The bundled 0.29.2 What's New body matches the proposed GitHub release body byte-for-byte.
+
+TypeScript, 100 focused renderer tests and 17 Help validator tests passed. The disposable Windows workflow includes a fresh-installer Highlights check covering palette selection and color reuse, committed marks across restart, repeated-occurrence navigation and refusal of stale and protected-draft targets. That fixture uses WebView automation. Exact production bytes and the official 0.29.1 updater transition require separate Windows qualification before release.

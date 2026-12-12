@@ -5,7 +5,7 @@ import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import NextApp from './NextApp';
 import type {Draft, SearchOptions} from './client';
 import type {WorkspaceSession} from './desktopState';
-const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:string;request?:{op?:string}}):Promise<string|unknown[]>=>{
+const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:string;request?:{op?:string}}):Promise<unknown>=>{
  if(command==='transfer')return [];
  if(command==='native_resource'&&args?.action==='clipboardReadResource')return 'test-receipt';
  return '';

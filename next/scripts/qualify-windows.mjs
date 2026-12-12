@@ -7,6 +7,7 @@ import {get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {verifyInstalledHighlights} from './qualify-installed-highlights.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -581,6 +582,15 @@ async function verifyInstalledNotes() {
     notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
 }
 if (expectedInstallerHash) {
+  if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
+    assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');
+    await verifyInstalledHighlights({app:()=>app,request,eventually,doc,restart:async()=>{
+      await quitNext();
+      app = await attach(exe);
+      await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
+        'reopened Highlights fixture workspace');
+    }});
+  }
   await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library');
   if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_PUBLIC_FEED === 'true') {
     assert.equal(await app.invoke('stage_next_update'),null);
