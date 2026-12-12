@@ -1,0 +1,8 @@
+Vaultor Next 0.29.4 for Windows
+
+- Writing Assistant is off by default. Turn it on in Settings → Writing Assistant, then choose Review writing in a managed note. Harper checks the current paragraph or the whole note on demand and works offline.
+- Choose a dictionary dialect and whether to check headings and tables. Personal dictionary words apply to this installation, while workspace words stay with the current workspace.
+- Apply a suggestion with one Undo available, or ignore a finding in the current note. You can clear that note’s ignored findings before checking again.
+- The review worker starts only when you run a check. It used about 220 MiB of private memory in Windows qualification and exits when you close review. Linked Markdown is outside this feature.
+
+Keep an independent backup of your workspace and linked originals before updating. If you are upgrading from before Vaultor Next 0.29.0, follow the one-time clean manual install instructions in the 0.29.0 release notes.

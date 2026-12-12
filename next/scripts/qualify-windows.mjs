@@ -584,14 +584,26 @@ async function verifyInstalledNotes() {
     notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
 }
 if (expectedInstallerHash) {
-  if (process.env.VAULTOR_VERIFY_INSTALLED_WRITING === 'true') {
+  if (expectedVersion === '0.29.4' || process.env.VAULTOR_VERIFY_INSTALLED_WRITING === 'true') {
     assert.equal(predecessor,'fresh');
-    await verifyInstalledWriting({app:()=>app,request,eventually,doc,restart:async()=>{
-      await quitNext();
-      app=await attach(exe);
-      await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
-        'reopened writing fixture workspace');
-    }});
+    assert(verifyOfflineNotes,'Writing qualification requires offline notes');
+    const network={latency:0,downloadThroughput:-1,uploadThroughput:-1};
+    const goOffline=async()=>{
+      await app.send('Network.emulateNetworkConditions',{...network,offline:true});
+      await eventually(()=>app.evaluate('navigator.onLine === false'),'writing WebView offline');
+    };
+    await goOffline();
+    try{
+      await verifyInstalledWriting({app:()=>app,request,eventually,doc,restart:async()=>{
+        await quitNext();
+        app=await attach(exe);
+        await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
+          'reopened writing fixture workspace');
+        await goOffline();
+      }});
+    }finally{
+      await app.send('Network.emulateNetworkConditions',{...network,offline:false});
+    }
   }
   if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
     assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');

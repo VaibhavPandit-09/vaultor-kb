@@ -1502,4 +1502,8 @@ Integrated the pinned WH-BE-004 native worker and writing frontend on the releas
 
 The worker was absent with the feature Off, while opted in and idle, after typing and composition, after closing review, and after switching Off. Its private bytes were 230,805,504 (220.1 MiB) after both paragraph and full-note checks. The working set was about 175.8 MiB. Parent app private bytes stayed between 6.1 and 6.4 MiB. These process scans exclude WebView2 children. In a single 12-input sample per mode, renderer beforeinput-to-next-animation-frame medians were 12.9 ms Off and 14.8 ms opted in. The sample does not establish the physical typing or IME latency budget.
 
-Before shipping, qualify the integrated app with a physical Windows IME and a longer typing and resource soak. Ask the backend owner to profile the pinned worker's active dictionary footprint and remeasure on the same fixture. The 220.1 MiB result exceeds the 100 MiB review threshold, even though the child exits on close.
+The owner accepted about 220 MiB during an explicitly requested review for this release. The 100 MiB target remains a backend optimization. A physical Windows IME and longer typing/resource soak remain separate qualification work.
+
+### 2026-12-12 — Windows 0.29.4 Writing Assistant release qualification
+
+Prepared the opted-in, on-demand Writing Assistant on the validated integration source. The exact signed installer repeats typing and three checks per review across three open/close cycles with WebView networking disabled. It records process memory, refuses substantial memory accumulation, verifies worker exit after each close, and retains bundled release notes and the same updater identity.

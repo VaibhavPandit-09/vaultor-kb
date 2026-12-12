@@ -174,10 +174,44 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     await app().send('Input.dispatchKeyEvent',{type,key:'z',code:'KeyZ',windowsVirtualKeyCode:90,modifiers:2});
   }
   await eventually(async()=>await text()===current,'one editor Undo restores exact original typo and neighboring text');
+  const settled=[];
+  for(let cycle=1;cycle<=3;cycle++){
+    await typing('cycle-'+cycle+'-typing');
+    const expectedText=await text();
+    await eventually(async()=>JSON.stringify((await request({kind:'read',id:note.id})).content)
+      .includes(expectedText),'cycle '+cycle+' edits saved');
+    await noWorker('cycle-'+cycle+'-before-review');
+    await selectText(true);
+    await button('Review writing');
+    assert.equal((await status()).initialized,false,'Opening review leaves the worker stopped');
+    const samples=[];
+    let worker;
+    for(let check=1;check<=3;check++){
+      await button('Check note',review);
+      await eventually(()=>hasButton(replacement),'cycle '+cycle+' check '+check+' returned the expected suggestion');
+      const sample=workerProbe();
+      assert.equal(sample.workers.length,1);
+      const current=sample.workers[0];
+      worker??=current.pid;
+      assert.equal(current.pid,worker,'One review reuses its worker across checks');
+      samples.push(current.privateBytes);
+    }
+    const [first]=samples;
+    // Allow allocator noise while rejecting substantial accumulation in this short fixture.
+    assert(Math.max(...samples)-first<=16*1024*1024,'Private memory grew across checks in one review');
+    settled.push(samples.at(-1));
+    log('repeated-review',{cycle,worker,privateBytes:samples});
+    assert.equal(await text(),expectedText,'Review does not edit the note');
+    await click('[role=dialog] button[aria-label="Close modal"]','close review after cycle '+cycle);
+    await eventually(async()=>!(await status()).initialized,'worker stopped after cycle '+cycle);
+    await noWorker('cycle-'+cycle+'-after-close');
+  }
+  assert(Math.max(...settled)-settled[0]<=16*1024*1024,'Settled worker memory grew across review cycles');
+
   await openSettings();
   await click(enable,'disable writing review');
   await eventually(()=>evaluate(`document.querySelector(${JSON.stringify(enable)})?.getAttribute('aria-checked')==='false'`),'opt-out shown');
   await noWorker('post-disable');
   await closeSettings();
-  console.log('Installed Writing: opt-in, typing, CDP composition, scoped dictionaries, review, ignore/clear, exact undo and worker exit.');
+  console.log('Installed Writing: offline on-demand review, CDP composition, dictionaries, ignores, exact Undo, three repeated review cycles and worker exit.');
 }
