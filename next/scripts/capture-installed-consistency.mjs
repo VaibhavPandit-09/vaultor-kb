@@ -6,9 +6,10 @@ export async function captureInstalledConsistency({app,eventually,directory}){
   await mkdir(directory,{recursive:true});
   const geometry=[];
   const evaluate=expression=>app().evaluate(expression);
-  const click=selector=>eventually(()=>evaluate(`(() => {
+  const click=(selector,remember=false)=>eventually(()=>evaluate(`(() => {
     const control=document.querySelector(${JSON.stringify(selector)});
     if(!control?.getClientRects().length||control.disabled)return false;
+    if(${remember}){control.focus({preventScroll:true});window.__w5Source=control;}
     control.click();return true;
   })()`),selector);
   const key=async(key,code,windowsVirtualKeyCode,modifiers)=>{
@@ -50,12 +51,25 @@ export async function captureInstalledConsistency({app,eventually,directory}){
     assert.equal(png.subarray(1,4).toString(),'PNG');
     await writeFile(join(directory,name+'.png'),png);
     geometry.push({name,...receipt});
+    console.log(JSON.stringify({capture:name,...receipt}));
     await writeFile(join(directory,'geometry.json'),JSON.stringify(geometry,null,2));
   };
-  const escapeTo=async(selector)=>{
+  const escapeTo=async(selector,source=false)=>{
     await key('Escape','Escape',27);
-    await eventually(()=>evaluate(`document.activeElement===document.querySelector(${JSON.stringify(selector)})`),
-      'Escape restores '+selector);
+    let state;
+    try{
+      await eventually(async()=>{
+        state=await evaluate(`(() => {
+          const expected=${source?'window.__w5Source':'document.querySelector('+JSON.stringify(selector)+')'};
+          const focused=document.activeElement;
+          return {expectedConnected:Boolean(expected?.isConnected),restored:expected===focused,
+            focusLabel:focused?.getAttribute('aria-label'),focusTag:focused?.tagName,
+            paneIsFocused:expected?.closest('.workspace-pane-slot')?.dataset.focused,
+            menuOpen:Boolean(document.querySelector('[role=menu]'))};
+        })()`);
+        return state.restored&&!state.menuOpen&&(!source||state.paneIsFocused==='true');
+      },'Escape restores '+selector);
+    }catch(error){throw new Error('Escape focus result: '+JSON.stringify(state),{cause:error});}
   };
   const initialNote=await evaluate("document.querySelector('.workspace-pane-slot[data-focused=true] [data-note-id]')?.dataset.noteId");
   assert(initialNote,'Start from the saved disposable formatting note');
@@ -98,11 +112,13 @@ export async function captureInstalledConsistency({app,eventually,directory}){
 
   await setTheme('dark','Dark');
   await click('button[aria-label="Split active note"]');
-  await eventually(()=>evaluate("document.querySelectorAll('.workspace-pane-slot:not([hidden]):not([inert])').length===2"),'wide split editors');
+  await eventually(()=>evaluate(`document.querySelectorAll('.workspace-pane-slot:not([hidden]):not([inert])').length===2 &&
+    document.activeElement===document.querySelector('.workspace-pane-slot[data-focused=true] .tiptap')`),
+  'wide split is mounted and the new editor owns focus');
   const organize='.workspace-pane-slot[data-focused=true] button[aria-label="Organize note"]';
-  await click(organize);
+  await click(organize,true);
   await capture('05-dark-split-editor-overflow','.next-context-menu',true);
-  await escapeTo(organize);
+  await escapeTo(organize,true);
   await viewport(780,710);
   await setTheme('oled','OLED');
   await click(settings);
