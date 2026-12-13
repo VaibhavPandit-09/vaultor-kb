@@ -88,6 +88,40 @@ def publish(fixture, apk, code, name, signer, mismatched=False):
     manifest.replace(fixture / "manifest.json")
 
 
+SYSTEM_INSTALLERS = {
+    "com.android.packageinstaller", "com.google.android.packageinstaller",
+    "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+}
+
+
+def reopen_after_install():
+    # Let the package installer finish its result dialog before looking for workspace UI.
+    time.sleep(2)
+    root = read_screen()
+    ET.ElementTree(root).write("qualification/upgrade/android-post-install.xml", encoding="utf-8")
+    open_button = next(
+        (node for node in root.iter("node")
+         if node.get("package") in SYSTEM_INSTALLERS and node.get("text", "").casefold() == "open"),
+        None,
+    )
+    if open_button is not None:
+        tap(open_button)
+        return
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+        "-c", "android.intent.category.LAUNCHER", "-n", f"{PACKAGE}/com.vaultor.next.ui.MainActivity")
+
+
+def reopen_and_verify_note():
+    reopen_after_install()
+    # A reused task can be on Settings. Always enter Library via the normal navigation bar.
+    tap(wait_for("text", "Library"))
+    tap(await_node(lambda node: node.get("package") == PACKAGE and node.get("text") == "Note 1",
+                   "Library note seeded before the update"))
+    wait_for("text", "Note 1")
+    ET.ElementTree(read_screen()).write("qualification/upgrade/retained-note.xml", encoding="utf-8")
+
+
 def main(proof):
     proof = Path(proof)
     fixture = proof / "http"
@@ -104,6 +138,7 @@ def main(proof):
         wait_for("text", "Note 1")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         wait_for("text", "Note 1")
+        ET.ElementTree(read_screen()).write("qualification/upgrade/seed-note.xml", encoding="utf-8")
         update_entry()
 
         publish(fixture, proof / "baseline.apk", 40, "0.2.0-upgrade-fixture", signer)
@@ -138,10 +173,8 @@ def main(proof):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap_text("Install verified update")
         confirm = await_node(
-            lambda node: node.get("package") in (
-                "com.android.packageinstaller", "com.google.android.packageinstaller",
-                "com.android.permissioncontroller", "com.google.android.permissioncontroller",
-            ) and node.get("text", "").casefold() in ("update", "install"),
+            lambda node: node.get("package") in SYSTEM_INSTALLERS
+            and node.get("text", "").casefold() in ("update", "install"),
             "Android package installer confirmation",
         )
         assert version_code() == 40
@@ -151,9 +184,14 @@ def main(proof):
         while version_code() != 41 and time.monotonic() < deadline:
             time.sleep(0.5)
         assert version_code() == 41
-        launch()
-        tap(wait_for("text", "Note 1"))
-        wait_for("text", "Note 1")
+        Path("qualification/upgrade/installed-version-after-consent.txt").write_text("41\n")
+        try:
+            reopen_and_verify_note()
+        except Exception:
+            ET.ElementTree(read_screen()).write("qualification/upgrade/last-screen.xml", encoding="utf-8")
+            foreground = adb("shell", "dumpsys", "activity", "activities")
+            Path("qualification/upgrade/foreground.txt").write_text(foreground)
+            raise
         result = {
             "package": PACKAGE,
             "baselineVersionCode": 40,

@@ -1615,3 +1615,6 @@ The first updater proof built both fixture APKs and passed the focused regressio
 
 
 In [job 151116078929](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49125461060/job/151116078929), the updater UI rejected an older build, a wrong APK digest, and a different APK signer. The valid APK verified and Vaultor opened Android’s install-source permission screen. The test stopped because that emulator exposes a checkable Settings row instead of a native Switch. Its extracted UI hierarchy identified the control. The test now selects the labelled checkable row and asserts that Android enabled it before invoking the installer.
+
+
+[Job 151123613235](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49127815300/job/151123613235) captured Android’s genuine update consent and confirmed the app advanced to version 41. The check for the retained note timed out after a launcher request and the earlier harness did not capture the final foreground screen, so that run did not qualify data preservation. The proof now uses the system installer’s Open action when available, otherwise opens Vaultor through its launcher intent, enters Library, and captures the final screen and activity diagnostics if the note is unavailable.
