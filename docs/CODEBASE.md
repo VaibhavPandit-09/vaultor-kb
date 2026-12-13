@@ -1625,3 +1625,6 @@ In [job 151116078929](https://github.com/VaibhavPandit-09/vaultor-kb/actions/run
 ### 2026-12-13 — Android hosted conflict-copy retry fixture
 
 The hosted Android qualification suite includes a disposable loopback Rust workspace, an authenticated Android profile and a real revision conflict. It exercises Settings → Sync & recovery → Save a copy on the host. The fixture reconstructs the durable states after an interruption following create and following save. A protected draft on the destination forces the intermediate save to fail. Qualification checks that the queued intent survives refusal and that retry uses the same destination and does not change the original note. This adds no user Help or shared contract change.
+
+
+The first hosted conflict-copy run reached the genuine save refusal and retained the queue. Its original-note assertion queried the editing gateway, which intentionally overlays queued local edits. The fixture now asserts that overlay separately and checks the saved host state through an authenticated observer without an offline store.
