@@ -685,6 +685,8 @@ if (expectedInstallerHash) {
   if (predecessor === 'fresh') {
     const hosting = command => app.invoke('hosting',{command});
     assert.equal((await hosting({op:'status'})).running,false);
+    const identityDir = join(profile,'host-access');
+    assert(!await exists(identityDir), 'Fresh profile must leave host identity provisioning to the first Start');
     const host = await hosting({op:'start',address:'127.0.0.1:'+await port()});
     try {
       assert(host.running && !host.discoverable);

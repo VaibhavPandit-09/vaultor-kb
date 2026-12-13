@@ -735,16 +735,18 @@ fn main() {
             let pointer = data.join("last-workspace.json");
             let production = app.config().identifier == "com.vaultor.next";
             let override_root = if production { None } else { std::env::var_os("VAULTOR_NEXT_WORKSPACE") };
-            let access_dir = override_root
+            let profile_root = override_root
                 .as_ref()
                 .and_then(|path| std::path::Path::new(path).parent())
-                .unwrap_or(&data)
-                .join("host-access");
+                .unwrap_or(&data);
+            let access_dir = profile_root.join("host-access");
             let pool = Arc::new(OwnerPool::new());
             #[cfg(feature = "host")]
             let catalog = {
-                std::fs::create_dir_all(&access_dir)?;
-                vaultor_next::host::HostCatalog::open(&access_dir)?
+                // The Windows authority publishes host-access with one rename on
+                // first start. Opening the catalog must not create that directory.
+                std::fs::create_dir_all(profile_root)?;
+                vaultor_next::host::HostCatalog::open(profile_root)?
             };
             #[cfg(feature = "host")]
             let desktop_host = desktop_host::DesktopHost::new(

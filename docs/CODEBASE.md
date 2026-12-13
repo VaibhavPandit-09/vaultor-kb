@@ -1694,3 +1694,7 @@ The combined Android run built and tested its editor bundle, then Cargo refused 
 ### 2026-12-13 — Combined Windows pointer qualification
 
 The installed comparison uses the same discrete WebView2 input for the hash-pinned shipped installer and the combined disposable installer on separate hosted Windows runners. The fixture now requires DOM and editor-model hit testing to agree after pointer movement and records selection state before and after the button events. A separate Shift+F10 and Escape check controls for keyboard access on wrapped text. The existing pointer conversion, persistence, Highlights and preservation assertions remain installed qualification gates. Product code and Help applicability are unchanged.
+
+### 2026-12-13 — First desktop host start after consolidation
+
+Desktop stores the workspace catalog alongside its host-access identity directory. The installed combined Windows candidate created the identity directory while opening the catalog, so first Start skipped atomic Windows authority provisioning and failed to read ca.pem. Catalog startup now leaves that directory to the existing Windows authority. The installed fresh-profile check asserts the directory is absent before Start, then retains pinned loopback TLS, unauthorized workspace refusal and data preservation checks. No identity or grant format changes. Android host paths and user Help applicability are unchanged.
