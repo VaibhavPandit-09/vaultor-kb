@@ -841,67 +841,97 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
         }
     }
 
+    data class SyncReport(
+        val synced: Int,
+        val conflicts: Int,
+        val firstFailureMessage: String? = null,
+    )
+
     /** Replay all pending Keystore-protected offline mutations cleanly against host idempotency receipts. */
     fun syncPendingOperations(store: HostProfileStore): Pair<Int, Int> {
-        val off = offlineStore ?: return 0 to 0
+        val report = syncPendingOperationsDetailed(store)
+        return report.synced to report.conflicts
+    }
+
+    fun syncPendingOperationsDetailed(store: HostProfileStore): SyncReport {
+        val off = offlineStore ?: return SyncReport(0, 0)
         val pendingList = off.listPending().filter { it.status == PendingSyncOp.STATUS_PENDING }
-        if (pendingList.isEmpty()) return 0 to 0
+        if (pendingList.isEmpty()) return SyncReport(0, 0)
         var synced = 0
         var conflicts = 0
+        var firstFailure: String? = null
+        val prevProfile = profile
+        val prevWorkspace = activeWorkspace
         val profilesById = store.list().associateBy { it.hostId }
-        for (op in pendingList) {
-            val p = profilesById[op.hostId] ?: continue
-            attachProfile(p)
-            openWorkspace(
-                WorkspaceDescriptor(
-                    id = "hosted:${p.hostId}:${op.workspaceId}",
-                    name = p.label,
-                    isHosted = true,
-                    hostId = p.hostId,
-                    hostUrl = p.baseUrl,
-                    hostFingerprint = p.fingerprint,
-                ),
-            )
-            val outcome = saveNote(
-                id = op.noteId,
-                baseRevision = op.baseRevision,
-                token = UUID.randomUUID().toString(),
-                sequence = 1L,
-                operationId = op.operationId,
-                title = op.title,
-                content = op.content,
-            )
-            when (outcome) {
-                is SaveOutcome.Saved -> {
-                    off.removeOp(op.operationId)
-                    synced++
+        try {
+            for (op in pendingList) {
+                val p = profilesById[op.hostId]
+                if (p == null) {
+                    if (firstFailure == null) firstFailure = "Paired host for \"${op.title}\" is no longer connected."
+                    continue
                 }
-                is SaveOutcome.RevisionConflict -> {
-                    off.markConflict(
-                        operationId = op.operationId,
-                        status = PendingSyncOp.STATUS_CONFLICT_REVISION,
-                        conflictRevision = outcome.currentRevision,
-                        conflictTitle = outcome.currentTitle,
-                        conflictContent = outcome.currentContent,
-                        message = "Host updated to revision ${outcome.currentRevision}",
-                    )
-                    conflicts++
+                attachProfile(p)
+                openWorkspace(
+                    WorkspaceDescriptor(
+                        id = "hosted:${p.hostId}:${op.workspaceId}",
+                        name = p.label,
+                        isHosted = true,
+                        hostId = p.hostId,
+                        hostUrl = p.baseUrl,
+                        hostFingerprint = p.fingerprint,
+                    ),
+                )
+                val outcome = saveNote(
+                    id = op.noteId,
+                    baseRevision = op.baseRevision,
+                    token = UUID.randomUUID().toString(),
+                    sequence = 1L,
+                    operationId = op.operationId,
+                    title = op.title,
+                    content = op.content,
+                )
+                when (outcome) {
+                    is SaveOutcome.Saved -> {
+                        off.removeOp(op.operationId)
+                        synced++
+                    }
+                    is SaveOutcome.RevisionConflict -> {
+                        off.markConflict(
+                            operationId = op.operationId,
+                            status = PendingSyncOp.STATUS_CONFLICT_REVISION,
+                            conflictRevision = outcome.currentRevision,
+                            conflictTitle = outcome.currentTitle,
+                            conflictContent = outcome.currentContent,
+                            message = "Host updated to revision ${outcome.currentRevision}",
+                        )
+                        conflicts++
+                    }
+                    is SaveOutcome.ProtectedDraftConflict -> {
+                        off.markConflict(
+                            operationId = op.operationId,
+                            status = PendingSyncOp.STATUS_CONFLICT_DRAFT,
+                            conflictRevision = outcome.currentRevision,
+                            conflictTitle = null,
+                            conflictContent = null,
+                            message = outcome.message,
+                        )
+                        conflicts++
+                    }
+                    is SaveOutcome.QueuedOffline -> {
+                        firstFailure = outcome.message
+                        break
+                    }
+                    is SaveOutcome.Error -> {
+                        firstFailure = outcome.message
+                        break
+                    }
                 }
-                is SaveOutcome.ProtectedDraftConflict -> {
-                    off.markConflict(
-                        operationId = op.operationId,
-                        status = PendingSyncOp.STATUS_CONFLICT_DRAFT,
-                        conflictRevision = outcome.currentRevision,
-                        conflictTitle = null,
-                        conflictContent = null,
-                        message = outcome.message,
-                    )
-                    conflicts++
-                }
-                is SaveOutcome.QueuedOffline, is SaveOutcome.Error -> break
             }
+        } finally {
+            profile = prevProfile
+            activeWorkspace = prevWorkspace
         }
-        return synced to conflicts
+        return SyncReport(synced = synced, conflicts = conflicts, firstFailureMessage = firstFailure)
     }
 
     override fun createCollection(name: String, parentId: String?): CollectionSummary {

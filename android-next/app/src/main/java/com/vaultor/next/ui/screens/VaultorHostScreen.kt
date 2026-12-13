@@ -275,7 +275,7 @@ fun VaultorHostScreen(
                                 scope.launch {
                                     runCatching {
                                         withContext(Dispatchers.IO) {
-                                            svc.startHosting(primaryPath, "0.0.0.0:0", chosenPaths)
+                                            svc.startHosting(primaryPath, svc.defaultBindAddress(), chosenPaths)
                                         }
                                     }.onSuccess {
                                         hostStatus = it

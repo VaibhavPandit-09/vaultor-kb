@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -516,7 +517,10 @@ fun HostConnectScreen(
                                         tone = StatusTone.Warning,
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     OutlinedButton(
                                         enabled = !busy,
                                         onClick = {
@@ -541,18 +545,18 @@ fun HostConnectScreen(
                                     ) {
                                         Icon(Icons.Default.Refresh, contentDescription = null)
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Refresh")
+                                        Text("Refresh", maxLines = 1, softWrap = false)
                                     }
                                     TextButton(onClick = {
                                         editAddressTarget = host
                                         editAddressValue = host.baseUrl
                                     }) {
-                                        Text("Change URL")
+                                        Text("Change URL", maxLines = 1, softWrap = false)
                                     }
                                     TextButton(onClick = { removeConfirmTarget = host }) {
                                         Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = c.error)
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Disconnect", color = c.error)
+                                        Text("Disconnect", color = c.error, maxLines = 1, softWrap = false)
                                     }
                                 }
                             }

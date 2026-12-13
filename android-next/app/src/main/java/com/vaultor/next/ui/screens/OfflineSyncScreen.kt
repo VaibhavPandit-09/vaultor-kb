@@ -136,10 +136,15 @@ fun OfflineSyncScreen(
                             statusText = null
                             scope.launch {
                                 runCatching {
-                                    withContext(Dispatchers.IO) { hostedGateway.syncPendingOperations(profileStore) }
-                                }.onSuccess { (synced, conflictCount) ->
+                                    withContext(Dispatchers.IO) { hostedGateway.syncPendingOperationsDetailed(profileStore) }
+                                }.onSuccess { rep ->
                                     refresh()
-                                    val msg = "Sync complete: $synced synced, $conflictCount conflict${if (conflictCount == 1) "" else "s"}."
+                                    val msg = if (rep.firstFailureMessage != null && rep.synced == 0 && rep.conflicts == 0) {
+                                        rep.firstFailureMessage
+                                    } else {
+                                        "Sync complete: ${rep.synced} synced, ${rep.conflicts} conflict${if (rep.conflicts == 1) "" else "s"}." +
+                                            (rep.firstFailureMessage?.let { " ($it)" } ?: "")
+                                    }
                                     statusText = msg
                                     onSyncedNote(msg)
                                 }.onFailure { err ->

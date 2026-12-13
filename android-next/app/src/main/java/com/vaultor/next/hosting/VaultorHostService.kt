@@ -64,7 +64,30 @@ class VaultorHostService : Service() {
         return START_NOT_STICKY
     }
 
-    fun startHosting(workspaceRoot: String, bindAddress: String = "0.0.0.0:0", extraWorkspaces: List<String> = emptyList()): JSONObject {
+    fun defaultBindAddress(): String {
+        val addrs = runCatching {
+            NetworkInterface.getNetworkInterfaces().asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { iface ->
+                    iface.inetAddresses.asSequence()
+                        .filterIsInstance<Inet4Address>()
+                        .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress && it.isSiteLocalAddress }
+                        .map { iface.name to it.hostAddress }
+                }
+                .toList()
+        }.getOrDefault(emptyList())
+        val preferred = addrs.firstOrNull { it.first.startsWith("wlan") }?.second
+            ?: addrs.firstOrNull()?.second
+            ?: "127.0.0.1"
+        return "$preferred:0"
+    }
+
+    fun startHosting(workspaceRoot: String, bindAddress: String = defaultBindAddress(), extraWorkspaces: List<String> = emptyList()): JSONObject {
+        val effectiveBind = if (bindAddress.isBlank() || bindAddress.startsWith("0.0.0.0:") || bindAddress.startsWith("[::]:")) {
+            defaultBindAddress()
+        } else {
+            bindAddress
+        }
         val future = executor.submit<JSONObject> {
             unregisterNsd()
             if (hostHandle != 0L) {
@@ -72,7 +95,7 @@ class VaultorHostService : Service() {
                 hostHandle = 0L
             }
             val accessDir = File(noBackupFilesDir, "host-access").apply { mkdirs() }
-            val result = VaultorRust.startHostSealedWithKeystore(accessDir, workspaceRoot, bindAddress)
+            val result = VaultorRust.startHostSealedWithKeystore(accessDir, workspaceRoot, effectiveBind)
             hostHandle = result.getLong("handle")
             for (extra in extraWorkspaces) {
                 if (extra != workspaceRoot) {

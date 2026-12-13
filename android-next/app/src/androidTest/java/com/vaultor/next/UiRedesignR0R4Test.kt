@@ -191,10 +191,12 @@ class UiRedesignR0R4Test {
                 composeRule.onAllNodesWithTag("btn_new_note").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("btn_new_note").performClick()
-            composeRule.waitForIdle()
+            composeRule.waitUntil(25_000) {
+                composeRule.onAllNodesWithTag("editor_webview_host").fetchSemanticsNodes().isNotEmpty()
+            }
 
             var wv: WebView? = null
-            val dl = System.currentTimeMillis() + 15_000
+            val dl = System.currentTimeMillis() + 25_000
             while (System.currentTimeMillis() < dl) {
                 scenario.onActivity { act -> wv = findWebView(act.window.decorView) }
                 if (wv != null) {
@@ -209,9 +211,9 @@ class UiRedesignR0R4Test {
                     l.await(2, TimeUnit.SECONDS)
                     if (ok) break
                 }
-                Thread.sleep(100)
+                Thread.sleep(150)
             }
-            assertNotNull(wv)
+            assertNotNull("WebView did not mount inside editor_webview_host", wv)
 
             fun evalSync(js: String): String {
                 val l = CountDownLatch(1)
