@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
-import {activeWritingParagraph,applyWritingSuggestion,writingFindingRange} from './writingSelection';
+import {activeWritingParagraph,applyWritingSuggestion,emphasizeWritingRange,writingFindingRange} from './writingSelection';
 import type {Editor} from '@tiptap/core';
 import {
   checkWritingPage,clearWritingIgnores,ignoreWritingFinding,stopWriting,writingDialects,
@@ -19,6 +19,8 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
   const [findings,setFindings]=useState<WritingLint[]>();
   const [category,setCategory]=useState<Category>('All');
   const [selected,setSelected]=useState<number>();
+  const emphasis=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const clearEmphasis=()=>{clearTimeout(emphasis.current);emphasizeWritingRange(editor);};
   const refresh=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const lastCheck=useRef<{offset:number;blockPath?:string}|undefined>(undefined);
   const latestRevision=useRef(revision);
@@ -41,6 +43,7 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
       active.current=false;
       request.current++;
       clearTimeout(refresh.current);
+      clearTimeout(emphasis.current);emphasizeWritingRange(editor);
       if(started.current)void stopWriting().catch(()=>{});
     };
   },[editor,noteId]);
@@ -48,21 +51,37 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
     const invalidate=({transaction}:{transaction:{docChanged:boolean}})=>{
       if(!transaction.docChanged)return;
       clearTimeout(refresh.current);
+      clearTimeout(emphasis.current);
       request.current++;reviewed.current=undefined;
       setSelected(undefined);
       setFindings(undefined);setMore(false);setOffset(0);setPending(false);
       setFeedback('The note changed. Run the review again.');
     };
-    const composition=()=>invalidate({transaction:{docChanged:true}});
     const dom=editor.view.dom;
+    const composition=()=>{
+      dom.setAttribute('data-review-composing','');
+      invalidate({transaction:{docChanged:true}});
+    };
+    const composed=()=>queueMicrotask(()=>{
+      if(editor.isDestroyed||editor.view.composing)return;
+      emphasizeWritingRange(editor);
+      dom.removeAttribute('data-review-composing');
+    });
     editor.on('transaction',invalidate);
     dom.addEventListener('compositionstart',composition);
-    return()=>{editor.off('transaction',invalidate);dom.removeEventListener('compositionstart',composition);};
+    dom.addEventListener('compositionend',composed);
+    return()=>{
+      editor.off('transaction',invalidate);dom.removeEventListener('compositionstart',composition);
+      dom.removeEventListener('compositionend',composed);
+      if(editor.view.composing)dom.addEventListener('compositionend',composed,{once:true});
+      else dom.removeAttribute('data-review-composing');
+    };
   },[editor]);
 
   const review=async(chunkOffset:number,blockPath?:string)=>{
     if(lock.current||changingIgnore||editor.isDestroyed||editor.view.composing)return;
     clearTimeout(refresh.current);
+    clearEmphasis();setSelected(undefined);
     lastCheck.current={offset:chunkOffset,blockPath};
     const document=editor.state.doc;
     const current=++request.current;
@@ -85,9 +104,10 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
     if(!reviewed.current||editor.isDestroyed||editor.view.composing||editor.state.doc!==reviewed.current)return;
     const range=writingFindingRange(reviewed.current,lint);
     if(!range)return;
-    const {node}=editor.view.domAtPos(range.from);
-    const target=node instanceof Element?node:node.parentElement;
-    target?.scrollIntoView?.({block:'nearest'});
+    clearTimeout(emphasis.current);
+    editor.view.dom.removeAttribute('data-review-composing');
+    emphasizeWritingRange(editor,range);
+    emphasis.current=setTimeout(()=>emphasizeWritingRange(editor),3200);
     setSelected(index);
   };
   const navigate=(direction:number)=>{
@@ -108,7 +128,7 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
     if(locked||pending||changingIgnore||editor.isDestroyed||editor.view.composing||
       (lint&&reviewed.current!==editor.state.doc))return;
     const current=request.current;
-    setChangingIgnore(true);setFeedback('');
+    clearEmphasis();setSelected(undefined);setChangingIgnore(true);setFeedback('');
     try {
       if(lint)await ignoreWritingFinding(noteId,lint.contextHash);
       else await clearWritingIgnores(noteId);
@@ -125,7 +145,7 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
     <p>Run an on-demand check of this managed note.</p>
     <div className="next-inspector-review-actions">
     <label>Dictionary dialect <select aria-label="Dictionary dialect" disabled={locked||pending||changingIgnore} value={dialect} onChange={event=>{
-      clearTimeout(refresh.current);
+      clearTimeout(refresh.current);clearEmphasis();
       request.current++;reviewed.current=undefined;setSelected(undefined);
       setDialect(event.target.value as WritingDialect);setFindings(undefined);setMore(false);setOffset(0);setFeedback('');
     }}>
@@ -142,7 +162,7 @@ export default function WritingReview({editor,noteId,revision,preferences,locked
     {feedback&&<p role="status">{feedback}</p>}
     {findings&&<><p role="status">{visible.length?visible.length+' findings in this section':'No findings in this section'}{truncated?' · results limited':''}</p>
       <div className="next-inspector-review-actions">
-        <label>Category <select aria-label="Finding category" value={category} onChange={event=>{setCategory(event.target.value as Category);setSelected(undefined);}}>
+        <label>Category <select aria-label="Finding category" value={category} onChange={event=>{setCategory(event.target.value as Category);setSelected(undefined);clearEmphasis();}}>
           {categories.map(value=><option key={value}>{value}</option>)}
         </select></label>
         <button type="button" className="library-button" disabled={!visible.length} onClick={()=>navigate(-1)}>Previous finding</button>

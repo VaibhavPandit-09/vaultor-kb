@@ -24,7 +24,7 @@ function resources(parent) {
   `],{encoding:'utf8',timeout:15000,windowsHide:true}));
 }
 
-export async function verifyInstalledWriting({app,request,eventually,restart,doc}) {
+export async function verifyInstalledWriting({app,request,eventually,restart,doc,includeW5=false}) {
   const title='Disposable writing qualification';
   const note=await request({kind:'createNote',title,collection:null});
   await request({kind:'save',id:note.id,title,revision:note.revision,content:doc(typo)});
@@ -203,7 +203,21 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   await button('Check note',review);
   await eventually(()=>hasButton(replacement),'cleared context restored in native review');
   log('active-after-full-note',workerProbe());
+  if(includeW5){
+    await eventually(()=>evaluate(`(() => {
+      const action=[...document.querySelectorAll(${JSON.stringify(review+' button')})].find(item=>item.textContent.trim()==='teh');
+      if(!action)return false;
+      action.focus();action.click();return true;
+    })()`),'navigate to the exact Writing finding');
+    await eventually(()=>evaluate(`[...document.querySelector(${selector}).querySelectorAll('.next-writing-review-focus')]
+      .map(mark=>mark.textContent).join('')==='teh'`),'manual finding emphasizes only the exact typo');
+    assert.equal(await text(),current,'Emphasis leaves the editor text untouched');
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(review)}).contains(document.activeElement)`),true,
+      'Manual finding navigation leaves focus within the inspector');
+  }
   await button(replacement,review);
+  if(includeW5)await eventually(()=>evaluate(`!document.querySelector(${selector}).querySelector('.next-writing-review-focus')`),
+    'applying a suggestion clears the obsolete emphasis');
   await eventually(async()=>String(await text()).includes('I have the answer.'),'suggestion changed only the intended prose');
   await eventually(async()=>!(await hasButton(replacement))&&await evaluate(`[...document.querySelectorAll(${JSON.stringify(review+' [role=status]')})].some(item=>/findings in this section/.test(item.textContent))`),
     'applied revision refreshes while the manual inspector stays open');
@@ -324,6 +338,37 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
   }
   await eventually(async()=>await text()===beforeSuggestion,'one Undo restores the live correction exactly');
   await eventually(exactSpellingAnchor,'the exact “teh” finding refreshes after Undo');
+  if(includeW5){
+    const openSuggestion=async()=>{
+      await eventually(exactSpellingAnchor,'a fresh exact “teh” finding');
+      await click('.next-writing-status button[aria-haspopup=dialog]','open the anchored live correction');
+    };
+    const resume=async()=>{
+      await selectText();
+      await app().send('Input.insertText',{text:' x'});
+      await eventually(exactSpellingAnchor,'typo is available after resetting the fixture decision');
+    };
+    for(const scope of ['personal','workspace']){
+      await openSuggestion();
+      const before=await text();
+      await button(`Add “teh” to ${scope} dictionary`,inlineCorrection);
+      await eventually(async()=> (await writing({op:'dictionaryList',scope})).words.includes('teh'),scope+' word persisted');
+      await eventually(()=>evaluate(`!document.querySelector(${JSON.stringify(inlineCorrection)})`),'inline dictionary action closes');
+      assert.equal(await text(),before);
+      await writing({op:'dictionaryRemove',scope,word:'teh'});
+      await resume();
+    }
+    await openSuggestion();
+    const before=await text();
+    await button('Ignore “teh” in this note',inlineCorrection);
+    await eventually(()=>evaluate("document.querySelector('.next-writing-status')?.textContent.includes('Finding ignored in this note.')"),
+      'inline note ignore confirmed');
+    assert.equal(await text(),before);
+    assert.equal(await exactSpellingAnchor(),false);
+    await writing({op:'clearIgnored',resource_id:note.id});
+    await resume();
+    console.log('Installed W5 Writing: exact non-editing inspector emphasis and inline personal, workspace and note-ignore actions.');
+  }
   await openSettings();
   assert.equal(workerProbe().workers.length,1,'A live worker is active before opt-out');
   await click(enable,'disable live Writing Assistant with an active worker');

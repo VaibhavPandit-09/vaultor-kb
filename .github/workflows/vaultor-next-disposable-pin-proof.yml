@@ -129,6 +129,7 @@ jobs:
           }
           if ($env:GITHUB_REF -ceq 'refs/heads/codex/vaultor-windows-ux-v2') {
             $env:VAULTOR_VERIFY_WORKSPACE_HIGHLIGHTS = 'true'
+            $env:VAULTOR_W5_SCREENSHOTS = Join-Path $env:RUNNER_TEMP 'vaultor-w5-screenshots'
           }
           node next/scripts/qualify-windows.mjs fresh $fixture $digest $env:VERSION $source
           if ($LASTEXITCODE -ne 0) { throw 'Disposable exact installer qualification failed' }
@@ -150,3 +151,13 @@ jobs:
               if ($cleanup.ExitCode -ne 0) { throw 'Disposable uninstall failed' }
             }
           }
+      - name: Retain synthetic Windows UX captures
+        if: always() && github.ref == 'refs/heads/codex/vaultor-windows-ux-v2'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vaultor-windows-w5-synthetic
+          path: |
+            ${{ runner.temp }}/vaultor-w5-screenshots/*.png
+            ${{ runner.temp }}/vaultor-w5-screenshots/geometry.json
+          if-no-files-found: ignore
+          retention-days: 14

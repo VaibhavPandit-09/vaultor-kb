@@ -4,6 +4,7 @@ import { useContext, useEffect, useLayoutEffect,useRef, useState, type ReactNode
 import { useDialogPortal } from '../lib/dialogFocus';
 import { SidebarVisibility } from '../lib/sidebarVisibility';
 import { createPortal } from 'react-dom';
+import {moveActionMenuFocus,useActionMenuSize} from '../lib/actionMenu';
 import { useAnchoredPortalPosition } from '../lib/useAnchoredPortalPosition';
 import { PopoverPriorityContext, useEscapeLayer } from '../lib/escape/escape';
 import { Ellipsis, SlidersHorizontal } from 'lucide-react';
@@ -20,23 +21,12 @@ export default function LibraryPopover({ label, children, trigger, className, pr
  const open = requested && available && !disabled;
  const anchor = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null), source = useRef<HTMLElement|null>(null);
  const dialogDepth = useDialogPortal(panel, open, source);
- const [size,setSize]=useState<{width:number;height:number}>();
+ const {size,attach}=useActionMenuSize(panel,isMenu&&open);
  const { position } = useAnchoredPortalPosition(open, anchor, {
   width:isMenu?(size?.width||120):280, contentHeight:isMenu?size?.height:undefined,align,offset:isMenu?4:8,
+  point:point??undefined,
  });
  const mounted=open&&Boolean(position);
- useLayoutEffect(()=>{
-  if(!isMenu||!mounted||!panel.current)return;
-  const element=panel.current;
-  const measure=()=>{
-   const width=element.offsetWidth,height=element.scrollHeight+element.offsetHeight-element.clientHeight;
-   if(width&&height)setSize(old=>old?.width===width&&old.height===height?old:{width,height});
-  };
-  measure();
-  const observer=new ResizeObserver(measure);
-  observer.observe(element);
-  return()=>observer.disconnect();
- },[isMenu,mounted]);
  const close = () => { setOpen(false); const target=source.current?.isConnected?source.current:anchor.current; target?.focus({preventScroll:true}); };
  useEffect(() => { if (!available||disabled) setOpen(false); }, [available,disabled]);
  useEscapeLayer({ active: open, priority: priority ?? inheritedPriority, close, restoreFocusOnEscape: false });
@@ -76,22 +66,12 @@ export default function LibraryPopover({ label, children, trigger, className, pr
   return()=>{document.removeEventListener('focusin',transferFocus);document.removeEventListener('dragstart',scrolling);document.removeEventListener('scroll',scrolling,true);cancelAnimationFrame(frame);document.removeEventListener('pointerdown',dismiss);window.removeEventListener('blur',abandon);};
  },[open,isMenu]);
  useLayoutEffect(()=>{if(!mounted||!isMenu)return;const node=panel.current;if(!node)return;const roles=()=>node.querySelectorAll('button').forEach(button=>{if(!button.hasAttribute('role'))button.setAttribute('role','menuitem');});roles();const observer=new MutationObserver(roles);observer.observe(node,{childList:true,subtree:true});return()=>observer.disconnect();},[mounted,isMenu]);
- // Context menus use the measured panel height and clamp both axes at viewport edges.
- useLayoutEffect(()=>{
-  if(!open||!point)return;
-  const place=()=>{const node=panel.current;if(!node)return;node.style.left=Math.max(8,Math.min(point.x,window.innerWidth-node.offsetWidth-8))+'px';node.style.top=Math.max(8,Math.min(point.y,window.innerHeight-node.offsetHeight-8))+'px';};
-  place();const observer=new ResizeObserver(place);if(panel.current)observer.observe(panel.current);window.addEventListener('resize',place);
-  return()=>{observer.disconnect();window.removeEventListener('resize',place);};
- },[open,point,position]);
  // eslint-disable-next-line react-hooks/refs -- close is only called by event handlers in the render prop.
  const content=children(close);
- return <><button type="button" ref={anchor} disabled={disabled} hidden={contextOnly} style={contextOnly?{display:'none'}:undefined} title={label} className={className??'library-button'} aria-label={label} aria-expanded={open} aria-haspopup={isMenu?'menu':'dialog'} onClick={()=>{source.current=anchor.current;setPoint(null);setOpen(value=>!value);}}>{trigger??<>{label==='More'?<Ellipsis size={16}/>:<SlidersHorizontal size={16}/>}<span className="library-action-label">{label}</span></>}</button>{open&&position&&createPortal(<div ref={panel} onClick={event=>event.stopPropagation()} role={isMenu?'menu':'dialog'} aria-label={label} className={'library-popover'+(isMenu?' application-menu':'')} style={{position:'fixed',zIndex:zIndex??(dialogDepth===undefined?85:95+dialogDepth*10),top:point?8:position.top,left:point?8:position.left,width:isMenu?'max-content':position.width,maxHeight:point?'calc(100vh - 16px)':position.maxHeight,transform:!point&&position.placement==='top'?'translateY(-100%)':undefined}} onKeyDown={event=>{
+ return <><button type="button" ref={anchor} disabled={disabled} hidden={contextOnly} style={contextOnly?{display:'none'}:undefined} title={label} data-popover-trigger className={className??'library-button'} aria-label={label} aria-expanded={open} aria-haspopup={isMenu?'menu':'dialog'} onClick={()=>{source.current=anchor.current;setPoint(null);setOpen(value=>!value);}}>{trigger??<>{label==='More'?<Ellipsis size={16}/>:<SlidersHorizontal size={16}/>}<span className="library-action-label">{label}</span></>}</button>{open&&position&&createPortal(<div ref={attach} onClick={event=>event.stopPropagation()} role={isMenu?'menu':'dialog'} aria-label={label} className={'library-popover'+(isMenu?' application-menu':'')} data-menu-placement={point?'point':position.placement} style={{position:'fixed',zIndex:zIndex??(dialogDepth===undefined?85:95+dialogDepth*10),top:position.top,left:position.left,width:isMenu?'max-content':position.width,maxHeight:position.maxHeight,transform:!point&&position.placement==='top'?'translateY(-100%)':undefined}} onKeyDown={event=>{
   if(!isMenu||event.nativeEvent.isComposing||event.repeat||event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]'))return;
   if(!settings||!Object.values(settings.resolvedShortcuts).some(binding=>shortcutMatchesEvent(binding,event))){const action=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-menu-shortcut]:not(:disabled)')].find(button=>shortcutMatchesEvent(button.dataset.menuShortcut!,event));if(action){event.preventDefault();event.stopPropagation();action.click();return;}}
   if(event.key==='Tab'){close();return;}
-  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
-  const buttons=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];if(!buttons.length)return;
-  event.preventDefault();event.stopPropagation();const index=buttons.indexOf(document.activeElement as HTMLButtonElement);
-  buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
+  moveActionMenuFocus(event);
  }}>{content}</div>,document.body)}</>;
 }

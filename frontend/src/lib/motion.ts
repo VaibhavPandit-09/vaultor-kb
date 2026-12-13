@@ -22,7 +22,8 @@ export function enterSurface(element: HTMLElement, type = kind(element), delay =
   let frames: Keyframe[];
   if(type==='menu'){
     // Keep the motion independent of the live placement transform.
-    frames=[{opacity:0,translate:'0 6px'},{opacity:1,translate:'0 -1px',offset:.72},{opacity:1,translate:'0 0'}];
+    const start=element.dataset.menuPlacement==='bottom'?'-4px':'4px';
+    frames=[{opacity:0,translate:'0 '+start},{opacity:1,translate:'0 0'}];
   }else if(type==='page'||type==='category'){
     frames=[{opacity:.4},{opacity:1}];
   }else{

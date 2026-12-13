@@ -8,6 +8,7 @@ type AnchoredPortalOptions = {
   offset?: number;
   viewportPadding?: number;
   preferredPlacement?: 'bottom' | 'top';
+  point?: { x:number; y:number };
   bounds?: { top: number; left: number; right: number; bottom: number };
 };
 
@@ -29,21 +30,35 @@ export function useAnchoredPortalPosition<T extends HTMLElement>(
   const [position, setPosition] = useState<AnchoredPortalPosition | null>(null);
   const { width = 'anchor', minWidth = 0, contentHeight = DEFAULT_MENU_HEIGHT, align = 'start', offset = 8,
     viewportPadding = 12, preferredPlacement = 'bottom' } = options;
+  const {x:pointX,y:pointY}=options.point??{};
   const { top: boundTop = 0, left: boundLeft = 0, right: boundRight = Infinity,
     bottom: boundBottom = Infinity } = options.bounds ?? {};
 
   const updatePosition = useCallback(() => {
     const anchor = anchorRef.current;
-    if (!anchor) {
+    if (!anchor&&(pointX===undefined||pointY===undefined)) {
       setPosition(null);
       return;
     }
 
-    const rect = anchor.getBoundingClientRect();
-    const desiredWidth = Math.max(minWidth, width === 'anchor' ? rect.width : width);
-    const resolvedWidth = Math.min(desiredWidth, Math.max(0, Math.min(window.innerWidth, boundRight) - Math.max(0,boundLeft) - viewportPadding * 2));
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
+    if(pointX!==undefined&&pointY!==undefined){
+      const widthLimit=Math.max(0,viewportWidth-viewportPadding*2);
+      const resolvedWidth=Math.min(width==='anchor'?widthLimit:width,widthLimit);
+      const maxHeight=Math.max(0,viewportHeight-viewportPadding*2);
+      const next:AnchoredPortalPosition={
+        left:Math.max(viewportPadding,Math.min(pointX,viewportWidth-viewportPadding-resolvedWidth)),
+        top:Math.max(viewportPadding,Math.min(pointY,viewportHeight-viewportPadding-Math.min(contentHeight,maxHeight))),
+        width:resolvedWidth,maxHeight,placement:'bottom',
+      };
+      setPosition(previous=>previous&&previous.top===next.top&&previous.left===next.left&&previous.width===next.width&&
+        previous.maxHeight===next.maxHeight&&previous.placement===next.placement?previous:next);
+      return;
+    }
+    const rect = anchor!.getBoundingClientRect();
+    const desiredWidth = Math.max(minWidth, width === 'anchor' ? rect.width : width);
+    const resolvedWidth = Math.min(desiredWidth, Math.max(0, Math.min(window.innerWidth, boundRight) - Math.max(0,boundLeft) - viewportPadding * 2));
     const spaceBelow = Math.min(viewportHeight, boundBottom) - rect.bottom - viewportPadding;
     const spaceAbove = rect.top - Math.max(0, boundTop) - viewportPadding;
     const placeAbove = preferredPlacement === 'top'
@@ -63,7 +78,7 @@ export function useAnchoredPortalPosition<T extends HTMLElement>(
     setPosition(previous => previous && Object.keys(next).every(
       key => previous[key as keyof AnchoredPortalPosition] === next[key as keyof AnchoredPortalPosition],
     ) ? previous : next);
-  }, [anchorRef, width, minWidth, contentHeight, align, offset, viewportPadding, preferredPlacement, boundTop, boundLeft, boundRight, boundBottom]);
+  }, [anchorRef, width, minWidth, contentHeight, align, offset, viewportPadding, preferredPlacement, boundTop, boundLeft, boundRight, boundBottom, pointX, pointY]);
 
   useLayoutEffect(() => {
     if (!open) {

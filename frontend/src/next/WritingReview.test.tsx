@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import {expect,it,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import WritingReview from './WritingReview';
+import {WritingReviewEmphasis} from './writingSelection';
 
 const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('@tauri-apps/api/core',()=>({invoke}));
@@ -43,7 +44,7 @@ it('checks on demand, pages through findings, discards an edited snapshot and st
 
 it('checks only the active paragraph, applies an exact UTF-16 suggestion once and supports undo',async()=>{
  invoke.mockClear();
- const editor=new Editor({extensions:[StarterKit],content:'<p>Keep this paragraph.</p><p>😀 A sentnce.</p>'});
+ const editor=new Editor({extensions:[StarterKit,WritingReviewEmphasis],content:'<p>Keep this paragraph.</p><p>😀 A sentnce.</p>'});
  const at=editor.state.doc.firstChild!.nodeSize;
  editor.commands.setTextSelection(at+6);
  invoke.mockImplementation(async (_command,{request})=>{
@@ -63,7 +64,17 @@ it('checks only the active paragraph, applies an exact UTF-16 suggestion once an
  const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}/></EscapeManagerProvider>);
  try{
   fireEvent.click(screen.getByRole('button',{name:'Check current paragraph'}));
-  fireEvent.click(await screen.findByRole('button',{name:'Replace “sentnce” with “sentence”'}));
+  const replace=await screen.findByRole('button',{name:'Replace “sentnce” with “sentence”'});
+  const target=screen.getByRole('button',{name:'sentnce'});
+  const before=editor.state.doc,selection=editor.state.selection;
+  target.focus();fireEvent.click(target);
+  expect(editor.view.dom.querySelector('.next-writing-review-focus')?.textContent).toBe('sentnce');
+  expect(document.activeElement).toBe(target);
+  expect(editor.state.doc).toBe(before);
+  expect(editor.state.selection.eq(selection)).toBe(true);
+  expect(editor.can().undo()).toBe(false);
+  fireEvent.click(replace);
+  expect(editor.view.dom.querySelector('.next-writing-review-focus')).toBeNull();
   expect(editor.getText()).toBe('Keep this paragraph.\n\n😀 A sentence.');
   expect(await screen.findByText(/Undo in the editor/)).toBeTruthy();
   expect(await screen.findByText('No findings in this section')).toBeTruthy();

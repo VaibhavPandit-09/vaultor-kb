@@ -11,19 +11,22 @@ it('uses bounded expressive durations, quick Snappy and no motion under reduced 
 it('keeps menu entrance relative to the live anchor and skips it in reduced motion',()=>{
  setup();
  const menu=document.createElement('div');menu.className='library-popover';
- menu.style.transform='translateY(-100%)';document.body.append(menu);
+ menu.style.transform='translateY(-100%)';menu.dataset.menuPlacement='top';document.body.append(menu);
  const style=vi.spyOn(window,'getComputedStyle');
  try{
   enterSurface(menu,'menu');
   const frames=vi.mocked(menu.animate).mock.calls[0][0] as Keyframe[];
   expect(frames.every(frame=>frame.transform===undefined)).toBe(true);
-  expect(frames.map(frame=>frame.translate)).toEqual(['0 6px','0 -1px','0 0']);
+  expect(frames.map(frame=>frame.translate)).toEqual(['0 4px','0 0']);
+  menu.dataset.menuPlacement='bottom';
+  enterSurface(menu,'menu');
+  expect((vi.mocked(menu.animate).mock.calls[1][0] as Keyframe[]).map(frame=>frame.translate)).toEqual(['0 -4px','0 0']);
   expect(style).not.toHaveBeenCalled();
   menu.style.transform='';
   document.documentElement.dataset.animation='reduced';
   enterSurface(menu,'menu');
-  expect(menu.animate).toHaveBeenCalledTimes(1);
-  expect(running[0].cancel).toHaveBeenCalled();
+  expect(menu.animate).toHaveBeenCalledTimes(2);
+  expect(running[1].cancel).toHaveBeenCalled();
  }finally{style.mockRestore();}
 });
 it('does not scale page destinations',()=>{

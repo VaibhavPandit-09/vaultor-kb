@@ -1180,6 +1180,14 @@ it('honors the advertised F2 command in the Library context menu',async()=>{
 
 it('anchors Library and editor overflow to the button edge regardless of click position',async()=>{
  setup();
+ const originalWidth=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'offsetWidth')!.get!;
+ const originalHeight=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'offsetHeight')!.get!;
+ const width=vi.spyOn(HTMLElement.prototype,'offsetWidth','get').mockImplementation(function(this:HTMLElement){
+  return this.classList.contains('next-context-menu')?186:originalWidth.call(this);
+ });
+ const height=vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockImplementation(function(this:HTMLElement){
+  return this.classList.contains('next-context-menu')?138:originalHeight.call(this);
+ });
  const place=(button:HTMLElement)=>vi.spyOn(button,'getBoundingClientRect').mockReturnValue({
   x:400,y:40,left:400,right:440,top:40,bottom:60,width:40,height:20,toJSON(){return {};}
  });
@@ -1188,18 +1196,21 @@ it('anchors Library and editor overflow to the button edge regardless of click p
   button.focus();
   fireEvent.click(button,{clientX:418,clientY:47});
   const menu=await screen.findByRole('menu');
-  expect(menu.style.left).toBe('160px');
-  expect(menu.style.top).toBe('68px');
+  expect(menu.style.width).toBe('max-content');
+  expect(menu.style.left).toBe('254px');
+  expect(menu.style.top).toBe('64px');
   expect(menu.contains(document.activeElement)).toBe(true);
   fireEvent.keyDown(document,{key:'Escape'});
   expect(screen.queryByRole('menu')).toBeNull();
   expect(document.activeElement).toBe(button);
   rect.mockRestore();
  };
- await clickOverflow(await screen.findByRole('button',{name:'Actions for Note 1'}));
- fireEvent.click(screen.getByRole('button',{name:'Note 1'}));
- await screen.findByRole('textbox',{name:'Editor body'});
- await clickOverflow(screen.getByRole('button',{name:'Organize note'}));
+ try{
+  await clickOverflow(await screen.findByRole('button',{name:'Actions for Note 1'}));
+  fireEvent.click(screen.getByRole('button',{name:'Note 1'}));
+  await screen.findByRole('textbox',{name:'Editor body'});
+  await clickOverflow(screen.getByRole('button',{name:'Organize note'}));
+ }finally{width.mockRestore();height.mockRestore();}
 });
 
 it('marks Library, editor and Settings overflow triggers as menus with reduced motion enabled',async()=>{

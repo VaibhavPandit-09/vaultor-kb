@@ -20,7 +20,7 @@ function setup(){
    content:'<p>Protected sibling</p><p>teh answer</p>'});
  function View({mode}:{mode?:WritingPreferences['mode']}){
   const results=useLiveWriting(editor,{id:'note',revision:2},true,mode?preferences[mode]:undefined);
-  return <EscapeManagerProvider><LiveWritingFindings editor={editor} {...results}/></EscapeManagerProvider>;
+  return <EscapeManagerProvider><LiveWritingFindings editor={editor} noteId="note" {...results}/></EscapeManagerProvider>;
  }
  const preferences={off:{mode:'off'},reviewOnly:{mode:'reviewOnly'},essential:{mode:'essential'},
    spellingOnly:{mode:'spellingOnly'},enhanced:{mode:'enhanced'}} as const;
@@ -35,7 +35,7 @@ function reply(request:{check_epoch:number;document_revision:number}){
  return {noteId:'note',documentRevision:request.document_revision,checkEpoch:request.check_epoch,lints:[{
   id:'a',kind:'Typo',rule:'The',message:'Spelling',blockPath:'0',nodePath:'0/0',problemText:'teh',
   segments:[{nodePath:'0/0',utf16Span:{start:0,end:3},text:'teh'}],
-  suggestions:[{kind:'replace',text:'the'}],
+  contextHash:'fixture-context',suggestions:[{kind:'replace',text:'the'}],
  }]};
 }
 
@@ -146,4 +146,48 @@ it('shows overlapping findings and retires the open correction when composition 
   fireEvent.click(correction);
   expect(editor.getJSON()).toEqual(original);
  }finally{close();}
+});
+
+it.each([
+ ['Ignore “teh” in this note',{op:'ignoreLint',resource_id:'note',context_hash:'fixture-context'}],
+ ['Add “teh” to personal dictionary',{op:'dictionaryAdd',scope:'personal',word:'teh'}],
+ ['Add “teh” to workspace dictionary',{op:'dictionaryAdd',scope:'workspace',word:'teh'}],
+])('supports %s inline and rechecks without changing the note',async(label,expected)=>{
+ invoke.mockClear();
+ let changed=false;
+ invoke.mockImplementation(async (_command,{request})=>{
+  if(request.op==='check'){
+   const result=reply(request);
+   return changed?{...result,lints:[]}:result;
+  }
+  if(request.op===expected.op)changed=true;
+  return {};
+ });
+ const {editor,changeMode,type,close}=setup();
+ try{
+  changeMode('essential');type();
+  fireEvent.click(await screen.findByRole('button',{name:/Writing · 1 finding/}));
+  const content=editor.state.doc;
+  fireEvent.click(await screen.findByRole('button',{name:label}));
+  await vi.waitFor(()=>expect(invoke).toHaveBeenCalledWith('writing',{request:expected}));
+  await vi.waitFor(()=>expect(invoke.mock.calls.filter(([,args])=>args.request.op==='check')).toHaveLength(2));
+  expect(screen.queryByRole('dialog',{name:'Writing suggestions'})).toBeNull();
+  expect(editor.state.doc).toBe(content);
+  expect(editor.view.dom.querySelector('[data-writing-hit]')).toBeNull();
+ }finally{close();}
+});
+
+it('dismisses the anchored correction on focus leaving without sending focus back to the editor',async()=>{
+ invoke.mockClear();
+ invoke.mockImplementation(async (_command,{request})=>request.op==='check'?reply(request):{});
+ const {changeMode,type,close}=setup();
+ const outside=document.body.appendChild(document.createElement('button'));
+ try{
+  changeMode('essential');type();
+  fireEvent.click(await screen.findByRole('button',{name:/Writing · 1 finding/}));
+  expect(await screen.findByRole('dialog',{name:'Writing suggestions'})).toBeTruthy();
+  act(()=>outside.focus());
+  expect(screen.queryByRole('dialog',{name:'Writing suggestions'})).toBeNull();
+  expect(document.activeElement).toBe(outside);
+ }finally{outside.remove();close();}
 });

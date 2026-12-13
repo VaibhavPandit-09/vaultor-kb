@@ -7,6 +7,7 @@ import {get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {captureInstalledConsistency} from './capture-installed-consistency.mjs';
 import {verifyInstalledFormatting} from './qualify-installed-formatting.mjs';
 import {verifyInstalledHighlights,verifyWorkspaceHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
@@ -599,7 +600,7 @@ if (expectedInstallerHash) {
     };
     await goOffline();
     try{
-      await verifyInstalledWriting({app:()=>app,request,eventually,doc,restart:async()=>{
+      await verifyInstalledWriting({app:()=>app,request,eventually,doc,includeW5:Boolean(process.env.VAULTOR_W5_SCREENSHOTS),restart:async()=>{
         await quitNext();
         app=await attach(exe);
         await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
@@ -624,6 +625,8 @@ if (expectedInstallerHash) {
       await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
         'reopened formatting fixture workspace');
     }});
+    if(process.env.VAULTOR_W5_SCREENSHOTS)await captureInstalledConsistency({app:()=>app,eventually,
+      directory:process.env.VAULTOR_W5_SCREENSHOTS});
   }
   if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
     assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');

@@ -1,3 +1,6 @@
+import {Extension} from '@tiptap/core';
+import {Plugin,PluginKey} from '@tiptap/pm/state';
+import {Decoration,DecorationSet} from '@tiptap/pm/view';
 import type {Editor} from '@tiptap/core';
 import {Mark,type Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {closeHistory} from '@tiptap/pm/history';
@@ -48,6 +51,35 @@ function verifiedWritingRanges(snapshot:ProseMirrorNode,lint:WritingLint){
 export function writingFindingRange(snapshot:ProseMirrorNode,lint:WritingLint){
   const ranges=verifiedWritingRanges(snapshot,lint);
   return ranges&&{from:ranges[0].from,to:ranges[ranges.length-1].to};
+}
+
+const emphasisKey=new PluginKey<DecorationSet>('writingReviewEmphasis');
+
+export const WritingReviewEmphasis=Extension.create({
+  name:'writingReviewEmphasis',
+  addProseMirrorPlugins(){
+    return [new Plugin({
+      key:emphasisKey,
+      state:{
+        init:()=>DecorationSet.empty,
+        apply:(transaction,current)=>transaction.docChanged?DecorationSet.empty:
+          transaction.getMeta(emphasisKey)??current,
+      },
+      props:{decorations:state=>emphasisKey.getState(state)},
+    })];
+  },
+});
+
+/** Review navigation decorates the verified text without moving the caret or entering history. */
+export function emphasizeWritingRange(editor:Editor,range?:{from:number;to:number}){
+  if(editor.isDestroyed||editor.view.composing)return;
+  const {state,view}=editor;
+  if(!range&&emphasisKey.getState(state)===DecorationSet.empty)return;
+  const decorations=range?DecorationSet.create(state.doc,[
+    Decoration.inline(range.from,range.to,{class:'next-writing-review-focus'}),
+  ]):DecorationSet.empty;
+  view.dispatch(state.tr.setMeta(emphasisKey,decorations).setMeta('addToHistory',false));
+  if(range)view.dom.querySelector('.next-writing-review-focus')?.scrollIntoView?.({block:'nearest'});
 }
 
 export function applyWritingSuggestion(editor:Editor,snapshot:ProseMirrorNode,lint:WritingLint,
