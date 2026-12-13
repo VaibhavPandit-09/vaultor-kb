@@ -781,7 +781,7 @@ fun HelpAboutScreen(
             "Editing, Formats & Slash Commands" to "Tap anywhere in a note to start writing. Use the docked toolbar above your keyboard for formatting, 8 canonical highlight/text colors, checklists, tables, resource links (type / or use Insert), and photos.",
             "Highlights & Color Meanings" to "Every highlighted passage is indexed in the Highlights tab, grouped by note or color. Use Color meanings in the Highlights menu to give each preset swatch a workspace label such as Important or Definition.",
             "Writing Assistant (Offline Harper)" to "Live underlines are off by default so typing remains distraction-free. Tap the checkmark icon in a note header at any time to run a full offline review, jump to passages, apply corrections in a single Undo, or add custom words.",
-            "Sync Queue & Conflicts" to "If a paired host goes offline while you edit, changes save safely on this device in Keystore-sealed storage. If the host changed independently, Sync & recovery shows both versions side-by-side and defaults to saving a safe copy.",
+            "Sync Queue & Conflicts" to "If a paired host goes offline while you edit, changes save safely on this device in Keystore-sealed storage. If the host changed independently, Sync & recovery lets you compare your edits and the host version, side by side on wide screens. Use Save a copy on the host to keep both versions.",
             "Linked Markdown Files" to "External .md files opened with Android's document picker never overwrite silently on background autosave — tap Save to file explicitly, with SHA-256 verification against external changes.",
         )
     }

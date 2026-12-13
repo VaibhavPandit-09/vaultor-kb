@@ -9,7 +9,7 @@ permissions:
 
 concurrency:
   group: vaultor-android-next-qualification
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   android-next:

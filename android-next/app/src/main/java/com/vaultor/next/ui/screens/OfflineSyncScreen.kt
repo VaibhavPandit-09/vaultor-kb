@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +56,7 @@ import com.vaultor.next.gateway.DraftSummary
 import com.vaultor.next.gateway.HostProfileStore
 import com.vaultor.next.gateway.HostedWorkspaceGateway
 import com.vaultor.next.gateway.WorkspaceDescriptor
+import com.vaultor.next.gateway.SaveOutcome
 import com.vaultor.next.offline.OfflineSyncStore
 import com.vaultor.next.offline.PendingSyncOp
 import com.vaultor.next.ui.components.StatusTone
@@ -311,7 +314,7 @@ fun OfflineSyncScreen(
 }
 
 /**
- * Dedicated side-by-side / vertically stacked conflict comparison route (§6.10).
+ * Dedicated side-by-side / selectable conflict comparison route (§6.10).
  * Defaults to the non-destructive "Save mine as a copy" choice.
  */
 @Composable
@@ -332,6 +335,15 @@ fun ConflictReviewScreen(
     var showKeepHostConfirm by remember { mutableStateOf(false) }
     var showReplaceConfirm by remember { mutableStateOf(false) }
     var showTechnical by remember { mutableStateOf(false) }
+
+    var viewingHost by remember(op.operationId) { mutableStateOf(false) }
+    val mineText = remember(op.content) { extractFullReadableText(op.content) }
+    val hostText = remember(op.conflictContent) {
+        op.conflictContent?.let(::extractFullReadableText) ?: "The host version is unavailable for comparison."
+    }
+    val mineScroll = key(op.operationId, "mine") { rememberScrollState() }
+    val hostScroll = key(op.operationId, "host") { rememberScrollState() }
+    val wideScroll = key(op.operationId, "side-by-side") { rememberScrollState() }
 
     val canOverwrite = op.status == PendingSyncOp.STATUS_CONFLICT_REVISION && op.conflictRevision != null
 
@@ -364,66 +376,85 @@ fun ConflictReviewScreen(
                 .fillMaxWidth(),
         ) {
             val sideBySide = maxWidth >= 840.dp
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (errorMsg != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(c.errorContainer)
-                            .padding(12.dp),
-                    ) {
-                        Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = c.error)
-                    }
-                }
-                if (showTechnical) {
-                    Text(
-                        "Base rev ${op.baseRevision} · Host rev ${op.conflictRevision ?: "protected draft"} · Edited ${formatVaultorRelativeTime(Instant.ofEpochMilli(op.updatedAtMs).toString())}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.secondaryText,
-                    )
-                }
-
-                if (sideBySide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        ConflictVersionCard(
-                            heading = "Your changes (on this device)",
-                            title = op.title,
-                            body = extractFullReadableText(op.content),
-                            accentBorder = c.accent,
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                if (!sideBySide) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !viewingHost,
+                            onClick = { viewingHost = false },
+                            label = { Text("Your edits") },
                             modifier = Modifier.weight(1f),
                         )
+                        FilterChip(
+                            selected = viewingHost,
+                            onClick = { viewingHost = true },
+                            label = { Text("Host version") },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                val scroll = when {
+                    sideBySide -> wideScroll
+                    viewingHost -> hostScroll
+                    else -> mineScroll
+                }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (errorMsg != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.errorContainer)
+                                .padding(12.dp),
+                        ) {
+                            Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = c.error)
+                        }
+                    }
+                    if (showTechnical) {
+                        Text(
+                            "Base rev ${op.baseRevision} · Host rev ${op.conflictRevision ?: "protected draft"} · Edited ${formatVaultorRelativeTime(Instant.ofEpochMilli(op.updatedAtMs).toString())}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.secondaryText,
+                        )
+                    }
+
+                    if (sideBySide) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            ConflictVersionCard(
+                                heading = "Your changes (on this device)",
+                                title = op.title,
+                                body = mineText,
+                                accentBorder = c.accent,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ConflictVersionCard(
+                                heading = "Host version ($hostLabel)",
+                                title = op.conflictTitle ?: op.title,
+                                body = hostText,
+                                accentBorder = c.warning,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else if (viewingHost) {
                         ConflictVersionCard(
                             heading = "Host version ($hostLabel)",
                             title = op.conflictTitle ?: op.title,
-                            body = op.conflictContent?.let(::extractFullReadableText)
-                                ?: "Host has newer unsaved protected draft changes.",
+                            body = hostText,
                             accentBorder = c.warning,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        ConflictVersionCard(
+                            heading = "Your changes (on this device)",
+                            title = op.title,
+                            body = mineText,
+                            accentBorder = c.accent,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                } else {
-                    ConflictVersionCard(
-                        heading = "Your changes (on this device)",
-                        title = op.title,
-                        body = extractFullReadableText(op.content),
-                        accentBorder = c.accent,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    ConflictVersionCard(
-                        heading = "Host version ($hostLabel)",
-                        title = op.conflictTitle ?: op.title,
-                        body = op.conflictContent?.let(::extractFullReadableText)
-                            ?: "Host has newer unsaved protected draft changes.",
-                        accentBorder = c.warning,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
             }
         }
@@ -446,27 +477,35 @@ fun ConflictReviewScreen(
                             withContext(Dispatchers.IO) {
                                 val p = profileStore.list().firstOrNull { it.hostId == op.hostId }
                                     ?: error("Host profile missing — reconnect $hostLabel first")
-                                hostedGateway.attachProfile(p)
-                                hostedGateway.openWorkspace(
-                                    WorkspaceDescriptor(
-                                        id = "hosted:${p.hostId}:${op.workspaceId}",
-                                        name = p.label,
-                                        isHosted = true,
-                                        hostId = p.hostId,
-                                        hostUrl = p.baseUrl,
-                                        hostFingerprint = p.fingerprint,
-                                    ),
-                                )
-                                val copy = hostedGateway.createNote("${op.title} (Offline Copy)", null)
-                                hostedGateway.saveNote(
-                                    copy.id,
-                                    copy.revision,
-                                    UUID.randomUUID().toString(),
-                                    1L,
-                                    UUID.randomUUID().toString(),
-                                    copy.title,
-                                    op.content,
-                                )
+                                val copyGateway = HostedWorkspaceGateway()
+                                try {
+                                    copyGateway.attachProfile(p)
+                                    copyGateway.openWorkspace(
+                                        WorkspaceDescriptor(
+                                            id = "hosted:${p.hostId}:${op.workspaceId}",
+                                            name = p.label,
+                                            isHosted = true,
+                                            hostId = p.hostId,
+                                            hostUrl = p.baseUrl,
+                                            hostFingerprint = p.fingerprint,
+                                        ),
+                                    )
+                                    val copy = copyGateway.createNote("${op.title} (Offline Copy)", null)
+                                    val saved = copyGateway.saveNote(
+                                        copy.id,
+                                        copy.revision,
+                                        UUID.randomUUID().toString(),
+                                        1L,
+                                        UUID.randomUUID().toString(),
+                                        copy.title,
+                                        op.content,
+                                    )
+                                    check(saved is SaveOutcome.Saved) {
+                                        "Could not save your edits to the host copy. Your edits are still on this device."
+                                    }
+                                } finally {
+                                    copyGateway.close()
+                                }
                                 offlineStore.removeOp(op.operationId)
                             }
                         }.onSuccess {
@@ -479,7 +518,7 @@ fun ConflictReviewScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (busy) "Working…" else "Save mine as a copy (Recommended)")
+                Text(if (busy) "Working…" else "Save a copy on the host")
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

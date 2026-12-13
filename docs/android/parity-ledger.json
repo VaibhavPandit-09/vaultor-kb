@@ -1099,7 +1099,7 @@
         "OfflineSyncStore.kt (Keystore AES-GCM offline-sync-v1.enc) + HostedWorkspaceGateway strict TLS + OfflineSyncScreen conflict resolution",
         "HostedSecurityTest & OfflineMediaHighlightsTest::a4_keystore_offline_queue_and_conflict_resolution PASSED"
       ],
-      "gap": "Keystore-sealed offline queue, strict TLS/SAN/CA pinning, idempotent receipt replay, and conflict resolution UX verified against real Rust hosts on emulator; cross-LAN physical soak remains."
+      "gap": "Historical emulator evidence precedes UI-R2. The phone comparison now offers both versions above the document and copy keeps offline edits until the host acknowledges the save. Requalify the updated review UI, copy failure and retry behavior, and physical cross-LAN sync."
     },
     {
       "id": "remote-linked-markdown",

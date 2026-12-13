@@ -1566,3 +1566,7 @@ Home, Library and Highlights render the destination header inside the same anima
 ### 2026-12-13 — Android Next hosted qualification workflow
 
 Pushes to `codex/vaultor-android-next` run a branch-scoped GitHub-hosted job. It records the checked-out SHA, builds the x86_64 JNI library and debug app and test APKs, then runs focused instrumentation on a fresh API 36 emulator when the runner exposes accessible KVM. The workflow retains raw build output and Android test reports for seven days. It uses the repository’s test signer and uploads reports and APK digests. Experimental Help and the production catalogue have no workflow-related changes.
+
+### 2026-12-13 — UI-R2 phone conflict comparison
+
+Phone users can select either version above the document and keep their place in each. Expanded layouts retain side-by-side comparison. The save-copy action names the host destination, uses its own scoped gateway, and retains offline edits until the host reports a successful save. A failed save after host copy creation can leave an incomplete host copy. No shared API or release changes. The bundled conflict help describes the comparison and safe copy. Kotlin syntax checked in Cloud. Native UI and host retry behavior remain pending.
