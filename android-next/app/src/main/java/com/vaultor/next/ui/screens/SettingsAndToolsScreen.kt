@@ -85,6 +85,7 @@ fun SettingsAndToolsScreen(
     onOpenLinkedMarkdown: () -> Unit,
     onOpenBackupExport: () -> Unit,
     onOpenActivity: () -> Unit,
+    onOpenTestUpdates: () -> Unit,
     onOpenHelpAbout: () -> Unit,
 ) {
     val c = LocalVaultorColors.current
@@ -240,6 +241,14 @@ fun SettingsAndToolsScreen(
 
             item {
                 VaultorSettingsSection(title = "Support & About") {
+                    if (BuildConfig.TEST_UPDATE_MANIFEST.isNotBlank()) {
+                        VaultorSettingsRow(
+                            icon = Icons.Default.Info,
+                            title = "Test updates",
+                            subtitle = "Check and install a verified Android test build",
+                            onClick = onOpenTestUpdates,
+                        )
+                    }
                     VaultorSettingsRow(
                         icon = Icons.AutoMirrored.Filled.HelpOutline,
                         title = "Help & offline guide",

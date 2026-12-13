@@ -114,6 +114,7 @@ import com.vaultor.next.ui.screens.ActivityScreen
 import com.vaultor.next.ui.screens.BackupExportScreen
 import com.vaultor.next.ui.screens.ColorMeaningsScreen
 import com.vaultor.next.ui.screens.ConflictReviewScreen
+import com.vaultor.next.update.TestUpdateScreen
 import com.vaultor.next.ui.screens.HelpAboutScreen
 import com.vaultor.next.ui.screens.HighlightsScreen
 import com.vaultor.next.ui.screens.HomeScreen
@@ -156,6 +157,7 @@ sealed interface AppRoute {
     data object BackupExport : AppRoute
     data object Activity : AppRoute
     data object HelpAbout : AppRoute
+    data object TestUpdates : AppRoute
 }
 
 @Composable
@@ -925,6 +927,8 @@ fun VaultorNextApp(
                     onBack = { popRoute() },
                 )
 
+                is AppRoute.TestUpdates -> TestUpdateScreen(onBack = { popRoute() })
+
                 is AppRoute.HelpAbout -> HelpAboutScreen(onBack = { popRoute() })
 
                 is AppRoute.RootTabs -> {
@@ -1335,6 +1339,7 @@ fun VaultorNextApp(
                                                 onOpenLinkedMarkdown = { pushRoute(AppRoute.LinkedMarkdown) },
                                                 onOpenBackupExport = { pushRoute(AppRoute.BackupExport) },
                                                 onOpenActivity = { pushRoute(AppRoute.Activity) },
+                                                onOpenTestUpdates = { pushRoute(AppRoute.TestUpdates) },
                                                 onOpenHelpAbout = { pushRoute(AppRoute.HelpAbout) },
                                             )
                                         }

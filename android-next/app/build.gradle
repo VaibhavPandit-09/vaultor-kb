@@ -26,6 +26,22 @@ android {
         def disposableBaseline = findProperty("vaultorDisposableBaseline") == "true"
         versionCode = disposableBaseline ? 40 : 41
         versionName = disposableBaseline ? "0.2.0-upgrade-fixture" : "0.2.0-ui-r2"
+        def updateManifest = (findProperty("vaultorTestUpdateManifest") ?: "").toString()
+        def fixtureCa = (findProperty("vaultorDisposableUpdaterCa") ?: "").toString()
+        if (updateManifest) {
+            def uri = new URI(updateManifest)
+            if (uri.scheme != "https" || !uri.host || uri.userInfo || uri.fragment || uri.query) {
+                throw new GradleException("Android test update metadata must have a fixed HTTPS address")
+            }
+            if (fixtureCa && (System.getenv("RUNNER_ENVIRONMENT") != "github-hosted" || uri.host != "127.0.0.1" ||
+                !(fixtureCa ==~ /[A-Za-z0-9+\/=]+/))) {
+                throw new GradleException("Disposable TLS trust is restricted to the hosted loopback fixture")
+            }
+        } else if (fixtureCa) {
+            throw new GradleException("Disposable TLS trust requires the loopback fixture address")
+        }
+        buildConfigField "String", "TEST_UPDATE_MANIFEST", groovy.json.JsonOutput.toJson(updateManifest)
+        buildConfigField "String", "TEST_UPDATE_FIXTURE_CA", groovy.json.JsonOutput.toJson(fixtureCa)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         def requestedAbis = findProperty("abiFilters")?.toString()?.split(",")?.collect { it.trim() }?.findAll { !it.isEmpty() }
         ndk {
@@ -75,6 +91,7 @@ android {
 }
 
 dependencies {
+    implementation("com.android.tools.build:apksig:9.2.1")
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")

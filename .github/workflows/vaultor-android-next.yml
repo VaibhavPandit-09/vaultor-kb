@@ -100,7 +100,8 @@ jobs:
       - name: Run focused Android tests on an ephemeral emulator
         timeout-minutes: 27
         env:
-          VAULTOR_DISPOSABLE_SIGNING_PROOF: ${{ contains(github.event.head_commit.message, '[android-signing-proof]') }}
+          VAULTOR_DISPOSABLE_SIGNING_PROOF: ${{ contains(github.event.head_commit.message, '[android-signing-proof]') || contains(github.event.head_commit.message, '[android-updater-proof]') }}
+          VAULTOR_UPDATE_UI_PROOF: ${{ contains(github.event.head_commit.message, '[android-updater-proof]') }}
         run: |
           if [[ ! -c /dev/kvm ]]; then
             echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
