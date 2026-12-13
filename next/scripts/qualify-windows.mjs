@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {createHash, X509Certificate} from 'node:crypto';
+import {createHash, randomBytes, X509Certificate} from 'node:crypto';
 import {spawn, execFileSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
-import {get as getHttps} from 'node:https';
+import {request as requestHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -406,6 +406,33 @@ if (!expectedInstallerHash) {
   feed.unref();
   process.env.VAULTOR_QUALIFICATION_UPDATE_PORT = String(feed.address().port);
 }
+const verifyDisposable32 = process.env.VAULTOR_VERIFY_DISPOSABLE_0320 === 'true';
+let disposableOffer='0.32.0';
+let changedDownloads=0;
+if (verifyDisposable32) {
+  assert(expectedInstallerHash && expectedVersion==='0.32.0' && predecessor==='fresh');
+  const bytes=await readFile(join(dir,'first.exe'));
+  assert.equal(sha(bytes),expectedInstallerHash);
+  const signature=(await readFile(join(dir,'exact-disposable.sig'),'ascii')).trim();
+  const loopback=createHttpServer((req,res)=>{
+    if(req.url==='/vaultor-next-windows-update.json') {
+      res.setHeader('content-type','application/json');
+      return res.end(JSON.stringify({version:disposableOffer,platforms:{'windows-x86_64':{
+        url:'http://127.0.0.1:'+loopback.address().port+'/second.exe',signature
+      }}}));
+    }
+    if(req.url==='/second.exe' && disposableOffer==='0.32.1') {
+      const changed=Buffer.from(bytes);
+      changed[changed.length-1]^=1;
+      changedDownloads++;
+      return res.end(changed);
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise(done=>loopback.listen(0,'127.0.0.1',done));
+  loopback.unref();
+  process.env.VAULTOR_QUALIFICATION_UPDATE_PORT=String(loopback.address().port);
+}
 let app = await attach(exe);
 const request = payload => app.invoke('workspace', {request:payload});
 const transfer = payload => app.invoke('transfer',{request:payload});
@@ -415,6 +442,19 @@ assert.equal(normalize(snapshot.path), normalize(workspacePath));
 assert.equal((await request({kind:'list',collection:null})).items.length,0);
 assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 console.log('Started the installed Next fixture with a fresh production-layout workspace.');
+if (verifyDisposable32) {
+  assert.equal(await app.invoke('stage_next_update'),null,'Equal version must not offer a reinstall');
+  disposableOffer='0.31.0';
+  assert.equal(await app.invoke('stage_next_update'),null,'Older manifest must not offer a downgrade');
+  assert.equal(changedDownloads,0);
+  disposableOffer='0.32.1';
+  await assert.rejects(()=>app.invoke('stage_next_update'),/signature|verification/i);
+  assert.equal(changedDownloads,1,'Changed payload must be downloaded and rejected at signature verification');
+  await assert.rejects(()=>app.invoke('install_next_update',{version:'0.32.1'}),/verify the installer/i);
+  assert.deepEqual(await app.invoke('next_update_info'),['0.32.0',true]);
+  console.log('Installed disposable updater refused an equal version, a downgrade and changed bytes on loopback; no unverified installer was launched.');
+}
+
 
 const collection = await request({kind:'createCollection',name:'Retain this collection',parentId:null});
 const note = await request({kind:'createNote',title:'Retain this note',collection:collection.id});
@@ -695,30 +735,89 @@ if (expectedInstallerHash) {
   if (predecessor === 'fresh') {
     const hosting = command => app.invoke('hosting',{command});
     assert.equal((await hosting({op:'status'})).running,false);
-    const identityDir = join(profile,'host-access');
-    assert(!await exists(identityDir), 'Fresh profile must leave host identity provisioning to the first Start');
-    const host = await hosting({op:'start',address:'127.0.0.1:'+await port()});
-    try {
+    const identityDir=join(profile,'host-access');
+    assert(!await exists(identityDir),'Fresh profile must leave host identity provisioning to the first Start');
+    let approved;
+    let approvedWorkspace;
+    let originalIdentity;
+    const openHost=async()=>{
+      const host=await hosting({op:'start',address:'127.0.0.1:'+await port()});
       assert(host.running && !host.discoverable);
-      const ca = await readFile(join(host.accessPath,'ca.pem'));
+      const ca=await readFile(join(host.accessPath,'ca.pem'));
       assert.equal(sha(new X509Certificate(ca).raw),host.fingerprint);
-      const readHttps = path => new Promise((done,fail) => {
-        const call = getHttps('https://'+host.address+path,{ca,timeout:5000}, async response => {
-          try {
-            const chunks = [];
-            for await (const chunk of response) chunks.push(chunk);
+      const call=(path,{method='GET',headers={},body}={})=>new Promise((done,fail)=>{
+        const payload=body===undefined?undefined:JSON.stringify(body);
+        const req=requestHttps('https://'+host.address+path,{ca,method,timeout:5000,headers:{
+          ...headers,...(payload===undefined?{}:{'content-type':'application/json','content-length':Buffer.byteLength(payload)})
+        }},async response=>{
+          try{
+            const chunks=[];
+            for await (const chunk of response)chunks.push(chunk);
             done({status:response.statusCode,body:Buffer.concat(chunks).toString('utf8')});
-          } catch(error) { fail(error) }
+          }catch(error){fail(error);}
         });
-        call.on('error',fail);
-        call.on('timeout',()=>call.destroy(Error('Local pinned HTTPS request timed out')));
+        req.on('error',fail);
+        req.on('timeout',()=>req.destroy(Error('Local pinned HTTPS request timed out')));
+        req.end(payload);
       });
-      const descriptor=await readHttps('/api/access/host');
+      const descriptor=await call('/api/access/host');
       assert.equal(descriptor.status,200);
       assert.equal(JSON.parse(descriptor.body).hostId,host.hostId);
-      assert.equal((await readHttps('/api/next/v1/workspaces')).status,401);
+      assert.equal((await call('/api/next/v1/workspaces')).status,401);
+      return {host,call};
+    };
+    const firstHost=await openHost();
+    try {
+      if (verifyDisposable32) {
+        originalIdentity=[firstHost.host.hostId,firstHost.host.fingerprint];
+        const {activeHint}=await hosting({op:'catalog'});
+        assert.match(activeHint,/^[a-f0-9-]{36}$/i);
+        approvedWorkspace=activeHint;
+        const enrollment=await firstHost.call('/api/pairings',{method:'POST',body:{
+          name:'Disposable Windows grant check',kind:'desktop',nonce:randomBytes(32).toString('hex'),
+          fingerprint:firstHost.host.fingerprint
+        }});
+        assert.equal(enrollment.status,200,'Disposable enrollment');
+        const pending=JSON.parse(enrollment.body);
+        await hosting({op:'decide',id:pending.id,code:pending.code,approve:true});
+        const completion=await firstHost.call('/api/pairings/'+pending.id+'/complete',{
+          method:'POST',headers:{'X-Vaultor-Pairing':pending.secret},body:{}
+        });
+        assert.equal(completion.status,200,'Disposable pairing completion');
+        approved=JSON.parse(completion.body);
+        const headers={Authorization:'Bearer '+approved.credential};
+        const workspacePath='/api/next/mobile/v1/workspace/identity';
+        assert.equal((await firstHost.call(workspacePath,{headers})).status,403,'Pairing alone grants no workspace');
+        await hosting({op:'grantPermissions',id:approved.deviceId,workspace:approvedWorkspace,
+          read:true,write:false,manage:false});
+        assert.equal((await firstHost.call(workspacePath,{headers})).status,200,'Explicit read grant is usable');
+      }
     } finally {assert.equal((await hosting({op:'stop'})).running,false)}
     console.log('Installed loopback hosting passed pinned TLS and refused unauthenticated workspace access.');
+    if (verifyDisposable32) {
+      const oldPort=app.number;
+      await quitNext();
+      await eventually(()=>fetch('http://127.0.0.1:'+oldPort+'/json/version',{signal:AbortSignal.timeout(1000)})
+        .then(()=>false,()=>true),'previous host WebView shutdown');
+      app=await attach(exe);
+      await eventually(()=>request({kind:'snapshot'}),'workspace after host restart');
+      const secondHost=await openHost();
+      try {
+        assert.deepEqual([secondHost.host.hostId,secondHost.host.fingerprint],originalIdentity);
+        assert.equal((await hosting({op:'catalog'})).activeHint,approvedWorkspace);
+        const headers={Authorization:'Bearer '+approved.credential};
+        const workspacePath='/api/next/mobile/v1/workspace/identity';
+        const allowed=await secondHost.call(workspacePath,{headers});
+        assert.equal(allowed.status,200,'Existing read grant survives app restart');
+        assert.equal((await secondHost.call(workspacePath,{headers:{...headers,'X-Vaultor-Workspace':crypto.randomUUID()}})).status,
+          403,'Grant does not include an unlisted workspace');
+        const newNote=await secondHost.call('/api/next/v2/workspaces/'+approvedWorkspace+'/notes',{
+          method:'POST',headers,body:{operationId:crypto.randomUUID(),title:'Disallowed disposable write'}
+        });
+        assert.equal(newNote.status,403,'Read-only grant remains read-only');
+      } finally {assert.equal((await hosting({op:'stop'})).running,false)}
+      console.log('Installed Windows host preserved its TLS identity and scoped read-only grant across a full app restart.');
+    }
   }
   await quitNext();
   // An ordinary repeat install exercises the one-time receipt using the

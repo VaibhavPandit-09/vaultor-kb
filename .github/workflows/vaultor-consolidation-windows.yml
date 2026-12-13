@@ -27,6 +27,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Qualify the pushed Windows source with a disposable signer
         run: |
@@ -37,7 +38,7 @@ jobs:
           }
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) { throw 'Pushed source mismatch' }
           $env:VERSION = (Get-Content -LiteralPath next/package.json -Raw | ConvertFrom-Json).version
-          if ($env:VERSION -cnotmatch '^\d+\.\d+\.\d+$') { throw 'Invalid checked-out package version' }
+          if ($env:VERSION -cne '0.32.0') { throw 'Invalid checked-out package version' }
           $tools = Join-Path $env:RUNNER_TEMP 'disposable-minisign'
           $zip = "$tools.zip"
           Invoke-WebRequest -Uri 'https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-win64.zip' -OutFile $zip
@@ -84,7 +85,7 @@ jobs:
             $config.bundle.createUpdaterArtifacts = $false
             try {
               $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
-              ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json
+              ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json -Qualification
             } finally {
               Remove-Item -LiteralPath $overlay
             }
@@ -111,6 +112,8 @@ jobs:
           $first = Join-Path $fixture 'first.exe'
           Copy-Item -LiteralPath (Join-Path $staged $name) -Destination $first
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
+          Copy-Item -LiteralPath (Join-Path $staged "$name.sig") -Destination (Join-Path $fixture 'exact-disposable.sig')
+          $env:VAULTOR_VERIFY_DISPOSABLE_0320 = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
