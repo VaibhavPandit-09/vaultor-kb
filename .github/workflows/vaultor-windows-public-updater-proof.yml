@@ -1,4 +1,4 @@
-name: Verify live Vaultor 0.29.3 Windows update
+name: Verify public Windows 0.30.0 update from stock 0.29.4
 on:
   push:
     branches: [codex/vaultor-next-m1]
@@ -10,10 +10,10 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '89f19725501ba33234fc18c09d931cd9ac1e84c6' &&
+      github.event.before == '20445e182efd13cfbcce51f8314d5a123d032fa3' &&
       github.run_attempt == 1
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -22,67 +22,81 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Use Settings in the exact 0.29.3 installation on the live public route
+      - name: Install and update through stock Settings over the ordinary public route
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
-              (Test-Path Env:HTTPS_PROXY) -or (Test-Path Env:HTTP_PROXY) -or (Test-Path Env:ALL_PROXY)) {
-            throw 'Expected hosted Windows using its ordinary public route'
+          foreach ($setting in @('GH_TOKEN','GITHUB_TOKEN','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','VAULTOR_QUALIFICATION_UPDATE_PORT')) {
+            if (Test-Path "Env:$setting") { throw 'Public proof requires an ordinary hosted connection without a token or updater override' }
           }
-          $source = '33300c746c3eb69a9e77e2ace5b7b81ffa70493c'
-          $sha = '526fb34cfdb841b0501cf6236cd56354b19eb77462bca0c9f79e97daa8ea1d57'
-          $predecessor = 'Vaultor-Next-0.29.3-windows-x64-setup.exe'
-          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-public-proof'
-          New-Item -ItemType Directory $fixture | Out-Null
-          $root = $PWD
-          git clone --no-checkout --filter=blob:none https://github.com/VaibhavPandit-09/vaultor-kb.git (Join-Path $fixture 'source')
-          if ($LASTEXITCODE -ne 0) { throw 'Public harness source clone failed' }
-          Push-Location (Join-Path $fixture 'source')
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Expected an isolated hosted runner' }
+          $repo = 'VaibhavPandit-09/vaultor-kb'
+          $stable = 'dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85'
+          $stableSHA = '5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'
+          $target = '1743d0d2b52aa923983c531bfa05961fbd13575a'
+          $targetSHA = '75c26e434c32e9d79c47338212dbf697e55e7615435799ce74340459ebf836e0'
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest"
+          if ($release.id -ne 480160360 -or $release.draft -or $release.prerelease -or $release.tag_name -cne 'v0.30.0' -or
+              $release.target_commitish -cne $target -or @($release.assets).Count -ne 5) { throw 'Newest public release identity mismatch' }
+          $prefix = "https://github.com/$repo/releases/download"
+          $candidate = 'Vaultor-Next-0.30.0-windows-x64-setup.exe'
+          $previous = 'Vaultor-Next-0.29.4-windows-x64-setup.exe'
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-w6-public'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          function Get-ExactFile($url, $file, $sha) {
+            Invoke-WebRequest -Uri $url -OutFile $file
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha) {
+              throw 'Anonymous public file digest mismatch'
+            }
+          }
+          $manifest = 'vaultor-next-windows-update.json'
+          $expected = '{"SHA256SUMS":["b529bfbc1b9084ee96c0558dd423e931537caad8a3e5c86f70b6b37efefde434",316],"Vaultor-Next-0.30.0-windows-x64-setup.exe":["75c26e434c32e9d79c47338212dbf697e55e7615435799ce74340459ebf836e0",22144978],"Vaultor-Next-0.30.0-windows-x64-setup.exe.sig":["d7d1c6cdef3db617d26dd89edc07440b2f00a63710a9b413a7dac67a152c9719",444],"vaultor-next-windows-update.json":["90f538dd39c3494499a19fd23d27fff6e20c07aa7130d2efe3e7178f6e0a527a",636],"verification-manifest.json":["925907e34cba93925151988cf0e86094040a567523e981798801e737baec55f0",1511]}' | ConvertFrom-Json -AsHashtable
+          if ($expected[$candidate][0] -cne $targetSHA -or $expected["$candidate.sig"][0] -cne 'd7d1c6cdef3db617d26dd89edc07440b2f00a63710a9b413a7dac67a152c9719' -or
+              $expected[$manifest][0] -cne '90f538dd39c3494499a19fd23d27fff6e20c07aa7130d2efe3e7178f6e0a527a') { throw 'Public digest input mismatch' }
+          foreach ($asset in $release.assets) {
+            $name = $asset.name
+            if (!$expected.Contains($name) -or $asset.digest -cne "sha256:$($expected[$name][0])" -or
+                $asset.size -ne $expected[$name][1] -or $asset.browser_download_url -cne "$prefix/v0.30.0/$name") {
+              throw 'Public asset metadata differs from qualification'
+            }
+            Get-ExactFile "$prefix/v0.30.0/$name" (Join-Path $fixture $name) $expected[$name][0]
+            if ((Get-Item -LiteralPath (Join-Path $fixture $name)).Length -ne $asset.size) { throw 'Public file size mismatch' }
+          }
+          Get-ExactFile "$prefix/v0.29.4/$previous" (Join-Path $fixture 'first.exe') $stableSHA
+          $feed = Get-Content -LiteralPath (Join-Path $fixture $manifest) -Raw | ConvertFrom-Json
+          if ($feed.version -cne '0.30.0' -or $feed.platforms.'windows-x86_64'.url -cne "$prefix/v0.30.0/$candidate" -or
+              $feed.platforms.'windows-x86_64'.signature -cne (Get-Content -LiteralPath (Join-Path $fixture "$candidate.sig") -Raw).Trim()) {
+            throw 'Public feed did not point to the verified asset with its detached signature'
+          }
+          $tag = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/v0.30.0"
+          if ($tag.object.type -ne 'commit' -or $tag.object.sha -cne $target) { throw 'Public tag source mismatch' }
+          [IO.File]::WriteAllText((Join-Path $fixture 'release-notes.md'),$release.body)
+          if ((Get-FileHash -LiteralPath (Join-Path $fixture 'release-notes.md') -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+              '3f330e75fea6064becc0da7a7ee153dfafe6d0360821a1ac5ebbcac9e0862ff3') { throw 'Public release notes mismatch' }
+          @{version='0.29.4'; tag='v0.29.4'; installer=$previous; sha256=$stableSHA; sourceCommit=$stable} |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
+
+          $tool = Join-Path $PWD 'docs/desktop/stock-updater-qualification/w6-stock.patch'
+          $patch = Join-Path $fixture 'w6-stock.patch'
+          $text = [IO.File]::ReadAllText($tool).Replace("`r`n", "`n")
+          [IO.File]::WriteAllText($patch,$text)
+          $checkout = Join-Path $env:RUNNER_TEMP 'vaultor-w6-public-source'
+          git clone --no-checkout --filter=blob:none "https://github.com/$repo.git" $checkout
+          if ($LASTEXITCODE -ne 0) { throw 'Public predecessor checkout unavailable' }
+          Push-Location $checkout
           try {
             git config core.autocrlf false
-            git checkout --detach $source
-            if ($LASTEXITCODE -ne 0) { throw 'Pinned 0.29.3 harness checkout failed' }
-            $patch = Join-Path $fixture 'stock-public.patch'
-            $text = [IO.File]::ReadAllText((Join-Path $root 'docs/desktop/public-updater-qualification/stock-0293.patch')).Replace("`r`n", "`n")
-            [IO.File]::WriteAllText($patch, $text)
-            git apply --unidiff-zero $patch
+            git checkout --detach $stable
+            if ($LASTEXITCODE -ne 0) { throw 'Pinned predecessor checkout failed' }
+            git apply --check $patch
+            if ($LASTEXITCODE -ne 0) { throw 'Public harness patch preflight failed' }
+            git apply $patch
             if ($LASTEXITCODE -ne 0) { throw 'Public harness patch failed' }
-            $url = "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.29.3/$predecessor"
-            Invoke-WebRequest $url -OutFile (Join-Path $fixture 'first.exe')
-            if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Official 0.29.3 installer digest mismatch' }
-            @{version='0.29.3'; tag='v0.29.3'; installer=$predecessor; sha256=$sha; sourceCommit=$source} |
-              ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
-            $env:VAULTOR_VERIFY_PUBLIC_TRANSITION = 'true'
-            $env:VAULTOR_STOCK_CANDIDATE_SHA256 = '5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'
-            node next/scripts/qualify-windows.mjs fresh $fixture $sha 0.29.3 $source
-            if ($LASTEXITCODE -ne 0) { throw 'The stock app did not complete the live public transition' }
+            $env:VAULTOR_W6_STOCK_MODE = 'public'
+            $env:VAULTOR_W6_INSTALLER_SHA256 = $targetSHA
+            $env:VAULTOR_W6_IMAGE_SHA256 = 'faa58601ca98c1d22f227e350ddb47e72044abf5cee51d5fb849e07aa05b48d8'
+            node next/scripts/qualify-windows.mjs fresh $fixture $stableSHA 0.29.4 $stable
+            if ($LASTEXITCODE -ne 0) { throw 'Stock application did not complete the public transition' }
           } finally {
             Pop-Location
-          }
-      - name: Record public HTTP response and redirect hosts from Windows
-        if: always()
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $repo = 'VaibhavPandit-09/vaultor-kb'
-          $items = @(
-            @{label='catalog'; url="https://api.github.com/repos/$repo/releases?per_page=30"},
-            @{label='manifest'; url="https://github.com/$repo/releases/download/v0.29.4/vaultor-next-windows-update.json"; sha='e009ce161c0a2e292a252f0b51adad0fd3fd0307c941d38cc6ce39378813d9bf'},
-            @{label='installer'; url="https://github.com/$repo/releases/download/v0.29.4/Vaultor-Next-0.29.4-windows-x64-setup.exe"; sha='5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'}
-          )
-          foreach ($item in $items) {
-            $body = Join-Path $env:RUNNER_TEMP ($item.label + '.payload')
-            $headers = "$body.headers"
-            Write-Output $item.label
-            curl.exe --silent --show-error --fail --max-time 90 --max-redirs 5 --location --user-agent Vaultor-Next-Windows-Updater --dump-header $headers --output $body $item.url
-            $status = $LASTEXITCODE
-            foreach ($line in (Get-Content $headers)) {
-              if ($line -match '^location:\s*https://([^/]+)') { Write-Output ('Redirect host: '+$Matches[1]) }
-              elseif ($line -match '^(HTTP/|Content-Type:|Content-Encoding:|Content-Length:|Transfer-Encoding:|Cache-Control:|Age:|X-Cache:)') { Write-Output $line }
-            }
-            if ($status -ne 0) { throw "Public HTTP probe failed for $($item.label) with Curl exit $status" }
-            $digest = (Get-FileHash $body).Hash.ToLowerInvariant()
-            Write-Output "$($item.label) bytes $((Get-Item $body).Length) SHA-256 $digest"
-            if ($item.sha -and $digest -cne $item.sha) { throw "Public digest differs for $($item.label)" }
           }
