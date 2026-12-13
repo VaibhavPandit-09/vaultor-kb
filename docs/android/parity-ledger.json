@@ -197,7 +197,7 @@
         "next/src-tauri/src/media.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "partial-readonly",
+      "androidNextStatus": "integrated-a2",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -205,8 +205,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "Reader displays thumbnails; cannot insert, resize, align, or bind managed images in notes."
+      "evidence": [
+        "LocalWorkspaceGateway::importImage/readMedia + WebViewAssetLoader /media/{id} origin-isolated serving + test-editor.mjs insertImage",
+        "OfflineMediaHighlightsTest::a2_a5_local_media_purge_highlights_and_writingData PASSED"
+      ],
+      "gap": "Local managed image import, SHA-256 verification, and inline WebView preview implemented & tested; hosted upload & width/alignment resize handles remain."
     },
     {
       "id": "tables",
@@ -980,7 +983,7 @@
         "next/src-tauri/src/host/direct_highlights.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "backend-implemented",
+      "androidNextStatus": "integrated-a5-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -989,10 +992,10 @@
       },
       "targetMilestone": "A5",
       "evidence": [
-        "AN-BE-004 host/direct_highlights.rs highlights/{query,facets,resolve,mutate,aliases}",
-        "cargo test --no-default-features --features host --lib host::tests (8/8 passed)"
+        "AN-BE-004 host/direct_highlights.rs + HighlightsScreen.kt (color facets, workspace aliases, search, note scroll-jump)",
+        "OfflineMediaHighlightsTest::a2_a5_local_media_purge_highlights_and_writingData PASSED"
       ],
-      "gap": "Hosted highlights query/facets/resolve/mutate/aliases backend implemented & tested; native Android Highlights Browser UI & occurrence scroll-jump land in A5."
+      "gap": "Cross-note Highlights Browser, color alias rename, and note scroll jump implemented & tested; occurrence-level in-row recolor/remove sheet and Samsung visual polish follow."
     },
     {
       "id": "writing-assistant",
@@ -1007,7 +1010,7 @@
         "frontend/src/next/WritingSettings.tsx"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "backend-implemented",
+      "androidNextStatus": "integrated-a5-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -1016,10 +1019,10 @@
       },
       "targetMilestone": "A5",
       "evidence": [
-        "A0QualificationTest::a0_s4 PASSED on Vaultor_API36 (VaultorWritingService :writing process 233567KiB->0 reclaimed)",
-        "AN-BE-004 host/direct_highlights.rs writing/{config,dictionary,ignores} endpoints & host::tests (8/8 passed)"
+        "VaultorWritingClient.kt + NoteEditorScreen.kt (isolated :writing Harper service, debounced paragraph check after warm + manual full-note review + ignore/dictionary)",
+        "A0QualificationTest::a0_s4 PASSED on Vaultor_API36 (coldCheckMs=1642, warmParaMs=20, warmFullMs=136, activePssKb=214907 reclaimed to 0)"
       ],
-      "gap": "Service lifecycle + hosted writing config/dictionary/ignore contracts implemented & tested; live editor decorations & full-note review UI land in A5."
+      "gap": "Isolated Harper service, warm live paragraph checks (~20ms), manual full review, dictionary add, and ignore persist implemented; inline ProseMirror underline decorations and Samsung IME soak remain."
     },
     {
       "id": "host-multi-workspace",
@@ -1057,7 +1060,7 @@
         "next/src-tauri/src/host/access/automatic.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "a0-spike",
+      "androidNextStatus": "integrated-a6-partial",
       "applicability": {
         "local": "n/a",
         "hosted": "n/a",
@@ -1066,9 +1069,10 @@
       },
       "targetMilestone": "A6",
       "evidence": [
-        "A0QualificationTest::a0_s5 PASSED on Vaultor_API36 (VaultorHostService foreground TLS + pinned HTTPS GET /api/access/host)"
+        "VaultorRust::startHostSealedWithKeystore (ca-key-v2.enc in Android Keystore, zero plaintext ca-key.pem) + VaultorHostService NsdManager _vaultor._tcp + VaultorHostScreen",
+        "A0QualificationTest::a0_s5 & HostedSecurityTest PASSED on Vaultor_API36"
       ],
-      "gap": "A0 TLS foreground service spike passed; needs Android Keystore CA key sealing, NsdManager advertisement, pairing/grant UI, and cross-device soak in A6 (AN-BE-005)."
+      "gap": "Keystore CA sealing, mDNS service advertisement, pairing approve/reject, and grant/revoke UI built; real LAN Windows desktop -> Android physical-device soak remains."
     },
     {
       "id": "offline-connected-editing",
@@ -1082,7 +1086,7 @@
         "next/src-tauri/src/host/direct.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "backend-implemented",
+      "androidNextStatus": "integrated-a4",
       "applicability": {
         "local": "n/a",
         "hosted": "required",
@@ -1091,10 +1095,10 @@
       },
       "targetMilestone": "A4",
       "evidence": [
-        "AN-BE-003 host/direct.rs /api/next/v2 direct edit, host_operation_receipts idempotency, protected_draft & revision_conflict payloads",
-        "cargo test --no-default-features --features host --lib host::tests (direct_v2_editing_receipts_conflicts_and_workspace_isolation)"
+        "OfflineSyncStore.kt (Keystore AES-GCM offline-sync-v1.enc) + HostedWorkspaceGateway strict TLS + OfflineSyncScreen conflict resolution",
+        "HostedSecurityTest & OfflineMediaHighlightsTest::a4_keystore_offline_queue_and_conflict_resolution PASSED"
       ],
-      "gap": "Host direct-write v2 API & idempotent receipts implemented/tested; Android Keystore-protected offline queue and conflict comparison UX land in A3-A4."
+      "gap": "Keystore-sealed offline queue, strict TLS/SAN/CA pinning, idempotent receipt replay, and conflict resolution UX verified against real Rust hosts on emulator; cross-LAN physical soak remains."
     },
     {
       "id": "remote-linked-markdown",
@@ -1128,7 +1132,7 @@
         "android-next/app/src/main/java/com/vaultor/next/legacy/LegacyResetManager.kt"
       ],
       "legacyAndroidBaseline": "n/a",
-      "androidNextStatus": "integrated-a1",
+      "androidNextStatus": "integrated-a1-hardened",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -1137,10 +1141,10 @@
       },
       "targetMilestone": "A1",
       "evidence": [
-        "LegacyResetManager.kt explicit consent gate + SAF ZIP export + next_migration_v1.json marker",
-        "A1A2FunctionalTest::a1_legacy_reset_consent_exports_and_preserves_next_workspaces PASSED"
+        "LegacyResetManager.kt explicit alpha.29 allowlist, credential/Keystore exclusion from backup ZIP, AtomicFile marker, crash/failure checks",
+        "A1A2FunctionalTest::a1_legacy_reset_consent_exports_and_preserves_next_workspaces PASSED (verified unrecognized files survive)"
       ],
-      "gap": "Consented reset & SAF backup ZIP implemented and tested against simulated alpha.29 artifacts; real signed alpha.29 -> Next install-over test remains A9 gate."
+      "gap": "Explicit allowlist & secret exclusion implemented and tested against simulated alpha.29 + unrecognized app files; real signed alpha.29 -> Next install-over test remains A9 gate."
     }
   ]
 }

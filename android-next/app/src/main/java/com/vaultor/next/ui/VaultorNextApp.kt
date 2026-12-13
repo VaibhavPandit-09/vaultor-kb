@@ -27,6 +27,7 @@ import com.vaultor.next.haptics.VaultorNextHaptics
 import com.vaultor.next.hosting.VaultorHostService
 import com.vaultor.next.legacy.LegacyInspection
 import com.vaultor.next.legacy.LegacyResetManager
+import com.vaultor.next.offline.OfflineSyncStore
 import com.vaultor.next.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,10 +46,12 @@ fun VaultorNextApp(
     localGateway: LocalWorkspaceGateway,
     hostedGateway: HostedWorkspaceGateway,
     profileStore: HostProfileStore,
+    offlineStore: OfflineSyncStore,
     webPool: EditorWebViewPool,
     haptics: VaultorNextHaptics,
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    legacyExportStatus: String? = null,
     onExportLegacyBackup: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -59,6 +62,7 @@ fun VaultorNextApp(
     if (!legacyState.markerCompleted && legacyState.legacyArtifactsPresent) {
         LegacyConsentGate(
             inspection = legacyState,
+            exportStatus = legacyExportStatus,
             onExportBackup = onExportLegacyBackup,
             onConfirmFreshStart = {
                 legacyState = LegacyResetManager.performConsentedFreshStart(context)
@@ -84,13 +88,17 @@ fun VaultorNextApp(
     var drafts by remember { mutableStateOf<List<DraftSummary>>(emptyList()) }
     var filter by remember { mutableStateOf(ResourceFilter()) }
     var openNote by remember { mutableStateOf<OpenNoteState?>(null) }
+    var openHighlightTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     var showWorkspacePicker by remember { mutableStateOf(false) }
     var showNewWorkspaceDialog by remember { mutableStateOf(false) }
-    var showConnectHostDialog by remember { mutableStateOf(false) }
+    var showHostConnectScreen by remember { mutableStateOf(false) }
+    var showOfflineSyncScreen by remember { mutableStateOf(false) }
+    var showHostServerScreen by remember { mutableStateOf(false) }
     var showNewCollectionDialog by remember { mutableStateOf(false) }
     var showNewTagDialog by remember { mutableStateOf(false) }
     var rowActionTarget by remember { mutableStateOf<NoteSummary?>(null) }
+    var pendingOfflineCount by remember { mutableStateOf(offlineStore.listPending().size) }
 
     var hostRunning by remember { mutableStateOf(false) }
     var hapticsEnabled by remember { mutableStateOf(haptics.appHapticsEnabled) }
@@ -142,6 +150,51 @@ fun VaultorNextApp(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (showHostConnectScreen) {
+            HostConnectScreen(
+                hostedGateway = hostedGateway,
+                profileStore = profileStore,
+                savedHosts = savedHosts,
+                onHostsChanged = { updated -> savedHosts = updated },
+                onPaired = { p, remoteWorkspaces ->
+                    savedHosts = profileStore.list()
+                    hostedWorkspaces = remoteWorkspaces
+                    if (remoteWorkspaces.isNotEmpty()) {
+                        activeWorkspace = remoteWorkspaces.first()
+                    }
+                    statusMessage = "Connected to ${p.label}"
+                    showHostConnectScreen = false
+                },
+                onBack = { showHostConnectScreen = false },
+            )
+            return@BoxWithConstraints
+        }
+        if (showOfflineSyncScreen) {
+            OfflineSyncScreen(
+                hostedGateway = hostedGateway,
+                profileStore = profileStore,
+                offlineStore = offlineStore,
+                onBack = {
+                    pendingOfflineCount = offlineStore.listPending().size
+                    showOfflineSyncScreen = false
+                },
+                onSyncedNote = {
+                    pendingOfflineCount = offlineStore.listPending().size
+                    scope.launch {
+                        runCatching { notes = withContext(Dispatchers.IO) { activeGateway().listNotes(filter) } }
+                    }
+                },
+            )
+            return@BoxWithConstraints
+        }
+        if (showHostServerScreen) {
+            VaultorHostScreen(
+                localWorkspaces = localWorkspaces,
+                activeWorkspace = activeWorkspace,
+                onBack = { showHostServerScreen = false },
+            )
+            return@BoxWithConstraints
+        }
         val isWideTwoPane = maxWidth >= 840.dp
         val useNavRail = maxWidth >= 600.dp
 
@@ -157,6 +210,8 @@ fun VaultorNextApp(
                 haptics = haptics,
                 onBack = {
                     openNote = null
+                    openHighlightTarget = null
+                    pendingOfflineCount = offlineStore.listPending().size
                     scope.launch {
                         runCatching {
                             notes = withContext(Dispatchers.IO) { activeGateway().listNotes(filter) }
@@ -165,11 +220,14 @@ fun VaultorNextApp(
                     }
                 },
                 onSave = { nid, rev, tok, seq, opId, ttl, doc ->
-                    withContext(Dispatchers.IO) { activeGateway().saveNote(nid, rev, tok, seq, opId, ttl, doc) }
+                    withContext(Dispatchers.IO) { activeGateway().saveNote(nid, rev, tok, seq, opId, ttl, doc) }.also {
+                        pendingOfflineCount = offlineStore.listPending().size
+                    }
                 },
                 onOpenLinkedNote = { targetId ->
                     scope.launch {
                         runCatching {
+                            openHighlightTarget = null
                             openNote = withContext(Dispatchers.IO) { activeGateway().readNote(targetId) }
                         }.onFailure { statusMessage = "Linked note unavailable: ${it.message}" }
                     }
@@ -196,6 +254,7 @@ fun VaultorNextApp(
                     scope.launch {
                         withContext(Dispatchers.IO) { activeGateway().setTrashed(n.id, n.revision, true) }
                         openNote = null
+                        openHighlightTarget = null
                         notes = withContext(Dispatchers.IO) { activeGateway().listNotes(filter) }
                         haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
                     }
@@ -215,6 +274,12 @@ fun VaultorNextApp(
                         openNote = activeGateway().readNote(copy.id)
                     }
                 },
+                onImportImage = { fname, bytes -> activeGateway().importImage(fname, bytes) },
+                onLoadWritingData = { nid -> activeGateway().loadWritingData(nid) },
+                onAddDictionaryWord = { w -> activeGateway().addDictionaryWord(w) },
+                onIgnoreLintHash = { nid, h -> activeGateway().ignoreWritingHash(nid, h) },
+                initialHighlightId = openHighlightTarget?.first,
+                initialBlockPath = openHighlightTarget?.second,
             )
             return@BoxWithConstraints
         }
@@ -352,19 +417,19 @@ fun VaultorNextApp(
                             },
                             onRowActions = { rowActionTarget = it },
                         )
-                        AppTab.Highlights -> {
-                            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Highlights & Writing", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Managed highlight and font color marks stay synced in SQLite; the full cross-note Highlights Browser & live Harper Writing UI arrive in A5.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Button(onClick = { tab = AppTab.Library }) {
-                                    Text("Browse Notes")
+                        AppTab.Highlights -> HighlightsScreen(
+                            gateway = activeGateway(),
+                            workspaceKey = activeWorkspace.id,
+                            canWrite = activeWorkspace.canWrite,
+                            onOpenHighlight = { hit ->
+                                scope.launch {
+                                    runCatching {
+                                        openHighlightTarget = hit.highlightId to hit.blockPath
+                                        openNote = withContext(Dispatchers.IO) { activeGateway().readNote(hit.resourceId) }
+                                    }.onFailure { statusMessage = it.message }
                                 }
-                            }
-                        }
+                            },
+                        )
                         AppTab.More -> MoreDestination(
                             theme = theme,
                             onThemeChange = onThemeChange,
@@ -386,9 +451,12 @@ fun VaultorNextApp(
                                 hostRunning = enable
                             },
                             savedHosts = savedHosts,
+                            pendingOfflineCount = pendingOfflineCount,
                             drafts = drafts,
                             onNewLocalWorkspace = { showNewWorkspaceDialog = true },
-                            onConnectHost = { showConnectHostDialog = true },
+                            onConnectHost = { showHostConnectScreen = true },
+                            onOpenOfflineSync = { showOfflineSyncScreen = true },
+                            onOpenHostManager = { showHostServerScreen = true },
                             onRefreshHosts = {
                                 scope.launch {
                                     runCatching {
@@ -470,6 +538,12 @@ fun VaultorNextApp(
                                 openNote = activeGateway().readNote(copy.id)
                             }
                         },
+                        onImportImage = { fname, bytes -> activeGateway().importImage(fname, bytes) },
+                        onLoadWritingData = { nid -> activeGateway().loadWritingData(nid) },
+                        onAddDictionaryWord = { w -> activeGateway().addDictionaryWord(w) },
+                        onIgnoreLintHash = { nid, h -> activeGateway().ignoreWritingHash(nid, h) },
+                        initialHighlightId = openHighlightTarget?.first,
+                        initialBlockPath = openHighlightTarget?.second,
                     )
                 }
             }
@@ -535,7 +609,7 @@ fun VaultorNextApp(
             dismissButton = {
                 TextButton(onClick = {
                     showWorkspacePicker = false
-                    showConnectHostDialog = true
+                    showHostConnectScreen = true
                 }) { Text("Connect Host") }
             },
         )
@@ -571,18 +645,30 @@ fun VaultorNextApp(
 
     if (showNewCollectionDialog) {
         var name by remember { mutableStateOf("") }
+        var parentId by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showNewCollectionDialog = false },
             title = { Text("New collection") },
             text = {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Collection name") }, singleLine = true)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Collection name") }, singleLine = true)
+                    if (collections.isNotEmpty()) {
+                        Text("Parent collection (optional)", style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = parentId == null, onClick = { parentId = null }, label = { Text("Root") })
+                            collections.forEach { c ->
+                                FilterChip(selected = parentId == c.id, onClick = { parentId = c.id }, label = { Text(c.name) })
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(onClick = {
                     if (name.isNotBlank()) {
                         scope.launch {
                             runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().createCollection(name, null) }
+                                withContext(Dispatchers.IO) { activeGateway().createCollection(name, parentId) }
                                 collections = withContext(Dispatchers.IO) { activeGateway().listCollections() }
                             }.onFailure { statusMessage = it.message }
                             showNewCollectionDialog = false
@@ -619,23 +705,6 @@ fun VaultorNextApp(
         )
     }
 
-    if (showConnectHostDialog) {
-        ConnectHostDialog(
-            hostedGateway = hostedGateway,
-            profileStore = profileStore,
-            onDismiss = { showConnectHostDialog = false },
-            onPaired = { p, remoteWorkspaces ->
-                savedHosts = profileStore.list()
-                hostedWorkspaces = remoteWorkspaces
-                if (remoteWorkspaces.isNotEmpty()) {
-                    activeWorkspace = remoteWorkspaces.first()
-                }
-                statusMessage = "Connected to ${p.label}"
-                showConnectHostDialog = false
-            },
-        )
-    }
-
     val rowTarget = rowActionTarget
     if (rowTarget != null) {
         ModalBottomSheet(onDismissRequest = { rowActionTarget = null }) {
@@ -649,6 +718,19 @@ fun VaultorNextApp(
                             scope.launch {
                                 withContext(Dispatchers.IO) { activeGateway().setTrashed(rowTarget.id, rowTarget.revision, false) }
                                 notes = withContext(Dispatchers.IO) { activeGateway().listNotes(filter) }
+                                rowActionTarget = null
+                            }
+                        },
+                    )
+                    ListItem(
+                        headlineContent = { Text("Delete Permanently", color = MaterialTheme.colorScheme.error) },
+                        leadingContent = { Icon(Icons.Default.DeleteForever, null, tint = MaterialTheme.colorScheme.error) },
+                        modifier = Modifier.clickable {
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().purgeNote(rowTarget.id) }
+                                    notes = withContext(Dispatchers.IO) { activeGateway().listNotes(filter) }
+                                }.onFailure { statusMessage = it.message }
                                 rowActionTarget = null
                             }
                         },
@@ -825,9 +907,12 @@ private fun MoreDestination(
     hostRunning: Boolean,
     onHostToggle: (Boolean) -> Unit,
     savedHosts: List<PairedHostProfile>,
+    pendingOfflineCount: Int,
     drafts: List<DraftSummary>,
     onNewLocalWorkspace: () -> Unit,
     onConnectHost: () -> Unit,
+    onOpenOfflineSync: () -> Unit,
+    onOpenHostManager: () -> Unit,
     onRefreshHosts: () -> Unit,
 ) {
     LazyColumn(
@@ -859,10 +944,14 @@ private fun MoreDestination(
             Text("Connected Desktop Hosts (${savedHosts.size})", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConnectHost) { Text("Pair new host") }
+                Button(onClick = onConnectHost) { Text("Pair / Manage Hosts") }
                 if (savedHosts.isNotEmpty()) {
                     OutlinedButton(onClick = onRefreshHosts) { Text("Browse hosted workspaces") }
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onOpenOfflineSync) {
+                Text("Offline Queue & Conflict Sync ($pendingOfflineCount)")
             }
             HorizontalDivider(Modifier.padding(top = 12.dp))
         }
@@ -870,7 +959,10 @@ private fun MoreDestination(
             Text("Android Workspace Hosting (Off by default)", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (hostRunning) "Hosting service active" else "Hosting stopped")
-                Switch(checked = hostRunning, onCheckedChange = onHostToggle)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onOpenHostManager) { Text("Manage Host") }
+                    Switch(checked = hostRunning, onCheckedChange = onHostToggle)
+                }
             }
             HorizontalDivider()
         }
@@ -891,6 +983,7 @@ private fun MoreDestination(
 @Composable
 private fun LegacyConsentGate(
     inspection: LegacyInspection,
+    exportStatus: String?,
     onExportBackup: () -> Unit,
     onConfirmFreshStart: () -> Unit,
 ) {
@@ -902,10 +995,34 @@ private fun LegacyConsentGate(
             Text("Vaultor Android Next Setup", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             Text(
-                "Legacy Vaultor companion data was detected (${inspection.foundItems.joinToString(", ")}). " +
-                    "Vaultor Next uses a new standalone SQLite architecture. App-owned companion caches/settings can be reset cleanly without touching your desktop workspaces, SAF documents, or external backups.",
+                "Legacy Vaultor companion items detected (${inspection.foundItems.joinToString(", ")}). " +
+                    "Vaultor Next uses a new standalone SQLite architecture. App-owned legacy files/settings can be cleared cleanly without touching unrecognized app files, your desktop workspaces, SAF documents, or external backups.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (inspection.sensitiveItems.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Excluded from backup ZIP (deleted on reset): ${inspection.sensitiveItems.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (exportStatus != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    exportStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (exportStatus.startsWith("Legacy backup failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (inspection.failedDeletions.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Some legacy items could not be deleted: ${inspection.failedDeletions.joinToString(", ")}. Retry before continuing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Spacer(Modifier.height(16.dp))
             OutlinedButton(onClick = onExportBackup, modifier = Modifier.fillMaxWidth()) {
                 Text("Export Legacy Backup ZIP (SAF)")
@@ -916,67 +1033,4 @@ private fun LegacyConsentGate(
             }
         }
     }
-}
-
-@Composable
-private fun ConnectHostDialog(
-    hostedGateway: HostedWorkspaceGateway,
-    profileStore: HostProfileStore,
-    onDismiss: () -> Unit,
-    onPaired: (PairedHostProfile, List<WorkspaceDescriptor>) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf("https://192.168.") }
-    var label by remember { mutableStateOf("Vaultor Android Next") }
-    var pending by remember { mutableStateOf<PendingPairing?>(null) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Pair with Vaultor Desktop Host") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val p = pending
-                if (p == null) {
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Host URL (https://ip:port)") }, singleLine = true)
-                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Device label") }, singleLine = true)
-                } else {
-                    Text("Verify pairing code on Windows Host:", style = MaterialTheme.typography.bodyMedium)
-                    Text(p.code, style = MaterialTheme.typography.titleLarge)
-                    Text("Fingerprint: ${p.fingerprint.take(16)}…", style = MaterialTheme.typography.labelSmall)
-                }
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            val p = pending
-            if (p == null) {
-                Button(onClick = {
-                    errorMsg = null
-                    scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) { hostedGateway.startPairing(url, label) }
-                        }.onSuccess { pending = it }.onFailure { errorMsg = it.message }
-                    }
-                }) { Text("Request Pairing") }
-            } else {
-                Button(onClick = {
-                    errorMsg = null
-                    scope.launch {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                val approved = hostedGateway.pollPairing(p, label) ?: error("Still waiting for host approval")
-                                profileStore.upsert(approved)
-                                val remoteWorkspaces = hostedGateway.listHostWorkspaces(approved)
-                                approved to remoteWorkspaces
-                            }
-                        }.onSuccess { (approved, wss) -> onPaired(approved, wss) }.onFailure { errorMsg = it.message }
-                    }
-                }) { Text("Check Approval") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }

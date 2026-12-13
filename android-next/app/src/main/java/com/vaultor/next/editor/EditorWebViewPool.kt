@@ -14,6 +14,7 @@ import org.json.JSONObject
 
 data class EditorSelectionState(
     val empty: Boolean = true,
+    val activeBlockPath: String = "0",
     val canColor: Boolean = false,
     val slashQuery: String? = null,
     val bold: Boolean = false,
@@ -55,6 +56,9 @@ class EditorWebViewPool(private val context: Context) {
     @Volatile
     var listener: EditorBridgeListener? = null
 
+    @Volatile
+    var mediaLoader: ((resourceId: String) -> Pair<ByteArray, String>?)? = null
+
     fun acquire(): WebView {
         val existing = webView
         if (existing != null) {
@@ -63,6 +67,11 @@ class EditorWebViewPool(private val context: Context) {
         }
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/media/") { path ->
+                val cleanId = path.trimStart('/').substringBefore('/')
+                val loaded = runCatching { mediaLoader?.invoke(cleanId) }.getOrNull() ?: return@addPathHandler null
+                WebResourceResponse(loaded.second, null, loaded.first.inputStream())
+            }
             .build()
         val created = WebView(context.applicationContext).apply {
             @SuppressLint("SetJavaScriptEnabled")
@@ -109,6 +118,7 @@ class EditorWebViewPool(private val context: Context) {
                                 cb.onSelectionChanged(
                                     EditorSelectionState(
                                         empty = msg.optBoolean("empty", true),
+                                        activeBlockPath = msg.optString("activeBlockPath", "0"),
                                         canColor = msg.optBoolean("canColor", false),
                                         slashQuery = slash,
                                         bold = marks?.optBoolean("bold", false) == true,

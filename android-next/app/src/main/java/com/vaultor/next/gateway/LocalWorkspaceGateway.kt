@@ -368,4 +368,269 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
                 .put("sequence", sequence),
         )
     }
+
+    override fun importImage(filename: String, bytes: ByteArray): MediaAttachment? {
+        check(handle != 0L) { "Local workspace is not open" }
+        val ok = VaultorRust.unwrapOk(VaultorRust.nativeImportManagedMedia(handle, filename, bytes))
+            .getJSONObject("ok")
+        return MediaAttachment(
+            resourceId = ok.getString("id"),
+            name = ok.getString("name"),
+            bytes = ok.getLong("bytes"),
+            mime = ok.optString("mime", "image/png"),
+        )
+    }
+
+    override fun readMedia(resourceId: String): Pair<ByteArray, String>? {
+        if (handle == 0L) return null
+        val bytes = VaultorRust.nativeReadManagedMedia(handle, resourceId) ?: return null
+        val mime = when {
+            bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "image/png"
+            bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+            bytes.size >= 6 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() -> "image/gif"
+            bytes.size >= 12 && bytes[0] == 'R'.code.toByte() && bytes[8] == 'W'.code.toByte() -> "image/webp"
+            else -> "application/octet-stream"
+        }
+        return bytes to mime
+    }
+
+    override fun updateCollection(id: String, name: String, parentId: String?) {
+        exec(
+            JSONObject()
+                .put("kind", "updateCollection")
+                .put("id", id)
+                .put("name", name.trim())
+                .put("parentId", parentId ?: JSONObject.NULL),
+        )
+    }
+
+    override fun deleteCollection(id: String, trashNotes: Boolean) {
+        val plan = exec(
+            JSONObject()
+                .put("kind", "organization")
+                .put("request", JSONObject().put("op", "collectionPlan").put("id", id)),
+        ).getJSONObject("ok").toString()
+        exec(
+            JSONObject()
+                .put("kind", "organization")
+                .put(
+                    "request",
+                    JSONObject()
+                        .put("op", "deleteCollection")
+                        .put("id", id)
+                        .put("plan", plan)
+                        .put("trash", trashNotes),
+                ),
+        )
+    }
+
+    override fun purgeNote(id: String) {
+        check(handle != 0L) { "Local workspace is not open" }
+        VaultorRust.unwrapOk(VaultorRust.nativePurgeTrashedResource(handle, id))
+    }
+
+    override fun queryHighlights(
+        query: String,
+        colors: List<String>,
+        resourceId: String?,
+    ): HighlightListResult {
+        val snap = exec(JSONObject().put("kind", "snapshot")).getJSONObject("ok")
+        val aliasesObj = snap.optJSONObject("settings")?.optJSONObject("highlightAliases") ?: JSONObject()
+        val aliases = mutableMapOf<String, String>()
+        aliasesObj.keys().forEach { k -> aliases[k] = aliasesObj.optString(k) }
+
+        val listRes = exec(
+            JSONObject()
+                .put("kind", "highlights")
+                .put(
+                    "request",
+                    JSONObject()
+                        .put("op", "list")
+                        .put("query", query)
+                        .put("colors", JSONArray(colors))
+                        .put("resource_id", resourceId ?: JSONObject.NULL)
+                        .put("limit", 100),
+                ),
+        ).getJSONObject("ok")
+
+        val itemsArr = listRes.optJSONArray("items") ?: JSONArray()
+        val hits = List(itemsArr.length()) { i ->
+            val o = itemsArr.getJSONObject(i)
+            HighlightHit(
+                highlightId = o.getString("highlightId"),
+                occurrenceIdx = o.optInt("occurrenceIdx", 0),
+                color = o.optString("color", "yellow"),
+                excerpt = o.optString("excerpt", ""),
+                resourceId = o.getString("resourceId"),
+                resourceTitle = o.optString("resourceTitle", "Note"),
+                blockPath = o.optString("blockPath", "0"),
+                revision = o.optLong("committedRevision", 1L),
+            )
+        }
+
+        val facetsRes = exec(
+            JSONObject()
+                .put("kind", "highlights")
+                .put(
+                    "request",
+                    JSONObject()
+                        .put("op", "facets")
+                        .put("resource_id", resourceId ?: JSONObject.NULL),
+                ),
+        ).getJSONObject("ok")
+        val facetsArr = facetsRes.optJSONArray("colors") ?: facetsRes.optJSONArray("facets") ?: JSONArray()
+        val facets = List(facetsArr.length()) { i ->
+            val f = facetsArr.getJSONObject(i)
+            val color = f.getString("color")
+            HighlightFacet(
+                color = color,
+                count = f.optInt("count", 0),
+                alias = aliases[color],
+            )
+        }
+        return HighlightListResult(hits, facets, aliases)
+    }
+
+    override fun setHighlightAlias(color: String, alias: String?) {
+        val snap = exec(JSONObject().put("kind", "snapshot")).getJSONObject("ok")
+        val existing = snap.optJSONObject("settings")?.optJSONObject("highlightAliases") ?: JSONObject()
+        val next = JSONObject(existing.toString())
+        val trimmed = alias?.trim().orEmpty()
+        if (trimmed.isEmpty()) next.remove(color) else next.put(color, trimmed)
+        exec(JSONObject().put("kind", "setting").put("key", "highlightAliases").put("value", next))
+    }
+
+    override fun recolorHighlight(resourceId: String, expectedRevision: Long, highlightId: String, color: String) {
+        exec(
+            JSONObject()
+                .put("kind", "highlights")
+                .put(
+                    "request",
+                    JSONObject()
+                        .put("op", "recolor")
+                        .put("resource_id", resourceId)
+                        .put("expected_revision", expectedRevision)
+                        .put("highlight_id", highlightId)
+                        .put("color", color),
+                ),
+        )
+    }
+
+    override fun removeHighlight(resourceId: String, expectedRevision: Long, highlightId: String) {
+        exec(
+            JSONObject()
+                .put("kind", "highlights")
+                .put(
+                    "request",
+                    JSONObject()
+                        .put("op", "remove")
+                        .put("resource_id", resourceId)
+                        .put("expected_revision", expectedRevision)
+                        .put("highlight_id", highlightId),
+                ),
+        )
+    }
+
+    override fun loadWritingData(resourceId: String?): WritingDataSnapshot {
+        val snap = exec(JSONObject().put("kind", "snapshot")).getJSONObject("ok")
+        val cfg = snap.optJSONObject("settings")?.optJSONObject("writingConfig")
+        var mode = cfg?.optString("mode", "essential") ?: "essential"
+        var dialect = cfg?.optString("dialect", "american") ?: "american"
+        val disabled = cfg?.optJSONArray("disabledRules")?.let { arr -> List(arr.length()) { arr.getString(it) } } ?: emptyList()
+
+        val rid = resourceId ?: ""
+        val words = mutableListOf<String>()
+        val ignored = mutableListOf<String>()
+        if (rid.isNotBlank()) {
+            runCatching {
+                val noteCfg = exec(
+                    JSONObject()
+                        .put("kind", "writingData")
+                        .put("request", JSONObject().put("op", "getNoteConfig").put("resource_id", rid)),
+                ).getJSONObject("ok")
+                noteCfg.optString("mode").takeIf { it.isNotBlank() && it != "null" }?.let { mode = it }
+                noteCfg.optString("dialect").takeIf { it.isNotBlank() && it != "null" }?.let { dialect = it }
+            }
+            runCatching {
+                val checkSnap = exec(
+                    JSONObject()
+                        .put("kind", "writingData")
+                        .put("request", JSONObject().put("op", "snapshotForCheck").put("resource_id", rid)),
+                ).getJSONObject("ok")
+                checkSnap.optJSONArray("words")?.let { arr -> for (i in 0 until arr.length()) words.add(arr.getString(i)) }
+                checkSnap.optJSONArray("ignored")?.let { arr -> for (i in 0 until arr.length()) ignored.add(arr.getString(i)) }
+            }
+        } else {
+            runCatching {
+                val dictArr = exec(
+                    JSONObject()
+                        .put("kind", "writingData")
+                        .put("request", JSONObject().put("op", "dictionaryList")),
+                ).getJSONArray("ok")
+                for (i in 0 until dictArr.length()) words.add(dictArr.getString(i))
+            }
+        }
+        return WritingDataSnapshot(mode, dialect, disabled, words, ignored)
+    }
+
+    override fun updateWritingConfig(resourceId: String?, mode: String, dialect: String, disabledRules: List<String>) {
+        exec(
+            JSONObject()
+                .put("kind", "setting")
+                .put("key", "writingConfig")
+                .put(
+                    "value",
+                    JSONObject()
+                        .put("mode", mode)
+                        .put("dialect", dialect)
+                        .put("disabledRules", JSONArray(disabledRules)),
+                ),
+        )
+        if (!resourceId.isNullOrBlank()) {
+            runCatching {
+                exec(
+                    JSONObject()
+                        .put("kind", "writingData")
+                        .put(
+                            "request",
+                            JSONObject()
+                                .put("op", "setNoteConfig")
+                                .put("resource_id", resourceId)
+                                .put("mode", mode)
+                                .put("dialect", dialect),
+                        ),
+                )
+            }
+        }
+    }
+
+    override fun addDictionaryWord(word: String) {
+        exec(
+            JSONObject()
+                .put("kind", "writingData")
+                .put("request", JSONObject().put("op", "dictionaryAdd").put("word", word.trim())),
+        )
+    }
+
+    override fun removeDictionaryWord(word: String) {
+        exec(
+            JSONObject()
+                .put("kind", "writingData")
+                .put("request", JSONObject().put("op", "dictionaryRemove").put("word", word.trim())),
+        )
+    }
+
+    override fun ignoreWritingHash(resourceId: String, hash: String) {
+        exec(
+            JSONObject()
+                .put("kind", "writingData")
+                .put(
+                    "request",
+                    JSONObject()
+                        .put("op", "ignoreLint")
+                        .put("resource_id", resourceId)
+                        .put("context_hash", hash),
+                ),
+        )
+    }
 }

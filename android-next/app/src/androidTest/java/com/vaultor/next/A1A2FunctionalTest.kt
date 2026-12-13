@@ -29,6 +29,10 @@ class A1A2FunctionalTest {
         val legacyDb = File(legacyDir, "offline.sqlite").apply { writeText("alpha29") }
         val prefsDir = File(context.dataDir, "shared_prefs").apply { mkdirs() }
         val legacyPref = File(prefsDir, "RKStorage.xml").apply { writeText("<map/>") }
+        val legacySecretBin = File(context.noBackupFilesDir, "vaultor-state.bin").apply { writeText("TOP_SECRET_BEARER_TOKEN_123") }
+        val legacyReviewBin = File(context.noBackupFilesDir, "vaultor-reviews.bin").apply { writeText("ENCRYPTED_REVIEWS") }
+        val unrecognizedDir = File(context.filesDir, "unrecognized_preserve_dir").apply { mkdirs() }
+        val unrecognizedFile = File(unrecognizedDir, "preserve.txt").apply { writeText("never-wildcard-delete") }
         val nextWs = File(context.filesDir, "workspaces/NextPreserve").apply { mkdirs() }
         val nextFile = File(nextWs, "sentinel.txt").apply { writeText("must-survive") }
 
@@ -38,32 +42,48 @@ class A1A2FunctionalTest {
             assertFalse(detected.markerCompleted)
             assertTrue(detected.legacyArtifactsPresent)
             assertTrue(detected.foundItems.any { it.contains("VaultorCompanions") })
+            assertTrue(detected.sensitiveItems.any { it.contains("vaultor-state.bin") })
 
             val zipOut = ByteArrayOutputStream()
-            LegacyResetManager.exportLegacySnapshot(context, zipOut)
-            val entries = mutableListOf<String>()
+            val summary = LegacyResetManager.exportLegacySnapshot(context, zipOut)
+            val entries = mutableMapOf<String, String>()
             ZipInputStream(zipOut.toByteArray().inputStream()).use { zis ->
                 var e = zis.nextEntry
                 while (e != null) {
-                    entries.add(e.name)
+                    entries[e.name] = zis.bufferedReader().readText()
                     e = zis.nextEntry
                 }
             }
-            assertTrue("Expected manifest in legacy backup ZIP", "manifest.json" in entries)
-            assertTrue("Expected legacy db in backup ZIP", entries.any { it.contains("VaultorCompanions") })
+            assertTrue("Expected manifest in legacy backup ZIP", "manifest.json" in entries.keys)
+            assertTrue("Expected legacy db in backup ZIP", entries.keys.any { it.contains("VaultorCompanions") })
+            assertFalse("Sensitive vaultor-state.bin must never be exported", entries.keys.any { it.contains("vaultor-state.bin") })
+            assertFalse("Sensitive vaultor-reviews.bin must never be exported", entries.keys.any { it.contains("vaultor-reviews.bin") })
+            assertFalse(
+                "Secret payload must not appear anywhere in backup ZIP",
+                entries.values.any { it.contains("TOP_SECRET_BEARER_TOKEN_123") },
+            )
+            assertTrue("Excluded sensitive item recorded", summary.excludedSensitiveItems.any { it.contains("vaultor-state.bin") })
 
             val afterReset = LegacyResetManager.performConsentedFreshStart(context)
-            assertTrue(afterReset.markerCompleted)
+            assertTrue("Marker should be written after clean wipe", afterReset.markerCompleted)
+            assertTrue("No failed deletions expected", afterReset.failedDeletions.isEmpty())
             assertFalse(afterReset.legacyArtifactsPresent)
             assertFalse(legacyDir.exists())
             assertFalse(legacyDb.exists())
             assertFalse(legacyPref.exists())
+            assertFalse(legacySecretBin.exists())
+            assertFalse(legacyReviewBin.exists())
+            assertTrue("Unrecognized app-private file must NOT be deleted by wildcard", unrecognizedFile.exists())
+            assertEquals("never-wildcard-delete", unrecognizedFile.readText())
             assertTrue("Next workspace directory must survive legacy fresh start", nextFile.exists())
             assertEquals("must-survive", nextFile.readText())
-            Log.i("VaultorA0", "A1-LEGACY PASS entries=${entries.size}")
+            Log.i("VaultorA0", "A1-LEGACY PASS entries=${entries.size} excluded=${summary.excludedSensitiveItems.size}")
         } finally {
             legacyDir.deleteRecursively()
             legacyPref.delete()
+            legacySecretBin.delete()
+            legacyReviewBin.delete()
+            unrecognizedDir.deleteRecursively()
             nextWs.deleteRecursively()
             marker.delete()
         }

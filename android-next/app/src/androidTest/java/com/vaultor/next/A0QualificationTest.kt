@@ -195,10 +195,38 @@ class A0QualificationTest {
             VaultorWritingService.MSG_CHECK,
             Bundle().apply { putString(VaultorWritingService.KEY_PAYLOAD, req.toString()) },
         )
-        val checkMs = SystemClock.elapsedRealtime() - t0
+        val coldCheckMs = SystemClock.elapsedRealtime() - t0
         val activePssKb = resBundle.getInt(VaultorWritingService.KEY_PSS_KB)
         val ok = VaultorRust.unwrapOk(resBundle.getString(VaultorWritingService.KEY_RESULT)!!).getJSONObject("ok")
         assertTrue("Expected Harper lints on misspelled input", ok.getJSONArray("lints").length() > 0)
+
+        val tWarm1 = SystemClock.elapsedRealtime()
+        val warmParaRes = callService(
+            VaultorWritingService.MSG_CHECK,
+            Bundle().apply { putString(VaultorWritingService.KEY_PAYLOAD, req.put("checkEpoch", 2).toString()) },
+        )
+        val warmParaMs = SystemClock.elapsedRealtime() - tWarm1
+        VaultorRust.unwrapOk(warmParaRes.getString(VaultorWritingService.KEY_RESULT)!!)
+
+        val bigParas = JSONArray()
+        for (i in 0 until 40) {
+            bigParas.put(
+                JSONObject()
+                    .put("type", "paragraph")
+                    .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "Paragraph $i contains an misspeled phrase with a error."))),
+            )
+        }
+        val fullReq = JSONObject(req.toString())
+            .put("checkEpoch", 3)
+            .put("content", JSONObject().put("type", "doc").put("content", bigParas))
+        val tWarmFull = SystemClock.elapsedRealtime()
+        val warmFullRes = callService(
+            VaultorWritingService.MSG_CHECK,
+            Bundle().apply { putString(VaultorWritingService.KEY_PAYLOAD, fullReq.toString()) },
+        )
+        val warmFullMs = SystemClock.elapsedRealtime() - tWarmFull
+        val warmFullOk = VaultorRust.unwrapOk(warmFullRes.getString(VaultorWritingService.KEY_RESULT)!!).getJSONObject("ok")
+        assertTrue("Expected lints on 40-paragraph warm check", warmFullOk.getJSONArray("lints").length() >= 40)
 
         // Shutdown & verify process termination reclaims 100% of Harper static PSS
         callService(VaultorWritingService.MSG_SHUTDOWN)
@@ -215,7 +243,10 @@ class A0QualificationTest {
 
         val uiMem = Debug.MemoryInfo()
         Debug.getMemoryInfo(uiMem)
-        Log.i("VaultorA0", "A0-S4 PASS pid=$pid checkMs=$checkMs baselinePssKb=$baselinePssKb activePssKb=$activePssKb uiPssKb=${uiMem.totalPss}")
+        Log.i(
+            "VaultorA0",
+            "A0-S4 PASS pid=$pid coldCheckMs=$coldCheckMs warmParaMs=$warmParaMs warmFullMs=$warmFullMs baselinePssKb=$baselinePssKb activePssKb=$activePssKb uiPssKb=${uiMem.totalPss}",
+        )
     }
 
     @Test
@@ -241,6 +272,9 @@ class A0QualificationTest {
             val addr = status.getString("address")
             val hostId = status.getString("hostId")
             val caPem = File(status.getString("caPemPath")).readBytes()
+            val accessDir = File(context.noBackupFilesDir, "host-access")
+            assertFalse("Plaintext ca-key.pem must not exist", File(accessDir, "ca-key.pem").exists())
+            assertTrue("Keystore sealed ca-key-v2.enc must exist", File(accessDir, "ca-key-v2.enc").exists())
 
             // Verify pinned HTTPS connection from client to Android Host
             val cf = CertificateFactory.getInstance("X.509")

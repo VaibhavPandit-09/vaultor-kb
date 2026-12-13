@@ -23,8 +23,8 @@ android {
         applicationId = "com.vaultor.app.next"
         minSdk = 36
         targetSdk = 37
-        versionCode = 38
-        versionName = "0.2.0-a1.1"
+        versionCode = 39
+        versionName = "0.2.0-a4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         def requestedAbis = findProperty("abiFilters")?.toString()?.split(",")?.collect { it.trim() }?.findAll { !it.isEmpty() }
         ndk {

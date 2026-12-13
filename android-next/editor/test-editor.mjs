@@ -85,6 +85,19 @@ assert.equal(dom.window.VaultorEditor.command('insertTable'), true);
 assert.ok(dom.window.VaultorEditor.getJSON().content.some(n => n.type === 'table' && n.attrs.tableId));
 assert.equal(dom.window.VaultorEditor.command('insertResourceLink', { resourceId: '11111111-1111-4111-8111-111111111111', title: 'Linked Target', resourceType: 'note' }), true);
 assert.ok(JSON.stringify(dom.window.VaultorEditor.getJSON()).includes('"type":"resourceLink"'));
+assert.equal(dom.window.VaultorEditor.command('insertImage', { resourceId: '77777777-7777-4777-8777-777777777701', alt: 'Diagram', caption: 'Architecture' }), true);
+assert.ok(JSON.stringify(dom.window.VaultorEditor.getJSON()).includes('"77777777-7777-4777-8777-777777777701"'));
+
+// 2c. Apply writing suggestion by UTF-16 block offset
+dom.window.VaultorEditor.load('writing-apply', {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'This is an misspeled word.' }] }],
+}, true);
+assert.equal(
+  dom.window.VaultorEditor.command('applyWritingSuggestion', { blockPath: '0', start: 11, end: 20, replacement: 'misspelled' }),
+  true,
+);
+assert.equal(dom.window.VaultorEditor.getJSON().content[0].content[0].text, 'This is an misspelled word.');
 
 // 3. Unknown future node refusal (never strip silently)
 const unknownNote = corpus.notes[1];

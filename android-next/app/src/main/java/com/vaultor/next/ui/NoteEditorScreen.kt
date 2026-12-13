@@ -3,6 +3,8 @@ package com.vaultor.next.ui
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -37,8 +40,12 @@ import com.vaultor.next.editor.EditorWebViewPool
 import com.vaultor.next.gateway.*
 import com.vaultor.next.haptics.VaultorNextHaptics
 import com.vaultor.next.ui.theme.ThemeMode
+import com.vaultor.next.writing.VaultorWritingClient
+import com.vaultor.next.writing.WritingLint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 
@@ -99,10 +106,18 @@ fun NoteEditorScreen(
     onToggleTag: (OpenNoteState, String, Boolean) -> Unit,
     onMoveToTrash: (OpenNoteState) -> Unit,
     onSaveCopy: suspend (String, JSONObject) -> Unit,
+    onImportImage: suspend (String, ByteArray) -> MediaAttachment? = { _, _ -> null },
+    onLoadWritingData: suspend (String) -> WritingDataSnapshot = { WritingDataSnapshot() },
+    onAddDictionaryWord: suspend (String) -> Unit = {},
+    onIgnoreLintHash: suspend (String, String) -> Unit = { _, _ -> },
+    initialHighlightId: String? = null,
+    initialBlockPath: String? = null,
     showBackButton: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val view: View = LocalView.current
+    val writingClient = remember { VaultorWritingClient(context) }
 
     var currentRevision by remember(note.id) { mutableStateOf(note.revision) }
     var title by remember(note.id) { mutableStateOf(note.title) }
@@ -112,6 +127,15 @@ fun NoteEditorScreen(
     var webReady by remember { mutableStateOf(pool.isReady) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var selectionState by remember { mutableStateOf(EditorSelectionState()) }
+
+    var writingEnabled by remember { mutableStateOf(false) }
+    var writingBusy by remember { mutableStateOf(false) }
+    var writingData by remember(note.id) { mutableStateOf(WritingDataSnapshot()) }
+    var writingLints by remember(note.id) { mutableStateOf<List<WritingLint>>(emptyList()) }
+
+    DisposableEffect(Unit) {
+        onDispose { writingClient.shutdownAndReclaim() }
+    }
 
     val draftToken = remember(note.id) { UUID.randomUUID().toString() }
     var draftSeq by remember(note.id) { mutableStateOf(0L) }
@@ -136,6 +160,10 @@ fun NoteEditorScreen(
                 currentRevision = res.revision
                 title = res.title
                 saveStatus = "Saved · rev ${res.revision}"
+                if (explicitUserAction) haptics.emit(view, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+            }
+            is SaveOutcome.QueuedOffline -> {
+                saveStatus = res.message
                 if (explicitUserAction) haptics.emit(view, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
             }
             is SaveOutcome.ProtectedDraftConflict -> {
@@ -178,6 +206,15 @@ fun NoteEditorScreen(
                 if (noteId == note.id && !valid) {
                     editable = false
                     saveStatus = "Unsupported content — read-only"
+                } else if (noteId == note.id && (initialHighlightId != null || initialBlockPath != null)) {
+                    val jumpArg = JSONObject()
+                        .put("highlightId", initialHighlightId ?: JSONObject.NULL)
+                        .put("blockPath", initialBlockPath ?: "0")
+                        .toString()
+                    webViewRef?.evaluateJavascript(
+                        "window.VaultorEditor && window.VaultorEditor.command('scrollToBlock', ${JSONObject.quote(jumpArg)});",
+                        null,
+                    )
                 }
             }
             override fun onContentChanged(noteId: String, content: JSONObject) {
@@ -233,6 +270,69 @@ fun NoteEditorScreen(
         webViewRef?.evaluateJavascript("window.VaultorEditor && window.VaultorEditor.command('$name', $argLit);", null)
     }
 
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Unable to read image stream")
+                    val fname = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "image.png" } ?: "image.png"
+                    onImportImage(fname, bytes)
+                }
+            }.onSuccess { media ->
+                if (media != null) {
+                    val payload = JSONObject()
+                        .put("resourceId", media.resourceId)
+                        .put("alt", media.name)
+                        .put("caption", media.name)
+                        .toString()
+                    execCmd("insertImage", payload)
+                    saveStatus = "Image attached · pending save"
+                }
+            }.onFailure { err ->
+                saveStatus = "Image import failed: ${err.message}"
+            }
+        }
+    }
+
+    suspend fun runWritingReview(blockPaths: List<String>) {
+        if (!writingEnabled) return
+        writingBusy = true
+        runCatching {
+            val snap = withContext(Dispatchers.IO) { onLoadWritingData(note.id) }
+            writingData = snap
+            val lints = writingClient.checkDocument(
+                noteId = note.id,
+                revision = currentRevision,
+                mode = if (snap.mode == "off" || snap.mode == "reviewOnly") "essential" else snap.mode,
+                dialect = snap.dialect,
+                content = latestContent,
+                blockPaths = blockPaths,
+                disabledRules = snap.disabledRules,
+                words = snap.words,
+                ignoredHashes = snap.ignoredHashes,
+            )
+            if (blockPaths.isEmpty()) {
+                writingLints = lints
+            } else {
+                val scopeSet = blockPaths.toSet()
+                writingLints = writingLints.filterNot { it.blockPath in scopeSet } + lints
+            }
+        }.onFailure {
+            saveStatus = "Writing check unavailable"
+        }
+        writingBusy = false
+    }
+
+    // Only run live debounced paragraph checks once isolated :writing process is warmed (~23ms warm vs ~1.4s cold).
+    LaunchedEffect(writingEnabled, latestContent) {
+        if (writingEnabled && writingClient.isWarmed) {
+            delay(450)
+            runWritingReview(listOf(selectionState.activeBlockPath))
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -278,6 +378,24 @@ fun NoteEditorScreen(
                             Icon(Icons.Default.Done, contentDescription = "Save now")
                         }
                     }
+                    if (editable) {
+                        IconButton(onClick = {
+                            if (writingEnabled) {
+                                writingEnabled = false
+                                writingLints = emptyList()
+                                writingClient.shutdownAndReclaim()
+                            } else {
+                                writingEnabled = true
+                                scope.launch { runWritingReview(emptyList()) }
+                            }
+                        }) {
+                            Icon(
+                                Icons.Default.Spellcheck,
+                                contentDescription = if (writingEnabled) "Disable Writing Assistant" else "Enable Writing Assistant",
+                                tint = if (writingEnabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        }
+                    }
                     IconButton(onClick = {
                         editable = !editable
                         webViewRef?.evaluateJavascript("window.VaultorEditor && window.VaultorEditor.setEditable($editable);", null)
@@ -296,6 +414,80 @@ fun NoteEditorScreen(
         bottomBar = {
             if (editable) {
                 Column(Modifier.imePadding()) {
+                    AnimatedVisibility(visible = writingEnabled) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        when {
+                                            writingBusy && !writingClient.isWarmed -> "Warming isolated Harper service…"
+                                            writingBusy -> "Reviewing…"
+                                            writingLints.isEmpty() -> "No writing issues (${writingData.dialect})"
+                                            else -> "${writingLints.size} suggestion(s)"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        TextButton(onClick = { scope.launch { runWritingReview(emptyList()) } }) {
+                                            Text("Review Note")
+                                        }
+                                        TextButton(onClick = {
+                                            writingEnabled = false
+                                            writingLints = emptyList()
+                                            writingClient.shutdownAndReclaim()
+                                        }) {
+                                            Text("Close")
+                                        }
+                                    }
+                                }
+                                val firstLint = writingLints.firstOrNull()
+                                if (firstLint != null) {
+                                    Text(
+                                        "\"${firstLint.problemText}\" — ${firstLint.message}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Row(
+                                        Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        firstLint.suggestions.take(3).forEach { rep ->
+                                            SuggestionChip(
+                                                onClick = {
+                                                    val arg = JSONObject()
+                                                        .put("blockPath", firstLint.blockPath)
+                                                        .put("start", firstLint.utf16Start)
+                                                        .put("end", firstLint.utf16End)
+                                                        .put("replacement", rep)
+                                                        .toString()
+                                                    execCmd("applyWritingSuggestion", arg)
+                                                },
+                                                label = { Text(rep) },
+                                            )
+                                        }
+                                        OutlinedButton(onClick = {
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) { onIgnoreLintHash(note.id, firstLint.contextHash) }
+                                                writingLints = writingLints.filterNot { it.contextHash == firstLint.contextHash }
+                                            }
+                                        }) { Text("Ignore") }
+                                        if (firstLint.problemText.isNotBlank() && !firstLint.problemText.contains(' ')) {
+                                            OutlinedButton(onClick = {
+                                                scope.launch {
+                                                    withContext(Dispatchers.IO) { onAddDictionaryWord(firstLint.problemText) }
+                                                    writingLints = writingLints.filterNot { it.problemText == firstLint.problemText }
+                                                }
+                                            }) { Text("Add Word") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val slashQuery = selectionState.slashQuery
                     val matchedSlash = remember(slashQuery) {
                         if (slashQuery == null) emptyList()
@@ -381,6 +573,7 @@ fun NoteEditorScreen(
                                     )
                                 },
                             )
+                            TextButton(onClick = { imagePicker.launch("image/*") }) { Text("Img") }
                             TextButton(onClick = { showLinkPicker = true }) { Text("Link") }
                             TextButton(onClick = { showSymbolSheet = true }) { Text("Sym") }
                             TextButton(onClick = { execCmd("clearFormatting", null) }) { Text("Clear") }

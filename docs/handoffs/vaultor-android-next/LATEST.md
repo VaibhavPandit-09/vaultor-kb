@@ -1,15 +1,15 @@
 Status: READY
-Handoff-ID: AN-BE-004
-Contract-Version: 4
+Handoff-ID: AN-BE-005
+Contract-Version: 5
 Branch: antigravity/vaultor-android-next
 Base-SHA: dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85
-Backend-Code-SHA: b748ba623e9f51ae38f6c7c04f11906e9403f5a9
-Handoff-Path: docs/handoffs/vaultor-android-next/004-highlights-and-writing-host.md
+Handoff-Path: docs/handoffs/vaultor-android-next/005-android-host-and-offline-sync.md
 Frontend-Action: optional-when-ready
-Updated-At: 2026-12-13T09:25:00+05:30
+Updated-At: 2026-12-13T10:35:00+05:30
 
 Summary:
-- Implemented `AN-BE-004` in `next/src-tauri/src/host/direct_highlights.rs` (`b748ba62`): `/api/next/v2/workspaces/{workspace}/highlights/{query,facets,resolve,mutate,aliases}` and `/writing/{config,dictionary,ignores}` reusing SQLite `note_highlights`, `writing_dictionary`, `writing_ignores`, and `host_operation_receipts`.
-- Flipped `/api/next/v2/capabilities` `highlights` and `writingConfig` to `true`; verified `host::tests` (8/8), `worker::tests` (3/3), `vaultor-next` & `vaultor-next-host`, and `vaultor-android-jni` cross-compilation (`aarch64`/`x86_64`).
-- Built A1–A3 modular Kotlin Compose UI + pooled Tiptap WebView (`warmOpen2Ms=203`, `TotalTime=758 ms`, resting Library PSS `76,407 KiB`) and experimental ARM64 APK (`android-next/app/build/outputs/apk/release/vaultor-android-next-arm64-experimental.apk`).
-- Next backend targets: `AN-BE-005` (Keystore-sealed Android host CA key, `NsdManager`, bidirectional hosting soak) and `AN-BE-006` (remote linked Markdown).
+- Completed strict LegacyResetManager allowlist & credential exclusion, Android Keystore AES-256-GCM sealed HostProfileStore/OfflineSyncStore/Android Host CA key (`ca-key-v2.enc`), and strict CA+SAN+hostId TLS pinning (`HostedWorkspaceGateway`, `HostConnectScreen`).
+- Benchmarked `:writing` Harper checks on `Vaultor_API36`: `coldCheckMs=1642`, `warmParaMs=20`, `warmFullMs=136`, `activePssKb=214907` with 100% static memory reclaim on `MSG_SHUTDOWN`.
+- Implemented A2 managed image import & WebViewAssetLoader `/media/` preview, nested collections + Trash permanent purge, A4 Keystore offline queue/sync + conflict screen, A5 Highlights Browser + color aliases + live/manual Harper Writing Assistant UI, and `NsdManager` `_vaultor._tcp.` Android hosting UI (`VaultorHostScreen`).
+- Verified Rust (`host::tests` 9/9, `worker::tests` 3/3, `organization::tests` 4/4), Tiptap JS tests, and 11/11 Android emulator instrumentation tests; built `arm64-v8a` experimental APK `versionCode=39` (`90,171,336` bytes).
+- Next targets: `AN-BE-006` remote linked Markdown + Windows peer client verification and Samsung Galaxy S24 Ultra physical feedback integration.

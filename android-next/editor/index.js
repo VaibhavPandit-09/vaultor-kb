@@ -116,7 +116,15 @@ export const ManagedImage = Node.create({
     return [{ tag: 'figure[data-vaultor-image]', getAttrs: el => ({ resourceId: el.getAttribute('data-vaultor-image') }) }];
   },
   renderHTML({ HTMLAttributes }) {
-    return ['figure', mergeAttributes({ 'data-vaultor-image': HTMLAttributes.resourceId }, HTMLAttributes), ['figcaption', HTMLAttributes.caption || HTMLAttributes.alt || 'Image']];
+    const id = HTMLAttributes.resourceId || '';
+    const src = id ? `https://appassets.androidplatform.net/media/${encodeURIComponent(id)}` : '';
+    const cap = HTMLAttributes.caption || HTMLAttributes.alt || 'Image';
+    return [
+      'figure',
+      mergeAttributes({ 'data-vaultor-image': id }, HTMLAttributes),
+      ...(src ? [['img', { src, alt: HTMLAttributes.alt || '', style: 'max-width:100%;height:auto;border-radius:6px;display:block;margin:4px auto;' }]] : []),
+      ['figcaption', cap],
+    ];
   },
 });
 
@@ -196,6 +204,7 @@ export function createVaultorEditor(element, options = {}) {
   const emitState = ed => {
     const sel = ed.state.selection;
     let slashQuery = null;
+    const activeBlockPath = sel.$from.depth >= 1 ? String(sel.$from.index(0)) : '0';
     if (ed.isEditable && !ed.view?.composing && sel instanceof TextSelection && sel.empty && !ed.isActive('codeBlock')) {
       const { $from } = sel;
       const before = $from.parent.textBetween(0, $from.parentOffset, '\n', '\uFFFC');
@@ -206,6 +215,7 @@ export function createVaultorEditor(element, options = {}) {
       type: 'selection',
       noteId: currentNoteId,
       empty: sel.empty,
+      activeBlockPath,
       canColor: ed.isEditable && !ed.view?.composing && sel instanceof TextSelection && !sel.empty && !ed.isActive('codeBlock'),
       slashQuery,
       blocks: {
@@ -373,10 +383,59 @@ export function createVaultorEditor(element, options = {}) {
             type: 'resourceLink',
             attrs: {
               resourceId: payload.resourceId,
-              title: payload.title || 'Note',
-              resourceType: payload.resourceType || 'note',
+              label: payload.label || payload.title || 'Note',
+              type: payload.resourceType || payload.type || 'note',
             },
           }).insertContent(' ').run();
+        }
+        case 'applyWritingSuggestion': {
+          const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
+          const idx = Number(payload?.blockPath);
+          const doc = editor.state.doc;
+          if (!Number.isInteger(idx) || idx < 0 || idx >= doc.childCount) return false;
+          let blockStart = 1;
+          for (let i = 0; i < idx; i++) blockStart += doc.child(i).nodeSize;
+          const blockNode = doc.child(idx);
+          const wantStart = Number(payload.start);
+          const wantEnd = Number(payload.end);
+          let seen = 0;
+          let pmFrom = null;
+          let pmTo = null;
+          blockNode.descendants((node, pos) => {
+            if (node.isText && node.text) {
+              const abs = blockStart + pos;
+              const len = node.text.length;
+              if (pmFrom === null && wantStart >= seen && wantStart <= seen + len) {
+                pmFrom = abs + (wantStart - seen);
+              }
+              if (pmTo === null && wantEnd >= seen && wantEnd <= seen + len) {
+                pmTo = abs + (wantEnd - seen);
+              }
+              seen += len;
+            }
+          });
+          if (pmFrom === null || pmTo === null || pmTo < pmFrom) return false;
+          editor.view.dispatch(editor.state.tr.insertText(String(payload.replacement ?? ''), pmFrom, pmTo));
+          return true;
+        }
+        case 'scrollToBlock': {
+          const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
+          const highlightId = payload?.highlightId;
+          if (highlightId && editor.view?.dom) {
+            const el = editor.view.dom.querySelector(`mark[data-highlight-id="${CSS.escape(highlightId)}"]`);
+            if (el && el.scrollIntoView) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              return true;
+            }
+          }
+          const idx = Number(payload?.blockPath ?? payload);
+          const doc = editor.state.doc;
+          if (!Number.isInteger(idx) || idx < 0 || idx >= doc.childCount) return false;
+          let pos = 1;
+          for (let i = 0; i < idx; i++) pos += doc.child(i).nodeSize;
+          editor.commands.setTextSelection(pos);
+          editor.commands.scrollIntoView();
+          return true;
         }
         case 'insertImage': {
           const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;

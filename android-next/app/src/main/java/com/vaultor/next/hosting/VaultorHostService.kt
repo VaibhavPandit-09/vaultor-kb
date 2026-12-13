@@ -5,25 +5,32 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.Binder
 import android.os.IBinder
 import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.ui.MainActivity
 import org.json.JSONObject
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.Executors
 
 /**
  * User-started foreground hosting service (off by default).
- * Shares the exact Rust OwnerPool/HostCatalog/TLS implementation.
+ * Shares the exact Rust OwnerPool/HostCatalog/TLS implementation while sealing
+ * the host CA private key inside Android Keystore and advertising LAN mDNS via NsdManager.
  */
 class VaultorHostService : Service() {
     companion object {
         const val CHANNEL_ID = "vaultor_host_channel"
         const val NOTIFICATION_ID = 4401
         const val ACTION_STOP = "com.vaultor.next.hosting.STOP"
+        const val NSD_TYPE = "_vaultor._tcp."
     }
 
     inner class LocalBinder : Binder() {
@@ -38,6 +45,8 @@ class VaultorHostService : Service() {
         private set
 
     private var hostHandle: Long = 0L
+    private var nsdManager: NsdManager? = null
+    private var nsdListener: NsdManager.RegistrationListener? = null
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -55,26 +64,53 @@ class VaultorHostService : Service() {
         return START_NOT_STICKY
     }
 
-    fun startHosting(workspaceRoot: String, bindAddress: String = "127.0.0.1:0"): JSONObject {
+    fun startHosting(workspaceRoot: String, bindAddress: String = "0.0.0.0:0", extraWorkspaces: List<String> = emptyList()): JSONObject {
         val future = executor.submit<JSONObject> {
+            unregisterNsd()
             if (hostHandle != 0L) {
                 VaultorRust.nativeHostStop(hostHandle)
                 hostHandle = 0L
             }
             val accessDir = File(noBackupFilesDir, "host-access").apply { mkdirs() }
-            val result = VaultorRust.unwrapOk(
-                VaultorRust.nativeHostStart(accessDir.absolutePath, workspaceRoot, bindAddress)
-            ).getJSONObject("ok")
+            val result = VaultorRust.startHostSealedWithKeystore(accessDir, workspaceRoot, bindAddress)
             hostHandle = result.getLong("handle")
+            for (extra in extraWorkspaces) {
+                if (extra != workspaceRoot) {
+                    runCatching { VaultorRust.unwrapOk(VaultorRust.nativeHostOwnerCommand(hostHandle, "share $extra")) }
+                }
+            }
+            val boundAddr = result.getString("address")
+            val port = boundAddr.substringAfterLast(':').toIntOrNull() ?: 0
+            val advIp = detectAdvertisedIp(boundAddr)
+            if (advIp != null) {
+                result.put("advertisedUrl", "https://$advIp:$port")
+            } else {
+                result.put("advertisedUrl", "https://$boundAddr")
+            }
             currentStatus = result
+            if (!boundAddr.startsWith("127.0.0.1") && port > 0) {
+                registerNsd(port, result.getString("hostId"))
+            }
             val nm = getSystemService(NotificationManager::class.java)
             nm?.notify(
                 NOTIFICATION_ID,
-                buildNotification("Hosting at ${result.getString("address")}"),
+                buildNotification("Hosting at ${result.optString("advertisedUrl", boundAddr)}"),
             )
             result
         }
         return future.get()
+    }
+
+    fun pairingQrPayload(validitySeconds: Long = 300): String? {
+        val st = currentStatus ?: return null
+        val url = st.optString("advertisedUrl").ifBlank { "https://${st.getString("address")}" }
+        val payload = JSONObject()
+            .put("v", 1)
+            .put("expires", (System.currentTimeMillis() / 1000L) + validitySeconds)
+            .put("hostId", st.getString("hostId"))
+            .put("fingerprint", st.getString("fingerprint"))
+            .put("address", url)
+        return "vaultor-next:$payload"
     }
 
     fun ownerCommand(cmd: String): JSONObject {
@@ -87,6 +123,7 @@ class VaultorHostService : Service() {
 
     fun stopHosting() {
         executor.execute {
+            unregisterNsd()
             if (hostHandle != 0L) {
                 VaultorRust.nativeHostStop(hostHandle)
                 hostHandle = 0L
@@ -99,6 +136,7 @@ class VaultorHostService : Service() {
 
     fun stopHostingSync() {
         executor.submit {
+            unregisterNsd()
             if (hostHandle != 0L) {
                 VaultorRust.nativeHostStop(hostHandle)
                 hostHandle = 0L
@@ -110,12 +148,59 @@ class VaultorHostService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterNsd()
         if (hostHandle != 0L) {
             runCatching { VaultorRust.nativeHostStop(hostHandle) }
             hostHandle = 0L
         }
         executor.shutdown()
         super.onDestroy()
+    }
+
+    private fun detectAdvertisedIp(bound: String): String? {
+        val hostPart = bound.substringBeforeLast(':')
+        if (hostPart != "0.0.0.0" && hostPart != "::" && hostPart != "[::]") {
+            return hostPart
+        }
+        return runCatching {
+            NetworkInterface.getNetworkInterfaces().asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.asSequence() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                ?.hostAddress
+        }.getOrNull()
+    }
+
+    private fun registerNsd(port: Int, hostId: String) {
+        runCatching {
+            val mgr = getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            val info = NsdServiceInfo().apply {
+                serviceName = "VaultorNext-${hostId.take(8)}"
+                serviceType = NSD_TYPE
+                setPort(port)
+                setAttribute("hostId", hostId)
+            }
+            val listener = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
+                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
+                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            }
+            mgr.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+            nsdManager = mgr
+            nsdListener = listener
+        }
+    }
+
+    private fun unregisterNsd() {
+        val mgr = nsdManager
+        val listener = nsdListener
+        if (mgr != null && listener != null) {
+            runCatching { mgr.unregisterService(listener) }
+        }
+        nsdManager = null
+        nsdListener = null
     }
 
     private fun ensureChannel() {
@@ -126,7 +211,7 @@ class VaultorHostService : Service() {
                     CHANNEL_ID,
                     "Vaultor Workspace Hosting",
                     NotificationManager.IMPORTANCE_LOW,
-                )
+                ),
             )
         }
     }

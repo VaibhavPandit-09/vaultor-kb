@@ -1,5 +1,5 @@
-use jni::objects::{JClass, JString};
-use jni::sys::{jlong, jstring};
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jbyteArray, jlong, jstring};
 use jni::JNIEnv;
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
@@ -7,6 +7,7 @@ use rcgen::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Runtime;
 use vaultor_next::domain::Request;
 use vaultor_next::host::{Host, HostCatalog, Identity, Listener};
+use vaultor_next::media;
 use vaultor_next::worker::{OwnerPool, Worker};
 use vaultor_next::writing::WritingEngine;
 
@@ -31,8 +33,13 @@ fn runtime() -> &'static Runtime {
     })
 }
 
-fn workspaces() -> &'static Mutex<HashMap<i64, Arc<Worker>>> {
-    static MAP: OnceLock<Mutex<HashMap<i64, Arc<Worker>>>> = OnceLock::new();
+struct OpenWorkspaceEntry {
+    worker: Arc<Worker>,
+    canonical_root: String,
+}
+
+fn workspaces() -> &'static Mutex<HashMap<i64, OpenWorkspaceEntry>> {
+    static MAP: OnceLock<Mutex<HashMap<i64, OpenWorkspaceEntry>>> = OnceLock::new();
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -84,21 +91,24 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeOpen
         let root = PathBuf::from(get_string(&mut env, root_path)?);
         let worker = Arc::new(Worker::start(root, None)?);
         let snapshot = runtime().block_on(worker.call(Request::Snapshot))?;
-        let canonical = PathBuf::from(
-            snapshot["path"]
-                .as_str()
-                .ok_or("Snapshot missing workspace path")?,
-        );
+        let canonical = snapshot["path"]
+            .as_str()
+            .ok_or("Snapshot missing workspace path")?
+            .to_string();
         let ws_id = worker
             .storage()
-            .call(&canonical.to_string_lossy(), |w| {
-                Ok(json!(w.review_generation()?))
-            })?;
+            .call(&canonical, |w| Ok(json!(w.review_generation()?)))?;
         let handle = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
         workspaces()
             .lock()
             .map_err(|_| "Workspace registry lock failed".to_string())?
-            .insert(handle, worker);
+            .insert(
+                handle,
+                OpenWorkspaceEntry {
+                    worker,
+                    canonical_root: canonical,
+                },
+            );
         Ok(json!({
             "handle": handle,
             "workspaceId": ws_id,
@@ -117,8 +127,8 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeClos
 ) {
     let _ = std::panic::catch_unwind(|| {
         if let Ok(mut map) = workspaces().lock() {
-            if let Some(worker) = map.remove(&handle) {
-                worker.stop();
+            if let Some(entry) = map.remove(&handle) {
+                entry.worker.stop();
             }
         }
     });
@@ -139,11 +149,140 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeWork
             .lock()
             .map_err(|_| "Workspace registry lock failed".to_string())?
             .get(&handle)
-            .cloned()
+            .map(|e| e.worker.clone())
             .ok_or_else(|| "Workspace handle is closed".to_string())?;
         runtime().block_on(worker.call(req))
     }))
     .unwrap_or_else(|_| Err("Panic in nativeWorkspaceRequest".into()));
+    wrap_result(&mut env, res)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeImportManagedMedia(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    filename: JString,
+    bytes_array: JByteArray,
+) -> jstring {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value, String> {
+        let name = get_string(&mut env, filename)?;
+        let raw_bytes = env
+            .convert_byte_array(bytes_array)
+            .map_err(|e| format!("Invalid media byte array: {e}"))?;
+        if raw_bytes.is_empty() || raw_bytes.len() > 20 * 1024 * 1024 {
+            return Err("Media attachment must be between 1 byte and 20 MiB".into());
+        }
+        let detected = media::image_type(&raw_bytes);
+        if let Some((_, w, h)) = detected {
+            if w == 0 || h == 0 || (w as u64) * (h as u64) > 40_000_000 {
+                return Err("Image dimensions exceed 40 million pixels".into());
+            }
+        }
+        let hash = format!("{:x}", Sha256::digest(&raw_bytes));
+        let len = raw_bytes.len() as i64;
+        let id = uuid::Uuid::new_v4().to_string();
+
+        let (worker, canonical_root) = {
+            let guard = workspaces()
+                .lock()
+                .map_err(|_| "Workspace registry lock failed".to_string())?;
+            let entry = guard.get(&handle).ok_or_else(|| "Workspace handle is closed".to_string())?;
+            (entry.worker.clone(), entry.canonical_root.clone())
+        };
+
+        let id_call = id.clone();
+        let hash_call = hash.clone();
+        let meta = worker.storage().call(&canonical_root, move |w| {
+            let path = w.new_media_path(&id_call)?;
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, &raw_bytes).map_err(|e| e.to_string())?;
+            w.attach_metadata(id_call, name, len, hash_call)
+        })?;
+
+        Ok(json!({
+            "id": meta["id"],
+            "name": meta["name"],
+            "bytes": len,
+            "hash": hash,
+            "mime": detected.map(|(m, _, _)| m).unwrap_or("application/octet-stream"),
+        }))
+    }))
+    .unwrap_or_else(|_| Err("Panic in nativeImportManagedMedia".into()));
+    wrap_result(&mut env, res)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeReadManagedMedia(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    resource_id: JString,
+) -> jbyteArray {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Vec<u8>, String> {
+        let id = get_string(&mut env, resource_id)?;
+        let (worker, canonical_root) = {
+            let guard = workspaces()
+                .lock()
+                .map_err(|_| "Workspace registry lock failed".to_string())?;
+            let entry = guard.get(&handle).ok_or_else(|| "Workspace handle is closed".to_string())?;
+            (entry.worker.clone(), entry.canonical_root.clone())
+        };
+        let info = runtime().block_on(worker.call(Request::Media {
+            request: json!({ "op": "info", "id": id }),
+            workspace: None,
+        }))?;
+        let hash = info["hash"]
+            .as_str()
+            .ok_or("Media record missing integrity hash")?
+            .to_string();
+        worker.storage().call(&canonical_root, move |w| {
+            let path = w.managed_path(&id)?;
+            let bytes = media::read_original(path, &hash)?;
+            Ok(json!(bytes))
+        }).and_then(|v| {
+            let arr = v.as_array().ok_or("Invalid media payload")?;
+            let mut out = Vec::with_capacity(arr.len());
+            for b in arr {
+                out.push(b.as_u64().ok_or("Invalid byte")? as u8);
+            }
+            Ok(out)
+        })
+    }));
+    match res {
+        Ok(Ok(bytes)) => env.byte_array_from_slice(&bytes).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativePurgeTrashedResource(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    resource_id: JString,
+) -> jstring {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value, String> {
+        let id = get_string(&mut env, resource_id)?;
+        let (worker, canonical_root) = {
+            let guard = workspaces()
+                .lock()
+                .map_err(|_| "Workspace registry lock failed".to_string())?;
+            let entry = guard.get(&handle).ok_or_else(|| "Workspace handle is closed".to_string())?;
+            (entry.worker.clone(), entry.canonical_root.clone())
+        };
+        worker.storage().call(&canonical_root, move |w| {
+            let path = w.new_media_path(&id)?;
+            w.purge_one(&id)?;
+            if path.exists() {
+                let _ = std::fs::remove_file(&path);
+            }
+            Ok(json!({ "purged": id }))
+        })
+    }))
+    .unwrap_or_else(|_| Err("Panic in nativePurgeTrashedResource".into()));
     wrap_result(&mut env, res)
 }
 
@@ -252,19 +391,32 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeWrit
     });
 }
 
-fn provision_tls(access_dir: &std::path::Path, ip: IpAddr) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+/// Provisions host TLS using Keystore-sealed CA key material provided in-memory from Kotlin.
+/// Never reads or writes plaintext `ca-key.pem` to disk when sealed key handling is used.
+fn provision_tls(
+    access_dir: &std::path::Path,
+    ip: IpAddr,
+    sealed_ca_key_pem: Option<String>,
+) -> Result<(PathBuf, PathBuf, PathBuf, Option<String>), String> {
     std::fs::create_dir_all(access_dir).map_err(|e| e.to_string())?;
     let ca_path = access_dir.join("ca.pem");
-    let ca_key_path = access_dir.join("ca-key.pem");
     let chain_path = access_dir.join("chain.pem");
     let key_path = access_dir.join("server-key.pem");
 
-    let (ca_pem, issuer) = if ca_path.exists() && ca_key_path.exists() {
+    // Clean up any legacy plaintext ca-key.pem if present after sealing
+    let legacy_plain_key = access_dir.join("ca-key.pem");
+
+    let (ca_pem, issuer, newly_generated_ca_key_pem) = if ca_path.exists() {
         let ca_pem = std::fs::read_to_string(&ca_path).map_err(|e| e.to_string())?;
-        let ca_key_pem = std::fs::read_to_string(&ca_key_path).map_err(|e| e.to_string())?;
-        let ca_key = KeyPair::from_pem(&ca_key_pem).map_err(|e| e.to_string())?;
+        let key_pem = sealed_ca_key_pem
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "Sealed host CA private key is missing from Android Keystore".to_string())?;
+        let ca_key = KeyPair::from_pem(&key_pem).map_err(|e| e.to_string())?;
         let issuer = Issuer::from_ca_cert_pem(&ca_pem, ca_key).map_err(|e| e.to_string())?;
-        (ca_pem, issuer)
+        if legacy_plain_key.exists() {
+            let _ = std::fs::remove_file(&legacy_plain_key);
+        }
+        (ca_pem, issuer, None)
     } else {
         let mut ca_params = CertificateParams::default();
         let mut ca_dn = DistinguishedName::new();
@@ -275,10 +427,10 @@ fn provision_tls(access_dir: &std::path::Path, ip: IpAddr) -> Result<(PathBuf, P
         let ca_key = KeyPair::generate().map_err(|e| e.to_string())?;
         let ca_cert = ca_params.self_signed(&ca_key).map_err(|e| e.to_string())?;
         let ca_pem = ca_cert.pem();
-        std::fs::write(&ca_key_path, ca_key.serialize_pem()).map_err(|e| e.to_string())?;
+        let ca_key_pem = ca_key.serialize_pem();
         std::fs::write(&ca_path, &ca_pem).map_err(|e| e.to_string())?;
         let issuer = Issuer::from_ca_cert_pem(&ca_pem, ca_key).map_err(|e| e.to_string())?;
-        (ca_pem, issuer)
+        (ca_pem, issuer, Some(ca_key_pem))
     };
 
     if !access_dir.join("identity.json").exists() {
@@ -298,16 +450,17 @@ fn provision_tls(access_dir: &std::path::Path, ip: IpAddr) -> Result<(PathBuf, P
     std::fs::write(&chain_path, format!("{}{}", leaf_cert.pem(), ca_pem))
         .map_err(|e| e.to_string())?;
     std::fs::write(&key_path, leaf_key.serialize_pem()).map_err(|e| e.to_string())?;
-    Ok((ca_path, chain_path, key_path))
+    Ok((ca_path, chain_path, key_path, newly_generated_ca_key_pem))
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHostStart(
+pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHostStartSealed(
     mut env: JNIEnv,
     _class: JClass,
     access_dir_str: JString,
     workspace_root_str: JString,
     address_str: JString,
+    sealed_ca_key_pem: JString,
 ) -> jstring {
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value, String> {
         let access_dir = PathBuf::from(get_string(&mut env, access_dir_str)?);
@@ -315,7 +468,10 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
         let addr: SocketAddr = get_string(&mut env, address_str)?
             .parse()
             .map_err(|e| format!("Invalid bind address: {e}"))?;
-        let (ca_path, chain_path, key_path) = provision_tls(&access_dir, addr.ip())?;
+        let key_pem = get_string(&mut env, sealed_ca_key_pem)?;
+        let key_opt = if key_pem.trim().is_empty() { None } else { Some(key_pem) };
+
+        let (ca_path, chain_path, key_path, generated_ca_key) = provision_tls(&access_dir, addr.ip(), key_opt)?;
         let pool = Arc::new(OwnerPool::new());
         let (ws_id, canon_root) = pool.register_open(ws_root, true)?;
         let catalog = HostCatalog::open(&access_dir)?;
@@ -347,9 +503,10 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
             "workspaceId": ws_id,
             "fingerprint": fp,
             "caPemPath": ca_path,
+            "generatedCaKeyPem": generated_ca_key,
         }))
     }))
-    .unwrap_or_else(|_| Err("Panic in nativeHostStart".into()));
+    .unwrap_or_else(|_| Err("Panic in nativeHostStartSealed".into()));
     wrap_result(&mut env, res)
 }
 
