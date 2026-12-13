@@ -1,4 +1,4 @@
-name: "Windows x64 candidate — protected qualification and draft attachment"
+name: "Windows 0.30.0 — signed UX qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '01edfb7729afdb39d947f93efc77796546dec4ec' &&
+      github.event.before == '9578e49713e8ccff5a1c06bc70eebfbfadae0f83' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,10 +29,10 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: 'dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85'
-      CANDIDATE_VERSION: '0.29.4'
-      APPROVED_DRAFT_ID: '479228117'
-      APPROVED_NOTES_SHA256: '0f72f21f4b70080c858e5884fa4e68e2d8c023c11d76a38da03cbde9aac6e5ef'
+      SOURCE_SHA: '1743d0d2b52aa923983c531bfa05961fbd13575a'
+      CANDIDATE_VERSION: '0.30.0'
+      APPROVED_DRAFT_ID: '480160360'
+      APPROVED_NOTES_SHA256: '3f330e75fea6064becc0da7a7ee153dfafe6d0360821a1ac5ebbcac9e0862ff3'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -190,13 +190,25 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
           $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
+          $env:VAULTOR_VERIFY_INSTALLED_WRITING = 'true'
+          $env:VAULTOR_VERIFY_WORKSPACE_HIGHLIGHTS = 'true'
+          $env:VAULTOR_W5_SCREENSHOTS = Join-Path $env:RUNNER_TEMP 'vaultor-w6-windows-captures'
           $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           $qualificationExit = $LASTEXITCODE
-          $qualification | Where-Object { $_.StartsWith('{"writingPhase"') -or $_.StartsWith('Installed Writing:') -or $_.StartsWith('Installed Live Writing:') } | Write-Output
+          $qualification | Where-Object { $_.StartsWith('{"writingPhase"') -or $_.StartsWith('{"capture"') -or $_.StartsWith('Installed ') } | Write-Output
           if ($qualificationExit -ne 0) { throw 'Exact installer qualification failed' }
-          if ($qualification -cnotcontains 'Installed Live Writing: debounced scoped inline findings, IME fencing, exact Undo, idle shutdown and active-worker opt-out.') {
-            throw 'Installed live Writing Assistant evidence missing'
+          $required = @(
+            'Installed Live Writing: debounced scoped inline findings, IME fencing, exact Undo, idle shutdown and active-worker opt-out.',
+            'Installed W5 Writing: exact non-editing inspector emphasis and inline personal, workspace and note-ignore actions.',
+            'Installed W3 Highlights: workspace browsing, 51-row paging and return state, stored swatch color, open beside, keyboard focus and second identical occurrence, scoped inspector, moved revision refusal and exact protected draft retention.',
+            'Installed W4 formatting: opt-in and persisted dock, exact selection and focus, preset alias, stable recolor identity, independent font Undo and reuse, same-note split, narrow bounds, and committed colors after reopen.',
+            'Installed W5 capture: Library Import and More, lower-right context, managed import choices, split editor overflow and narrow OLED Settings.'
+          )
+          foreach ($line in $required) {
+            if ($qualification -cnotcontains $line) { throw "Required installed evidence missing: $line" }
           }
+          $geometry = Get-Content -LiteralPath (Join-Path $env:VAULTOR_W5_SCREENSHOTS 'geometry.json') -Raw | ConvertFrom-Json
+          if (@($geometry).Count -ne 6) { throw 'Installed capture count mismatch' }
           $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
           $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
           $preservation = @($receipts | Where-Object { $_.predecessor -ceq 'fresh' })
@@ -236,6 +248,8 @@ jobs:
           $report | Add-Member -NotePropertyName activationCommit -NotePropertyValue $env:GITHUB_SHA
           $report | Add-Member -NotePropertyName runId -NotePropertyValue $env:GITHUB_RUN_ID
           $report | Add-Member -NotePropertyName installedLiveWritingWebView -NotePropertyValue $true
+          $report | Add-Member -NotePropertyName installedWindowsUx -NotePropertyValue $true
+          $report | Add-Member -NotePropertyName installedCaptureCount -NotePropertyValue (@($geometry).Count)
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
