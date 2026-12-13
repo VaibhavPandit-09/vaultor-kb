@@ -1606,3 +1606,6 @@ Job [151088405988](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/4
 ### 2026-12-13 — Android Next in-app test updates
 
 Settings shows Test updates when the build has a configured HTTPS manifest. The client bounds metadata and download size, keeps staging in app cache, verifies the digest and APK signature against the installed signer, and checks package, version, Android API, ABI and re-verification before handing a read-only URI to Android's installer. The hosted disposable fixture uses an ephemeral loopback TLS certificate and tests a real Android installer confirmation with a retained note. Production Help remains applicable to the separately released legacy app. This Android Next feature requires an authorized HTTPS origin before it can be offered in a distributed build.
+
+
+The protected ARM64 build requires the authorized manifest address through `VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL`; it cannot produce a channel build lacking update discovery. The signing job records the candidate filename in its manifest. The workflow still retains only provenance and publishes no APK.

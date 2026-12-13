@@ -35,7 +35,10 @@ jobs:
           java-version: 17
       - name: Build unsigned ARM64 APK
         shell: bash
+        env:
+          VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL: ${{ vars.VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL }}
         run: |
+          : "${VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL:?Configure the authorized private HTTPS test origin first}"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sdk="$RUNNER_TEMP/vaultor-android-sdk"
           archive="$RUNNER_TEMP/vaultor-commandlinetools.zip"
@@ -59,7 +62,7 @@ jobs:
           export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
           cargo +1.99.1 build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target aarch64-linux-android --release
           install -D next/vaultor-android-jni/target/aarch64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/arm64-v8a/libvaultor_android.so
-          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=arm64-v8a :app:assembleRelease
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=arm64-v8a             "-PvaultorTestUpdateManifest=$VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL" :app:assembleRelease
           mkdir -p "$RUNNER_TEMP/signing-input"
           cp android-next/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/signing-input/unsigned.apk"
           git rev-parse HEAD > "$RUNNER_TEMP/signing-input/source-sha.txt"

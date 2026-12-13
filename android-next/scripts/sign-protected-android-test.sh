@@ -54,6 +54,7 @@ print(json.dumps({
     'minimumApi': 36,
     'abi': 'arm64-v8a',
     'sourceSha': source,
+    'apk': Path(apk).name,
     'sha256': checksum,
     'size': Path(apk).stat().st_size,
     'signerSha256': signer,

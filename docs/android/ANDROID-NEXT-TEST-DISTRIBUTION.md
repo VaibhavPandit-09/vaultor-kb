@@ -10,7 +10,7 @@ Before creating the dedicated distribution key, establish an owner-controlled va
 
 ## First install and later updates
 
-The owner approved one clean first install for the dedicated identity. An update after that point uses the same Android package and signing certificate, a greater versionCode, and Android's normal install prompt. The private HTTPS test endpoint and the in-app discovery, verified download, and installer flow remain to be provisioned and qualified. Before distributing a first build, demonstrate an in-app update to a second build on the same signer and assert that the first build's workspace survives the update. Keep the disposable install-over evidence separate from that qualification.
+The owner approved one clean first install for the dedicated identity. An update after that point uses the same Android package and signing certificate, a greater versionCode, and Android's normal install prompt. Provisioning the private HTTPS endpoint and qualifying the in-app path against it remain open. Before distributing a first build, demonstrate an in-app update to a second build on the same signer and assert that the first build's workspace survives the update. Keep the disposable install-over evidence separate from that qualification.
 
 A private test channel needs an authenticated delivery endpoint whose readers are the authorized test audience and whose publication credentials stay outside the APK. Keep package, version, ABI, source SHA, digest and signer pin together in the update manifest. Verify HTTPS metadata, the APK digest and Android signature, and the installed package/certificate and version before launching the system installer.
 
@@ -25,3 +25,10 @@ The separate protected signing workflow is restricted to the Android development
 Configure the manifest address at build time with `-PvaultorTestUpdateManifest=https://…/manifest.json`. Android Next expects `applicationId`, `signerSha256`, `versionCode`, `versionName`, `minimumApi`, `abi`, `apk`, `size` and `sha256`. The APK must have a simple filename in the manifest's directory. The client uses HTTPS and rejects redirects. It verifies the staged APK's identity, installed signer, version, and supported JNI ABI before requesting Android's permission and installer consent. The host CI fixture exercises Settings, three refusal paths, and an update from version 40 to 41 with a disposable cert and signer. An opt-in `[android-updater-proof]` commit runs that scenario.
 
 A separately controlled private HTTPS origin can serve both files behind a user-specific authentication system. The app currently supports a direct HTTPS endpoint without embedded credentials. An authenticated production feed requires an explicit choice of access mechanism and integration testing. No hosted delivery endpoint or credentials are assumed.
+
+
+## Private delivery decision
+
+A private HTTPS host reachable only through an authorized network is compatible with the current client using Android's system TLS trust. It can serve the small manifest and signed APK from the same directory without an app credential. A service reachable from the public internet needs explicit tester authentication and download authorization. That route requires a scoped sign-in integration. Use a new Android-only test origin within the chosen authorized service and keep the existing release feeds separate.
+
+Set the Android protected environment variable `VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL` to the approved manifest address before running the protected build. The workflow requires this variable and bakes the address into the app. The protected signer produces the update manifest and checks the package and signer, but publishes only provenance. Private distribution remains pending until a destination and its authorized publication path are established.
