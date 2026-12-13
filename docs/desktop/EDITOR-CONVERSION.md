@@ -40,3 +40,21 @@ The [first second-stage Windows job](https://github.com/VaibhavPandit-09/vaultor
 The [corrected Windows job](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49102121014/job/151042423477) passed from `49120068389ea99afac55922866949883e441093`, disposable build source `ab70a1f6d4111ff5350400070e2447f193de8b95`. Installer SHA-256 was `f9616c39235f1b40963584d06759c2f5693c8414df811346b91c73299603fa27`. Windows verified the installed image, disposable pin, detached signature and version. The package converted the partly selected highlighted paragraph through the toolbar and pointer menu separately, checked one Undo per action, preserved the exact saved marks after restart, and selected the second occurrence of identical non-BMP text sharing a highlight ID. Marked Unicode case conversion, code whitespace and confirmation, explicit table preview and padding, quoted whole-table TSV and one Undo also passed. Offline What's New, cold readback, reinstall and ordinary uninstall preservation passed again.
 
 The installed job used DevTools input and synthetic Windows workspaces. Physical input and assistive technology remain unverified. Stable 0.30.0 is unchanged. Production signing and the stock updater are future release checks.
+
+## Stable Windows 0.31.0 qualification
+
+[Windows 0.31.0](https://github.com/VaibhavPandit-09/vaultor-kb/releases/tag/v0.31.0) is the stable release from `3faf9e396a1454c77596fe249c3db8c3a6214aba`. Its [canonical changelog](releases/v0.31.0.md), bundled What's New, and GitHub release body share SHA-256 `28d1058be7f7dc7c1f2e2866d22f244fccdbf8ae2507f6aaa2751b42439dc743`. The release checkpoint passed 24 focused renderer tests and the Help catalogue check. The [Mac handoff](MAC-HANDOFF.md#managed-note-conversion--0310) records the separate qualification required for a companion build.
+
+| Gate | Evidence |
+| --- | --- |
+| Exact production-signed installer | [Windows job 151049824788](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49104477911/job/151049824788) verified the signed version, detached signature, installed executable and embedded updater pin. The partial highlighted selection converted via toolbar and context menu, with one Undo each. Saved marks survived restart and the exact second shared-ID UTF-16 occurrence opened. Code whitespace, Unicode case, table preview and padding, quoted TSV, offline What's New, cold readback, reinstall and ordinary uninstall preservation passed. |
+| Stock 0.30.0, staged feed | [Windows job 151055898087](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49106397080/job/151055898087) refused changed installer bytes and then upgraded through stock Settings to the exact signed image. The pre-install notes matched. The app relaunched with the saved note, protected draft, settings, linked original and backup bytes intact. |
+| Feed and public upgrade | [Attachment job 151056278882](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49106516590/job/151056278882) attached the exact staged feed bytes. [Windows job 151056552491](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49106600218/job/151056552491) fetched all five public assets and checked their digests and lengths, matched the feed signature to the detached signature, and repeated the stock in-app upgrade and preservation checks over the ordinary public route. |
+
+| Public file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Vaultor-Next-0.31.0-windows-x64-setup.exe | 22150623 | `a33055644480a44715b6bf388aaa26fdc4fe10344dcb7855fd0474d6d0fde944` |
+| Vaultor-Next-0.31.0-windows-x64-setup.exe.sig | 444 | `7af1504c39bd25cf256bd37975261ea32193d0574c02fdcd259cad03d8fd58b1` |
+| vaultor-next-windows-update.json | 636 | `0469103cc29b125fe812e044e2477658ac8816afd515c61186df480f5a11217f` |
+
+Conversions apply to managed notes. Callouts are unavailable. Hosted WebView2 checks used disposable data and DevTools input. Physical keyboard, pointer and IME, assistive technology, display motion and macOS remain unqualified. The 0.30.0 tag, signed installer and feed were preserved.
