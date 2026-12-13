@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '05040267476b0cab441823b3e0beb3d2644aef8c' &&
+      github.event.before == 'fb472403d3109f52616c14d07c81b98fb00339f9' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 15
@@ -116,7 +116,12 @@ jobs:
           } finally {
             if (Test-Path -LiteralPath $uninstall) { Run-Installer $uninstall }
           }
-          if (Test-Path -LiteralPath $image) { throw 'Candidate image cleanup failed' }
+          # NSIS can return from the uninstaller launcher before its child removes the image.
+          $deadline = [DateTime]::UtcNow.AddSeconds(45)
+          while ((Test-Path -LiteralPath $image) -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+          }
+          if (Test-Path -LiteralPath $image) { throw 'Candidate image cleanup timed out after the uninstaller exited' }
       - name: Exercise stock Settings update on exact installers with an isolated feed
         shell: pwsh
         run: |
