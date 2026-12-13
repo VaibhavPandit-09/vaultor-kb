@@ -820,14 +820,17 @@ fun VaultorNextApp(
                 is AppRoute.BackupExport -> BackupExportScreen(
                     activeWorkspace = activeWorkspace,
                     onExportBackup = {
-                        val stamp = activeWorkspace.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                        val sourceWorkspace = activeWorkspace
+                        val stamp = sourceWorkspace.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
                         onLaunchWorkspaceBackup("$stamp-backup.zip") { uri ->
                             if (uri == null) return@onLaunchWorkspaceBackup
                             appScope.launch {
                                 runCatching {
                                     val res = withContext(Dispatchers.IO) {
                                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                                            WorkspaceArchiveManager.exportWorkspaceZip(localGateway, activeWorkspace, out)
+                                            localGateway.withIndependentSession { session ->
+                                                WorkspaceArchiveManager.exportWorkspaceZip(session, sourceWorkspace, out)
+                                            }
                                         } ?: error("Unable to open ZIP destination")
                                     }
                                     activityStore.record("Backup", res.workspaceName, "Backed up ${res.noteCount} notes and ${res.collectionCount} collections.", ActivityStatus.Success)
@@ -835,9 +838,9 @@ fun VaultorNextApp(
                                 }.onSuccess { res ->
                                     refreshActivityAndOffline()
                                     statusTone = StatusTone.Success
-                                    statusMessage = "Exported backup (${res.noteCount} notes)."
+                                    statusMessage = "Exported ${res.noteCount} notes from ${res.workspaceName}."
                                 }.onFailure { err ->
-                                    activityStore.record("Backup", activeWorkspace.name, err.message ?: "Backup failed", ActivityStatus.Failed)
+                                    activityStore.record("Backup", sourceWorkspace.name, err.message ?: "Backup failed", ActivityStatus.Failed)
                                     refreshActivityAndOffline()
                                     statusTone = StatusTone.Error
                                     statusMessage = err.message ?: "Backup failed"
@@ -860,7 +863,6 @@ fun VaultorNextApp(
                                     res
                                 }.onSuccess { res ->
                                     refreshActivityAndOffline()
-                                    switchToWorkspace(res.workspace)
                                     statusTone = StatusTone.Success
                                     statusMessage = "Restored backup to \"${res.workspace.name}\"."
                                 }.onFailure { err ->

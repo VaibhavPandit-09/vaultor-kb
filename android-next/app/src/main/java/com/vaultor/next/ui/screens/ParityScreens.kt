@@ -656,14 +656,14 @@ fun BackupExportScreen(
                         subtitle = if (activeWorkspace.isHosted) {
                             "Switch to a local workspace to export a portable ZIP backup"
                         } else {
-                            "Saves notes, collections, tags, and pins from \"${activeWorkspace.name}\"; excludes keys and credentials"
+                            "Saves note text, formatting, collections, tags, and note pins from \"${activeWorkspace.name}\"; excludes attached file and image bytes"
                         },
                         onClick = if (activeWorkspace.isHosted) null else onExportBackup,
                     )
                     VaultorSettingsRow(
                         icon = Icons.Default.Download,
                         title = "Restore backup as new workspace",
-                        subtitle = "Creates a separate restored local workspace without overwriting existing data",
+                        subtitle = "Creates a new local workspace. Your current workspace stays open.",
                         onClick = onRestoreBackup,
                     )
                 }

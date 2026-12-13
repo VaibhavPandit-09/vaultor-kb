@@ -3,7 +3,7 @@ package com.vaultor.next.storage
 import android.content.Context
 import android.net.Uri
 import com.vaultor.next.gateway.LocalWorkspaceGateway
-import com.vaultor.next.gateway.ResourceFilter
+import com.vaultor.next.gateway.SaveOutcome
 import com.vaultor.next.gateway.WorkspaceDescriptor
 import com.vaultor.next.linked.SafProbe
 import org.json.JSONArray
@@ -469,16 +469,15 @@ object WorkspaceArchiveManager {
         out: OutputStream,
     ): BackupResult {
         gateway.openWorkspace(workspace)
-        val notes = gateway.listNotes(ResourceFilter())
+        val notes = gateway.listBackupNotes()
         val cols = gateway.listCollections()
         val tags = gateway.listTags()
-        val fullNotes = notes.map { summary -> gateway.readNote(summary.id) }
         ZipOutputStream(out.buffered()).use { zip ->
             val manifest = JSONObject()
                 .put("format", "vaultor-android-next-portable-v1")
                 .put("workspaceName", workspace.name)
                 .put("exportedAtMs", System.currentTimeMillis())
-                .put("noteCount", fullNotes.size)
+                .put("noteCount", notes.size)
                 .put("collectionCount", cols.size)
             zip.putNextEntry(ZipEntry("manifest.json"))
             zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
@@ -500,7 +499,8 @@ object WorkspaceArchiveManager {
             zip.write(tagArr.toString(2).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
-            fullNotes.forEach { note ->
+            notes.forEach { summary ->
+                val note = gateway.readNote(summary.id)
                 val noteObj = JSONObject()
                     .put("id", note.id)
                     .put("title", note.title)
@@ -513,7 +513,7 @@ object WorkspaceArchiveManager {
                 zip.closeEntry()
             }
         }
-        return BackupResult(workspace.name, fullNotes.size, cols.size)
+        return BackupResult(workspace.name, notes.size, cols.size)
     }
 
     /**
@@ -524,7 +524,8 @@ object WorkspaceArchiveManager {
         input: InputStream,
         preferredBaseName: String = "Restored Workspace",
     ): RestoreResult {
-        var manifestName = preferredBaseName
+        var manifest: JSONObject? = null
+        val entryNames = mutableSetOf<String>()
         var rawCollections = JSONArray()
         var rawTags = JSONArray()
         val rawNotes = mutableListOf<JSONObject>()
@@ -533,12 +534,11 @@ object WorkspaceArchiveManager {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (!entry.isDirectory) {
+                    require(entryNames.add(entry.name)) { "Duplicate file in backup." }
                     val bytes = zip.readBytes()
                     when {
                         entry.name == "manifest.json" -> {
-                            manifestName = JSONObject(bytes.toString(Charsets.UTF_8))
-                                .optString("workspaceName", preferredBaseName)
-                                .ifBlank { preferredBaseName }
+                            manifest = JSONObject(bytes.toString(Charsets.UTF_8))
                         }
                         entry.name == "collections.json" -> {
                             rawCollections = JSONArray(bytes.toString(Charsets.UTF_8))
@@ -555,59 +555,54 @@ object WorkspaceArchiveManager {
             }
         }
 
-        val existingNames = gateway.listLocalWorkspaces().map { it.name.lowercase() }.toSet()
-        var candidateName = "$manifestName (Restored)"
-        var idx = 2
-        while (candidateName.lowercase() in existingNames) {
-            candidateName = "$manifestName (Restored $idx)"
-            idx++
-        }
-
-        val restoredWs = gateway.createLocalWorkspace(candidateName)
-        val colMap = mutableMapOf<String, String>()
-        for (i in 0 until rawCollections.length()) {
-            val c = rawCollections.getJSONObject(i)
-            val created = gateway.createCollection(c.optString("name", "Imported"), null)
-            colMap[c.getString("id")] = created.id
-        }
-        val tagMap = mutableMapOf<String, String>()
-        for (i in 0 until rawTags.length()) {
-            val t = rawTags.getJSONObject(i)
-            val created = gateway.createTag(t.optString("name", "tag"), t.optString("color", "blue"))
-            tagMap[t.getString("id")] = created.id
-        }
-        rawNotes.forEach { n ->
-            val created = gateway.createNote(n.optString("title", "Restored Note"), null)
-            var latestRev = created.revision
-            val saved = gateway.saveNote(
-                created.id,
-                latestRev,
-                UUID.randomUUID().toString(),
-                1L,
-                UUID.randomUUID().toString(),
-                n.optString("title", "Restored Note"),
-                n.optJSONObject("content") ?: JSONObject().put("type", "doc"),
-            )
-            if (saved is com.vaultor.next.gateway.SaveOutcome.Saved) {
+        require("collections.json" in entryNames && "tags.json" in entryNames) { "Backup is incomplete." }
+        val info = requireNotNull(manifest) { "Missing backup manifest." }
+        require(info.optString("format") == "vaultor-android-next-portable-v1") { "Unsupported backup format." }
+        require(info.optInt("noteCount", -1) == rawNotes.size &&
+            info.optInt("collectionCount", -1) == rawCollections.length()) { "Backup is incomplete." }
+        val ordered = parentFirstCollections(rawCollections)
+        val sourceName = info.optString("workspaceName", preferredBaseName).ifBlank { preferredBaseName }
+        val restoredWs = gateway.restoreNewWorkspace(sourceName) { target ->
+            val colMap = mutableMapOf<String, String>()
+            for (collection in ordered) {
+                val parent = if (collection.isNull("parentId")) null else colMap.getValue(collection.getString("parentId"))
+                val created = target.createCollection(collection.getString("name"), parent)
+                colMap[collection.getString("id")] = created.id
+            }
+            val tagMap = mutableMapOf<String, String>()
+            for (i in 0 until rawTags.length()) {
+                val t = rawTags.getJSONObject(i)
+                val created = target.createTag(t.optString("name", "tag"), t.optString("color", "blue"))
+                tagMap[t.getString("id")] = created.id
+            }
+            rawNotes.forEach { n ->
+                val created = target.createNote(n.optString("title", "Restored Note"), null)
+                var latestRev = created.revision
+                val saved = target.saveNote(
+                    created.id,
+                    latestRev,
+                    UUID.randomUUID().toString(),
+                    1L,
+                    UUID.randomUUID().toString(),
+                    n.optString("title", "Restored Note"),
+                    n.getJSONObject("content"),
+                )
+                check(saved is SaveOutcome.Saved) { "Could not restore a note." }
                 latestRev = saved.revision
-            }
-            if (n.optBoolean("pinned", false)) {
-                gateway.setPinned(created.id, latestRev, true)
-                latestRev++
-            }
-            val cIds = n.optJSONArray("collectionIds")
-            if (cIds != null) {
-                for (j in 0 until cIds.length()) {
-                    colMap[cIds.getString(j)]?.let { mapped ->
-                        gateway.setMembership(created.id, latestRev, mapped, true)
+                if (n.optBoolean("pinned", false)) {
+                    target.setPinned(created.id, latestRev, true)
+                    latestRev++
+                }
+                val cIds = n.optJSONArray("collectionIds")
+                if (cIds != null) {
+                    for (j in 0 until cIds.length()) {
+                        target.setMembership(created.id, latestRev, colMap.getValue(cIds.getString(j)), true)
                     }
                 }
-            }
-            val tIds = n.optJSONArray("tagIds")
-            if (tIds != null) {
-                for (j in 0 until tIds.length()) {
-                    tagMap[tIds.getString(j)]?.let { mapped ->
-                        gateway.setTag(created.id, latestRev, mapped, true)
+                val tIds = n.optJSONArray("tagIds")
+                if (tIds != null) {
+                    for (j in 0 until tIds.length()) {
+                        target.setTag(created.id, latestRev, tagMap.getValue(tIds.getString(j)), true)
                     }
                 }
             }

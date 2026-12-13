@@ -4,7 +4,8 @@
   "baselineRefs": {
     "windowsRelease": "v0.29.4 (dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85)",
     "androidRelease": "android/v0.1.0-alpha.29 (f164eba31da75ea0d3f71bfa83f508d2bd49f8ce)",
-    "integrationBranch": "antigravity/vaultor-android-next"
+    "integrationBranch": "codex/vaultor-android-next",
+    "androidHandoff": "antigravity/vaultor-android-next (a15b3fce32bca4f9a1a85380363f0928af1836cc)"
   },
   "releaseGateRule": "Do not claim desktop replacement parity until every mandatory row passes or has an owner-approved named platform exception.",
   "summary": {
@@ -627,8 +628,8 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A8",
-      "evidence": [],
-      "gap": "Need full local/hosted workspace archive export, restore-as-new, and reviewed merge."
+      "evidence": ["Android Next portable v1 note ZIP. JVM collection-order and staged-publication tests. Android JNI restore test pending."],
+      "gap": "Local active notes, nested collections, memberships, tags and note pins have a portable path. Attached media/file bytes, complete archive fidelity, hosted archives, reviewed merge and Android runtime qualification remain open."
     },
     {
       "id": "file-preview",

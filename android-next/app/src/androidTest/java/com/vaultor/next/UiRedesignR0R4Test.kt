@@ -503,6 +503,10 @@ class UiRedesignR0R4Test {
             val restored = WorkspaceArchiveManager.restoreAsNewWorkspace(gw, ByteArrayInputStream(zipBytes))
             assertTrue(restored.workspace.name.contains("Restored"))
             assertNotEquals(srcWs.id, restored.workspace.id)
+            assertEquals(srcWs.id, gw.activeWorkspace?.id)
+            gw.openWorkspace(restored.workspace)
+            val collections = gw.listCollections().associateBy { it.name }
+            assertEquals(collections.getValue("Architecture").id, collections.getValue("Security").parentId)
             assertEquals(6, restored.noteCount)
             assertEquals(6, gw.queryHighlights("", emptyList(), null).items.size)
         } finally {

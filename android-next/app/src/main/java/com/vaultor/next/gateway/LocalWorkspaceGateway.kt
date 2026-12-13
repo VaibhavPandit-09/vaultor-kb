@@ -4,12 +4,18 @@ import com.vaultor.next.nativebridge.VaultorRust
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import com.vaultor.next.storage.publishArchiveWorkspace
 
 /** Direct in-process Rust/SQLite gateway for device-owned Vaultor Next workspaces. */
 class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
     private var handle: Long = 0L
     override var activeWorkspace: WorkspaceDescriptor? = null
         private set
+
+    fun <T> withIndependentSession(block: (LocalWorkspaceGateway) -> T): T {
+        val session = LocalWorkspaceGateway(baseDir)
+        return try { block(session) } finally { session.close() }
+    }
 
     fun listLocalWorkspaces(): List<WorkspaceDescriptor> {
         val dirs = baseDir.listFiles { f -> f.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
@@ -24,8 +30,10 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
         }
     }
 
+    private fun cleanFolderName(name: String) = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "-").ifBlank { "Workspace" }
+
     fun createLocalWorkspace(name: String): WorkspaceDescriptor {
-        val clean = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "-").ifBlank { "Workspace" }
+        val clean = cleanFolderName(name)
         val desc = WorkspaceDescriptor(
             id = "local:$clean",
             name = clean,
@@ -34,6 +42,19 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
         )
         openWorkspace(desc)
         return activeWorkspace ?: desc
+    }
+
+    fun restoreNewWorkspace(sourceName: String, populate: (LocalWorkspaceGateway) -> Unit): WorkspaceDescriptor {
+        val name = publishArchiveWorkspace(baseDir, cleanFolderName(sourceName)) { staging ->
+            val session = LocalWorkspaceGateway(staging)
+            try {
+                session.createLocalWorkspace("data")
+                populate(session)
+            } finally {
+                session.close()
+            }
+        }
+        return WorkspaceDescriptor("local:$name", name, false, localFolder = name)
     }
 
     @Synchronized
@@ -61,14 +82,18 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
         return VaultorRust.unwrapOk(VaultorRust.nativeWorkspaceRequest(handle, req.toString()))
     }
 
-    override fun listNotes(filter: ResourceFilter): List<NoteSummary> {
+    override fun listNotes(filter: ResourceFilter): List<NoteSummary> = listNotes(filter, 2000)
+
+    internal fun listBackupNotes(): List<NoteSummary> = listNotes(ResourceFilter(), Int.MAX_VALUE)
+
+    private fun listNotes(filter: ResourceFilter, maximum: Int): List<NoteSummary> {
         val out = mutableListOf<NoteSummary>()
         var cursor: Any = JSONObject.NULL
         val useList = filter.query.isBlank() &&
             filter.view == LibraryView.All &&
             filter.tagId == null
         val order = if (filter.query.isNotBlank()) "match" else "updated"
-        while (out.size < 2000) {
+        while (out.size < maximum) {
             val req = if (useList) {
                 JSONObject()
                     .put("kind", "list")
