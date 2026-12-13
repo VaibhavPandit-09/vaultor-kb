@@ -40,6 +40,7 @@ The [Windows Next 0.28.0 candidate](desktop/releases/v0.28.0.md) records the pla
 ## Native desktop initiative
 
 - [Windows workspace and editor UX v2](desktop/windows-ux-v2/README.md) tracks the released baseline, inspector design and qualification.
+- [Windows editor conversion](desktop/EDITOR-CONVERSION.md) tracks selection conversions, qualification and later conversion stages.
 
 - [Vaultor Next migration tracker](plans/VAULTOR-NEXT.md): experimental Windows Tauri/Rust/SQLite foundation, build/run and deferred scope; [benchmark records](../benchmarks/tauri-rust/README.md) own comparisons. Published Electron releases remain separate.
 

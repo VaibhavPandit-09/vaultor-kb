@@ -1549,3 +1549,7 @@ Writing review emphasizes the exact verified editor range with a local ProseMirr
 ### 2026-12-13 — Windows UX v2 release source
 
 Windows Next 0.30.0 packages the W0–W5 workspace, Writing, Highlights, formatting and popup changes. The Windows version metadata is synchronized. The bundled What's New text and GitHub release body use identical plain text. Reviewed the Next foundation Help and catalogue against the 0.29.4 delta. Their existing inspector, Writing, Highlights, formatting and menu guidance covers this release, and the Help content version remains unchanged. The milestone ledger holds Windows qualification separately from physical accessibility and display checks. The Mac handoff requires native build and verification.
+
+### 2026-12-13 — Managed-note selection conversion
+
+The Windows editor offers Convert to through shared toolbar and context menu actions. Its ProseMirror planner uses explicit line breaks, paragraph boundaries and the actual schema. Exact fragments preserve marks and surrounding prose. Existing list conversions keep nested and multiline content, split untouched list items into their original list type, and confirm checked-state or custom-number loss. Headings and quotes have explicit whole-block scope. Unsupported mixed structures and stale or composing selections are refused. The scoped edit participates in shared Undo and the ordinary save journal, with no Rust or source-format changes. Help and the [conversion acceptance ledger](desktop/EDITOR-CONVERSION.md) document the entry points and later stages.

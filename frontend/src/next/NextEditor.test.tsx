@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { beforeAll,expect, it, vi } from 'vitest';
-import type { Editor } from '@tiptap/core';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { afterEach,beforeAll,expect, it, vi } from 'vitest';
+import type { Editor, JSONContent } from '@tiptap/core';
 import { EscapeManagerProvider } from '../lib/escape/EscapeManagerProvider';
 import { SharedNoteDocuments } from '../lib/sharedNoteDocuments';
 import NextEditor from './NextEditor';
@@ -9,6 +9,7 @@ import {beginManagedHighlight,rememberColor} from './editorColors';
 import {resourceLinkPluginKey} from '../components/editor/ResourceLinkDefinition';
 import {captureImportTarget} from '../lib/importTarget';
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
+afterEach(cleanup);
 // jsdom has no text layout; these tests assert editor state,not popup geometry.
 beforeAll(()=>Object.defineProperties(Range.prototype,{getClientRects:{configurable:true,value:()=>[]},getBoundingClientRect:{configurable:true,value:()=>new DOMRect(0,0,1,16)}}));
 
@@ -69,7 +70,7 @@ it('uses the original resource chip for ordinary journey navigation and modified
 it('reopens contextual formatting when the same text is selected again after Escape',async()=>{
  const documents=new SharedNoteDocuments();let editor!:Editor;const prepare=documents.prepare.bind(documents);vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
  const note={id:'reselect',title:'Reselect',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Hello world'}]}]}};
- const mounted=render(<EscapeManagerProvider><div className="next-document"><div className="next-note-bar"/><NextEditor note={note} documents={documents} changed={()=>{}} locked={false} pane={0}/></div></EscapeManagerProvider>);await waitFor(()=>expect(editor?.isInitialized).toBe(true));act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});await waitFor(()=>expect(mounted.container.querySelector('[data-selection=true]')).toBeTruthy());fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(mounted.container.querySelector('[data-selection=true]')).toBeNull());act(()=>{editor.commands.setTextSelection(3);editor.commands.setTextSelection({from:1,to:6});});await waitFor(()=>expect(mounted.container.querySelector('[data-selection=true]')).toBeTruthy());mounted.unmount();
+ const mounted=render(<EscapeManagerProvider><div className="next-document"><div className="next-note-bar"/><NextEditor note={note} documents={documents} changed={()=>{}} locked={false} pane={0}/></div></EscapeManagerProvider>);await waitFor(()=>expect(editor?.isInitialized).toBe(true));act(()=>{editor.view.focus();editor.isFocused=false;editor.commands.setTextSelection({from:1,to:6});});await waitFor(()=>expect(mounted.container.querySelector('[data-selection=true]')).toBeTruthy());fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(mounted.container.querySelector('[data-selection=true]')).toBeNull());act(()=>{editor.commands.setTextSelection(3);editor.commands.setTextSelection({from:1,to:6});});await waitFor(()=>expect(mounted.container.querySelector('[data-selection=true]')).toBeTruthy());mounted.unmount();
 });
 
 it.each([false,true])('pastes Vaultor clipboard text literally into code and shares Undo (inside table %s)',async inTable=>{
@@ -311,4 +312,185 @@ it('starts a slash highlight using the same managed color and identity contract'
    expect.objectContaining({type:'highlight',attrs:expect.objectContaining({color:'green',id:expect.any(String),createdAt:expect.any(String)})}),
   ]);
  }finally{mounted.unmount();}
+});
+
+it('converts existing selected hard-break lines and keeps surrounding prose',async()=>{
+ const documents=new SharedNoteDocuments();let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const original={type:'doc',content:[{type:'paragraph',content:[
+  {type:'text',text:'Keep alpha'},{type:'hardBreak'},{type:'text',text:'bravo end'}
+ ]}]};
+ const view=render(<EscapeManagerProvider><NextEditor note={{id:'conversion',title:'Existing lines',revision:1,content:original}} documents={documents} changed={()=>{}} locked={false} pane={0} dockedFormatting/></EscapeManagerProvider>);
+ await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:6,to:17});});
+ const more=await view.findByRole('button',{name:'More formatting actions'});
+ fireEvent.click(more);
+ fireEvent.click(await view.findByRole('menuitem',{name:'Numbered list'}));
+ expect(editor.state.doc.firstChild?.textContent).toBe('Keep ');
+ expect(editor.state.doc.child(1).type.name).toBe('orderedList');
+ expect(editor.state.doc.child(1).content.content.map(item=>item.textContent)).toEqual(['alpha','bravo']);
+ expect(editor.state.doc.child(2).textContent).toBe(' end');
+ act(()=>editor.commands.undo());
+ expect(editor.state.doc.firstChild?.toJSON()).toEqual(original.content[0]);
+ act(()=>editor.commands.redo());
+ expect(editor.state.doc.child(1).childCount).toBe(2);
+});
+
+async function mountConversionFixture(content:JSONContent){
+ const documents=new SharedNoteDocuments();let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'converted-selection',title:'Conversion',revision:1,content};
+ const view=render(<EscapeManagerProvider><NextEditor note={note} documents={documents} changed={()=>{}} locked={false} pane={0} dockedFormatting/></EscapeManagerProvider>);
+ await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+ const select=(from:number,to:number)=>act(()=>{editor.view.focus();editor.commands.setTextSelection({from,to});});
+ const menu=async()=>{
+   fireEvent.click(within(view.container).getByRole('button',{name:'Convert to'}));
+   return within(await view.findByRole('menu',{name:'Convert to'}));
+ };
+ return {view,editor,note,select,menu};
+}
+
+it('uses keyboard and right-click conversion without deriving lines from visual wrapping',async()=>{
+ const paragraph={type:'paragraph',content:[{type:'text',text:'One long marked paragraph that can wrap at a narrow width.',
+  marks:[{type:'bold'},{type:'link',attrs:{href:'https://example.invalid'}},
+    {type:'highlight',attrs:{id:'saved',color:'green'}},{type:'textStyle',attrs:{color:'red'}}]}]};
+ const {view,editor,select}=await mountConversionFixture({type:'doc',content:[paragraph]});
+ select(1,1+editor.state.doc.firstChild!.content.size);
+ fireEvent.keyDown(editor.view.dom,{key:'F10',shiftKey:true});
+ let popup=await view.findByRole('menu',{name:'Convert to'});
+ expect(within(popup).getByRole('menuitem',{name:'Split explicit lines'})).toHaveProperty('disabled',true);
+ fireEvent.keyDown(document,{key:'Escape'});
+ await waitFor(()=>expect(view.queryByRole('menu',{name:'Convert to'})).toBeNull());
+ expect(document.activeElement).toBe(editor.view.dom);
+ fireEvent.contextMenu(editor.view.dom);
+ popup=await view.findByRole('menu',{name:'Convert to'});
+ const numbered=within(popup).getByRole('menuitem',{name:'Numbered list'});
+ numbered.focus();
+ fireEvent.keyDown(numbered,{key:'ArrowDown'});
+ const bullets=within(popup).getByRole('menuitem',{name:'Bulleted list'});
+ expect(document.activeElement).toBe(bullets);
+ fireEvent.click(bullets);
+ const list=editor.state.doc.firstChild!;
+ expect(list.type.name).toBe('bulletList');
+ expect(list.childCount).toBe(1);
+ const inline=list.firstChild!.firstChild!.firstChild!;
+ expect(inline.marks.map(mark=>mark.type.name)).toEqual(expect.arrayContaining(['bold','link','highlight','textStyle']));
+ expect(inline.marks.find(mark=>mark.type.name==='highlight')?.attrs.id).toBe('saved');
+ expect(editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to)).toBe(inline.text);
+ expect(document.activeElement).toBe(editor.view.dom);
+ const committed=editor.getJSON();
+ view.unmount();
+ const reopened=await mountConversionFixture(committed);
+ expect(reopened.editor.state.doc.firstChild!.toJSON()).toEqual(list.toJSON());
+ reopened.view.unmount();
+});
+
+it('converts only touched list items and protects multiline content, nesting and checked states',async()=>{
+ const p=(text:string)=>({type:'paragraph',content:[{type:'text',text}]});
+ const nested={type:'bulletList',content:[{type:'listItem',content:[p('nested item')]}]};
+ const item=(text:string,checked=false)=>({type:'taskItem',attrs:{checked},content:[p(text)]});
+ const middle={...item('unused',true),content:[{type:'paragraph',content:[
+   {type:'text',text:'first line'},{type:'hardBreak'},{type:'text',text:'second line'},
+ ]},nested]};
+ const content={type:'doc',content:[{type:'taskList',content:[item('before'),middle,item('after',true)]}]};
+ const {view,editor,select,menu}=await mountConversionFixture(content);
+ let from=0;
+ editor.state.doc.descendants((node,pos)=>{if(node.text==='first line')from=pos;});
+ select(from,from+5);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Numbered list'}));
+ let confirm=await view.findByRole('dialog',{name:'Confirm conversion'});
+ expect(confirm.textContent).toContain('Checked states');
+ fireEvent.click(within(confirm).getByRole('button',{name:'Cancel'}));
+ expect(editor.state.doc.firstChild!.childCount).toBe(3);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Numbered list'}));
+ confirm=await view.findByRole('dialog',{name:'Confirm conversion'});
+ fireEvent.click(within(confirm).getByRole('button',{name:'Convert'}));
+ const doc=editor.state.doc;
+ expect([doc.child(0).type.name,doc.child(1).type.name,doc.child(2).type.name]).toEqual(['taskList','orderedList','taskList']);
+ expect(doc.child(0).firstChild?.textContent).toBe('before');
+ expect(doc.child(1).firstChild?.firstChild?.child(1).type.name).toBe('hardBreak');
+ expect(doc.child(1).firstChild?.lastChild?.toJSON()).toEqual(nested);
+ expect(doc.child(2).firstChild?.attrs.checked).toBe(true);
+ expect(doc.textBetween(editor.state.selection.from,editor.state.selection.to)).toBe('first');
+ act(()=>editor.commands.undo());
+ expect(editor.state.doc.firstChild!.child(1).attrs.checked).toBe(true);
+ act(()=>editor.commands.redo());
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'List to paragraphs'}));
+ expect(editor.state.doc.child(1).type.name).toBe('paragraph');
+ expect(editor.state.doc.child(2).toJSON()).toEqual(nested);
+ view.unmount();
+});
+
+it('handles partial paragraphs, ignores blank selected lines and rejects mixed containers',async()=>{
+ const p=(text:string)=>({type:'paragraph',content:text?[{type:'text',text}]:[]});
+ const {view,editor,select,menu}=await mountConversionFixture({type:'doc',content:[p('Keep one'),p(''),p('two end')]});
+ select(6,16);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Checklist'}));
+ expect(editor.state.doc.child(0).textContent).toBe('Keep ');
+ expect(editor.state.doc.child(1).type.name).toBe('taskList');
+ expect(editor.state.doc.child(1).content.content.map(item=>item.textContent)).toEqual(['one','two']);
+ expect(editor.state.doc.child(2).textContent).toBe(' end');
+ select(2,editor.state.doc.content.size-2);
+ expect((await menu()).getByRole('menuitem',{name:'Numbered list'})).toHaveProperty('disabled',true);
+ view.unmount();
+});
+
+it('makes heading and quote scope explicit and splits or joins only explicit lines',async()=>{
+ const {view,editor,select,menu}=await mountConversionFixture({type:'doc',content:[{type:'paragraph',content:[
+   {type:'text',text:'Keep one'},{type:'hardBreak'},{type:'text',text:'two end'},
+ ]}]});
+ select(6,13);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Split explicit lines'}));
+ expect(editor.state.doc.child(0).textContent).toBe('Keep one');
+ expect(editor.state.doc.child(1).textContent).toBe('two end');
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Join selected lines'}));
+ expect(editor.state.doc.firstChild!.textContent).toBe('Keep one two end');
+ select(6,9);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Heading 2 (whole blocks)'}));
+ expect(editor.state.doc.firstChild?.attrs.level).toBe(2);
+ expect(editor.state.doc.firstChild?.textContent).toBe('Keep one two end');
+ expect(editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to)).toBe('one');
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Quote (whole blocks)'}));
+ expect(editor.state.doc.firstChild?.type.name).toBe('blockquote');
+ expect(editor.state.doc.firstChild?.firstChild?.attrs.level).toBe(2);
+ view.unmount();
+});
+
+it('keeps unselected ordered-list numbering and refuses a stale confirmation',async()=>{
+ const item=(text:string)=>({type:'listItem',content:[{type:'paragraph',content:[{type:'text',text}]}]});
+ const content={type:'doc',content:[{type:'orderedList',attrs:{start:7},content:[item('first'),item('second'),item('third')]}]};
+ const {view,editor,select,menu}=await mountConversionFixture(content);
+ const at=(text:string)=>{
+   let position=0;
+   editor.state.doc.descendants((node,pos)=>{if(node.text===text)position=pos;});
+   return position;
+ };
+ select(at('second'),at('second')+6);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Bulleted list'}));
+ expect(editor.state.doc.child(0).attrs.start).toBe(7);
+ expect(editor.state.doc.child(2).attrs.start).toBe(9);
+ expect(editor.state.doc.child(2).textContent).toBe('third');
+ select(at('first'),at('first')+5);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Checklist'}));
+ const confirmation=await view.findByRole('dialog',{name:'Confirm conversion'});
+ act(()=>editor.commands.setTextSelection(at('third')));
+ const unchanged=editor.getJSON();
+ fireEvent.click(within(confirmation).getByRole('button',{name:'Convert'}));
+ expect(editor.getJSON()).toEqual(unchanged);
+ expect(view.getByRole('alert').textContent).toContain('selection changed');
+ view.unmount();
+});
+
+it('converts literal line endings in a prose text node without folding its marks',async()=>{
+ const value='first\r\n\nsecond';
+ const content={type:'doc',content:[{type:'paragraph',content:[{type:'text',text:value,marks:[{type:'italic'}]}]}]};
+ const {view,editor,select,menu}=await mountConversionFixture(content);
+ select(1,1+editor.state.doc.firstChild!.content.size);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Numbered list'}));
+ const items=editor.state.doc.firstChild!.content.content;
+ expect(items.map(item=>item.textContent)).toEqual(['first','second']);
+ expect(items.every(item=>item.firstChild!.firstChild!.marks[0].type.name==='italic')).toBe(true);
+ view.unmount();
 });

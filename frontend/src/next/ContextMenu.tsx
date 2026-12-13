@@ -8,7 +8,7 @@ import {moveActionMenuFocus,useActionMenuSize} from '../lib/actionMenu';
 import { useAnchoredPortalPosition } from '../lib/useAnchoredPortalPosition';
 import type { LucideIcon } from 'lucide-react';
 export type ContextAction = { label: string; run: () => void; disabled?: boolean; icon?: LucideIcon; separator?: boolean; hint?: string };
-export type ContextRequest = { x: number; y: number; source: HTMLElement; anchor?: HTMLElement; scope: string; label: string; actions: ContextAction[] };
+export type ContextRequest = { x: number; y: number; source: HTMLElement; anchor?: HTMLElement; scope: string; label: string; showLabel?: boolean; actions: ContextAction[] };
 export default function ContextMenu({ request, dismiss }: { request: ContextRequest; dismiss: () => void }) {
   const panel=useRef<HTMLDivElement>(null),source=useRef<HTMLElement|null>(request.source);
   const anchor=useMemo(()=>({current:request.anchor??null}),[request.anchor]);
@@ -41,5 +41,5 @@ export default function ContextMenu({ request, dismiss }: { request: ContextRequ
     if(shortcut){event.preventDefault();event.stopPropagation();shortcut.click();return;}
     if(event.key==='Tab'){close();return;}
     moveActionMenuFocus(event);
-  }}>{request.actions.map((action,index)=><div key={action.label}>{action.separator&&index>0&&<MenuSeparator/>}<MenuAction role="menuitem" disabled={action.disabled} icon={action.icon} hint={action.hint} onClick={()=>{close();action.run();}}>{action.label}</MenuAction></div>)}</div>,document.body);
+  }}>{request.showLabel&&<div role="presentation" className="px-2 py-1 text-xs font-semibold">{request.label}</div>}{request.actions.map((action,index)=><div key={action.label}>{action.separator&&index>0&&<MenuSeparator/>}<MenuAction role="menuitem" disabled={action.disabled} icon={action.icon} hint={action.hint} onClick={()=>{close();action.run();}}>{action.label}</MenuAction></div>)}</div>,document.body);
 }

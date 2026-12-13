@@ -23,6 +23,13 @@ import {invoke} from '@tauri-apps/api/core';
 import {showTransfer} from './transfers';
 import AppModal from '../components/modals/AppModal';
 import type {RefObject} from 'react';
+import ContextMenu,{type ContextAction,type ContextRequest} from './ContextMenu';
+import {applyConversion,conversionActions,planConversion} from './editorConversion';
+type ConversionKind=(typeof conversionActions)[number]['kind'];
+function ConversionItems({editor,choose}:{editor:Editor;choose:(kind:ConversionKind)=>void}){
+ return conversionActions.map(({kind,label})=><MenuAction key={kind} disabled={!planConversion(editor.state,kind)}
+   onClick={()=>choose(kind)}>{label}</MenuAction>);
+}
 const noop=()=>{};
 const tableOutput:TableOutput={copy:text=>native('clipboardWrite',null,text),saveCsv:async(text,scope)=>await invoke<boolean>('save_table_csv',{text,visible:scope==='visible'})?'saved':'cancelled'};
 const service={upload:true,search:findResources,create:async(title:string)=>{const note=await command<Note>({kind:'createNote',title,collection:null});return {id:note.id,title:note.title,type:'note' as const,virtual:false};}};
@@ -97,7 +104,7 @@ export default function EditorControls({active,editor,container,noteId,openResou
  useEscapeLayer({active:!!slash||!!resource,priority:350,close,restoreFocusOnEscape:false});
  useEffect(()=>{const update=({transaction}: {transaction: Transaction})=>{const s=slashCommandPluginKey.getState(editor.state)as SlashCommandState,r=resourceLinkPluginKey.getState(editor.state)as ResourceLinkState;const active=s?.active||r?.active;const key=(s?.active?'slash:'+s.query:r?.active?'link:'+r.query:'');if(lastQuery.current!==key){lastQuery.current=key;selectedRef.current=0;setSelected(0);}
  if(s?.navigateDirection){selectedRef.current=(selectedRef.current+(s.navigateDirection==='down'?1:-1)+Math.max(count.current,1))%Math.max(count.current,1);setSelected(selectedRef.current);editor.view.dispatch(editor.state.tr.setMeta(slashCommandPluginKey,{navigateDirection:null}));return;}
- setSlash(old=>s?.active?s:old?null:old);setResource(old=>r?.active?r:old?null:old);if(!active){const selectionKey=editor.state.selection.from+':'+editor.state.selection.to;if(dismissedSelection.current&&dismissedSelection.current!==selectionKey)dismissedSelection.current='';const selected=editor.state.selection instanceof TextSelection&&!editor.state.selection.empty&&!editor.isActive('codeBlock')&&(editor.isFocused||Boolean(slot.current?.querySelector('.next-editor-tools [aria-expanded=true]')));setFormat(selected&&dismissedSelection.current!==editor.state.selection.from+':'+editor.state.selection.to);const appearance=['bold','italic','underline','strike','code'].map(mark=>editor.isActive(mark));
+ setSlash(old=>s?.active?s:old?null:old);setResource(old=>r?.active?r:old?null:old);if(!active){const selectionKey=editor.state.selection.from+':'+editor.state.selection.to;if(dismissedSelection.current&&dismissedSelection.current!==selectionKey)dismissedSelection.current='';const selected=editor.state.selection instanceof TextSelection&&!editor.state.selection.empty&&!editor.isActive('codeBlock')&&(editor.view.hasFocus()||Boolean(slot.current?.querySelector('.next-editor-tools [aria-expanded=true]')));setFormat(selected&&dismissedSelection.current!==editor.state.selection.from+':'+editor.state.selection.to);const appearance=['bold','italic','underline','strike','code'].map(mark=>editor.isActive(mark));
  const selection=editor.state.selection;
  const heading=editor.getAttributes('heading').level??0;
  const colors=[editor.getAttributes('highlight').color,editor.getAttributes('textStyle').color];
@@ -128,6 +135,65 @@ export default function EditorControls({active,editor,container,noteId,openResou
  useLayoutEffect(()=>{if(!format)return;let frame=0;const place=()=>{frame=0;const anchor=slot.current,panel=anchor?.querySelector<HTMLElement>('.next-editor-tools'),viewport=anchor?.closest('.journey-viewport');if(!anchor||!panel||!viewport||editor.isDestroyed)return;const a=anchor.getBoundingClientRect(),v=viewport.getBoundingClientRect(),c=editor.view.coordsAtPos(editor.state.selection.from),scale=anchor.clientWidth?a.width/anchor.clientWidth:1,width=panel.offsetWidth*scale,height=panel.offsetHeight*scale;const left=Math.max(v.left+8,Math.min(v.right-width-8,c.left)),minTop=Math.max(8,v.top+8),maxTop=Math.min(innerHeight-8,v.bottom-8)-height;let top=c.top-height-8;if(top<minTop)top=c.bottom+8;top=Math.max(minTop,Math.min(maxTop,top));const x=(left-a.left)/(scale||1),y=(top-a.top)/(scale||1);setFormatOffset(old=>old.x===x&&old.y===y?old:{x,y});};const schedule=()=>{if(!frame)frame=requestAnimationFrame(place);};place();document.addEventListener('scroll',schedule,true);window.addEventListener('resize',schedule);const observer=new ResizeObserver(schedule);if(slot.current?.firstElementChild)observer.observe(slot.current.firstElementChild);return()=>{cancelAnimationFrame(frame);observer.disconnect();document.removeEventListener('scroll',schedule,true);window.removeEventListener('resize',schedule);};},[format,editor]);
  const unavailable=disabled||!editor.isEditable;
  const editable=()=>!disabled&&editor.isEditable&&!editor.view.composing;
+ const [conversionMenu,setConversionMenu]=useState<ContextRequest>();
+ const [conversionWarning,setConversionWarning]=useState<{message:string;apply:()=>void}>();
+ const conversionEditable=managed&&active&&!unavailable;
+ const convert=useCallback((kind:ConversionKind,expected=editor.state)=>{
+   if(!conversionEditable||editor.isDestroyed||!editor.isEditable||editor.view.composing)return;
+   const current=editor.state;
+   if(current.doc!==expected.doc||!current.selection.eq(expected.selection)){
+     setError('The selection changed. Select the text again to convert it.');return;
+   }
+   const plan=planConversion(current,kind);
+   if(!plan){setError('This selection does not support that conversion.');return;}
+   const apply=()=>{
+     if(editor.isDestroyed||!editor.isEditable||editor.view.composing)return;
+     if(editor.state.doc!==current.doc||!editor.state.selection.eq(current.selection)){
+       setError('The selection changed. Select the text again to convert it.');return;
+     }
+     if(applyConversion(editor,plan))setError('');
+   };
+   if(plan.warning)setConversionWarning({message:plan.warning,apply});
+   else apply();
+ },[editor,conversionEditable]);
+ const closeConversionMenu=useCallback(()=>setConversionMenu(undefined),[]);
+ useEffect(()=>{
+   if(!conversionEditable)return;
+   const owner=editor.view.dom;
+   const open=(event:MouseEvent|KeyboardEvent)=>{
+     if(event.defaultPrevented||editor.view.composing||event instanceof MouseEvent&&event.shiftKey)return;
+     const keyboard=event instanceof KeyboardEvent;
+     if(keyboard&&(event.isComposing||!(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey))))return;
+     const state=editor.state;
+     if(!(state.selection instanceof TextSelection)||state.selection.empty)return;
+     if(!keyboard&&(event.clientX||event.clientY)){
+       const position=editor.view.posAtCoords({left:event.clientX,top:event.clientY})?.pos;
+       if(position===undefined||position<state.selection.from||position>state.selection.to)return;
+     }
+     const actions:ContextAction[]=conversionActions.map(({kind,label})=>({
+       label,disabled:!planConversion(state,kind),run:()=>convert(kind,state),
+     }));
+     if(actions.every(action=>action.disabled))return;
+     event.preventDefault();event.stopPropagation();
+     const rect=keyboard?editor.view.coordsAtPos(state.selection.head):null;
+     for(const [label,command] of [['Copy','copy'],['Cut','cut'],['Paste','paste']] as const){
+       actions.push({label,separator:command==='copy',run:()=>{
+         if(editor.isDestroyed||!editor.isEditable||editor.view.composing)return;
+         if(editor.state.doc!==state.doc||!editor.state.selection.eq(state.selection)){
+           setError('The selection changed. Select the text again.');return;
+         }
+         editor.view.focus();
+         try{if(document.execCommand?.(command))return;}catch{/* Use the ordinary editor shortcut if the WebView blocks the command. */}
+         setError(`Use Ctrl+${command==='copy'?'C':command==='cut'?'X':'V'} in the editor to ${command}.`);
+       }});
+     }
+     setConversionMenu({x:rect?.left??(keyboard?0:event.clientX),y:rect?.bottom??(keyboard?0:event.clientY),
+       source:owner,scope:noteId,label:'Convert to',showLabel:true,actions});
+   };
+   owner.addEventListener('contextmenu',open);
+   owner.addEventListener('keydown',open);
+   return()=>{owner.removeEventListener('contextmenu',open);owner.removeEventListener('keydown',open);};
+ },[editor,noteId,convert,conversionEditable]);
  const controls=(dismiss?:()=>void)=>{
   const execute=(fn:()=>void)=>{
    if(!editable())return;
@@ -139,9 +205,16 @@ export default function EditorControls({active,editor,container,noteId,openResou
   const blockLabel=heading?'Heading '+heading:'Paragraph';
   const blockActions=[['Paragraph',()=>editor.commands.setParagraph()],
     ...([1,2,3,4,5,6] as const).map(level=>['Heading '+level,()=>editor.commands.setHeading({level})] as const)] as const;
+  const convertOrInsert=(kind:ConversionKind,insert:()=>boolean)=>{
+   if(!managed||editor.state.selection.empty||kind==='blockquote'&&editor.isActive('blockquote'))insert();
+   else if(kind!=='blockquote'&&editor.isActive(kind)&&!planConversion(editor.state,kind))convert('paragraphs');
+   else convert(kind);
+  };
   const moreActions=[
-   ['Bullet list',()=>editor.commands.toggleBulletList()],['Numbered list',()=>editor.commands.toggleOrderedList()],
-   ['Task list',()=>editor.commands.toggleTaskList()],['Quote',()=>editor.commands.toggleBlockquote()],
+   ['Bullet list',()=>convertOrInsert('bulletList',()=>editor.commands.toggleBulletList())],
+   ['Numbered list',()=>convertOrInsert('orderedList',()=>editor.commands.toggleOrderedList())],
+   ['Task list',()=>convertOrInsert('taskList',()=>editor.commands.toggleTaskList())],
+   ['Quote',()=>convertOrInsert('blockquote',()=>editor.commands.toggleBlockquote())],
    ['Divider',()=>editor.commands.setHorizontalRule()],
    ['Table',()=>editor.commands.insertTable({rows:3,cols:3,withHeaderRow:true})],
    ['Code block',()=>editor.commands.toggleCodeBlock()],['Clear formatting',()=>editor.commands.unsetAllMarks()],
@@ -178,6 +251,10 @@ export default function EditorControls({active,editor,container,noteId,openResou
         const from=editor.state.selection.from;
         activateResourceLinkSuggestion(editor.view,{from:from-2,to:from});
       })}><Link size={14}/></button>}
+   {managed&&<LibraryPopover label="Convert to" trigger={<><span>Convert to</span><ChevronDown size={13}/></>}
+     disabled={!conversionEditable||!(editor.state.selection instanceof TextSelection)||editor.state.selection.empty} menu align="start">
+    {close=><ConversionItems editor={editor} choose={kind=>{close();dismiss?.();convert(kind);}}/>}
+   </LibraryPopover>}
    <LibraryPopover label="More formatting actions" trigger={<><MoreHorizontal size={14}/><span>More</span></>}
      disabled={unavailable} menu>
     {close=><>{moreActions.map(([label,action])=><MenuAction key={label} onClick={()=>{close();execute(action);}}>{label}</MenuAction>)}
@@ -206,6 +283,12 @@ export default function EditorControls({active,editor,container,noteId,openResou
  return <><div ref={slot} className="next-editor-toolbar-slot" data-docked={docked}>
   {docked||format?controls():toolbarHost?createPortal(disclosure,toolbarHost):disclosure}
  </div>
+ {conversionEditable&&conversionMenu&&<ContextMenu request={conversionMenu} dismiss={closeConversionMenu}/>}
+ {conversionEditable&&conversionWarning&&createPortal(<AppModal open title="Confirm conversion" onClose={()=>setConversionWarning(undefined)}
+   footer={<><button type="button" onClick={()=>setConversionWarning(undefined)}>Cancel</button>
+     <button type="button" onClick={()=>{const {apply}=conversionWarning;setConversionWarning(undefined);apply();}}>Convert</button></>}>
+   <p>{conversionWarning.message} You can undo this conversion in the editor.</p>
+ </AppModal>,document.body)}
  {readingFile&&<p role="status">Reading editor file…</p>}
  {fileReview&&createPortal(<AppModal open title={fileReview.format==='table'?'Insert table':fileReview.pasted?'Review Markdown paste':'Insert Markdown'} onClose={closeFileReview} footer={<><button disabled={inserting} onClick={closeFileReview}>Cancel</button>{fileReview.pasted&&<button disabled={inserting} onClick={()=>insertReviewedFile(true)}>Paste as text</button>}<button disabled={inserting||!!fileReview.warning} onClick={()=>insertReviewedFile()}>Insert</button></>}>
    <p>{fileReview.format==='table'?fileReview.content[0].content?.length+' rows · '+fileReview.content[0].content?.[0].content?.length+' columns. The first row becomes headers.':fileReview.content.length+' editable blocks will be inserted.'}</p>
