@@ -1612,3 +1612,6 @@ The protected ARM64 build requires the authorized manifest address through `VAUL
 
 
 The first updater proof built both fixture APKs and passed the focused regression suite. Its Python entry point failed to import the shared emulator helper before launching Vaultor. The helper filename now matches its module name. A direct Python import check passed.
+
+
+In [job 151116078929](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49125461060/job/151116078929), the updater UI rejected an older build, a wrong APK digest, and a different APK signer. The valid APK verified and Vaultor opened Android’s install-source permission screen. The test stopped because that emulator exposes a checkable Settings row instead of a native Switch. Its extracted UI hierarchy identified the control. The test now selects the labelled checkable row and asserts that Android enabled it before invoking the installer.

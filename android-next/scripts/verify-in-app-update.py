@@ -27,6 +27,15 @@ def await_node(finder, description):
     raise AssertionError(f"Missing UI control: {description}")
 
 
+def can_install_toggle(node):
+    return (
+        node.get("package") == "com.android.settings"
+        and node.get("checkable") == "true"
+        and node.get("clickable") == "true"
+        and any(child.get("text") == "Allow from this source" for child in node.iter("node"))
+    )
+
+
 def tap_text(text):
     tap(wait_for("text", text))
 
@@ -120,19 +129,23 @@ def main(proof):
         wait_for("text", "APK verified. Ready for Android installer confirmation.")
         tap_text("Install verified update")
         toggle = await_node(
-            lambda node: node.get("package") == "com.android.settings" and node.get("class") == "android.widget.Switch",
+            can_install_toggle,
             "Android allow installs toggle",
         )
         if toggle.get("checked") != "true":
             tap(toggle)
+        await_node(lambda node: can_install_toggle(node) and node.get("checked") == "true", "enabled Android installs toggle")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         tap_text("Install verified update")
         confirm = await_node(
-            lambda node: node.get("package", "").split(".")[-1] == "packageinstaller"
-            and node.get("text", "").casefold() in ("update", "install"),
+            lambda node: node.get("package") in (
+                "com.android.packageinstaller", "com.google.android.packageinstaller",
+                "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+            ) and node.get("text", "").casefold() in ("update", "install"),
             "Android package installer confirmation",
         )
         assert version_code() == 40
+        ET.ElementTree(read_screen()).write("qualification/upgrade/android-consent.xml", encoding="utf-8")
         tap(confirm)
         deadline = time.monotonic() + 45
         while version_code() != 41 and time.monotonic() < deadline:
