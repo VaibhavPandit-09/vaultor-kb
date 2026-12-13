@@ -2,7 +2,7 @@ import {MenuAction} from '../components/MenuAction';
 import {useCallback,useContext,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal,flushSync} from 'react-dom';
 import type {Editor} from '@tiptap/core';
-import {TextSelection,type Transaction} from '@tiptap/pm/state';
+import {TextSelection,type EditorState,type Transaction} from '@tiptap/pm/state';
 import EditorImagePicker,{type ImagePickerRequest} from './EditorImagePicker';
 import {Bold,Italic,Underline,Strikethrough,Link,Undo,Redo,MoreHorizontal,ChevronDown} from 'lucide-react';
 import {EditorColors,beginManagedHighlight,canColorSelection,type ColorKind,type ColorPreferences} from './editorColors';
@@ -24,10 +24,19 @@ import {showTransfer} from './transfers';
 import AppModal from '../components/modals/AppModal';
 import type {RefObject} from 'react';
 import ContextMenu,{type ContextAction,type ContextRequest} from './ContextMenu';
-import {applyConversion,conversionActions,planConversion} from './editorConversion';
-type ConversionKind=(typeof conversionActions)[number]['kind'];
-function ConversionItems({editor,choose}:{editor:Editor;choose:(kind:ConversionKind)=>void}){
- return conversionActions.map(({kind,label})=><MenuAction key={kind} disabled={!planConversion(editor.state,kind)}
+import {applyConversion,conversionActions,planConversion,selectedTableText,planTableConversion,
+  planTextTransform,textTransforms,type Conversion,type ConversionPlan,type TextTransform} from './editorConversion';
+import TableConversionPreview from './TableConversionPreview';
+import type {parseTableText} from './editorFileContent';
+
+type EditorAction=Conversion|TextTransform|'textToTable';
+const conversions=[...conversionActions,{kind:'textToTable',label:'Text to table…'} as const];
+const isTextTransform=(kind:EditorAction):kind is TextTransform=>textTransforms.some(action=>action.kind===kind);
+const actionPlan=(state:EditorState,kind:EditorAction)=>kind==='textToTable'?null:
+ isTextTransform(kind)?planTextTransform(state,kind):planConversion(state,kind);
+const canApply=(state:EditorState,kind:EditorAction)=>kind==='textToTable'?Boolean(selectedTableText(state)):Boolean(actionPlan(state,kind));
+function ConversionItems({editor,choose,actions}:{editor:Editor;choose:(kind:EditorAction)=>void;actions:readonly {kind:EditorAction;label:string}[]}){
+ return actions.map(({kind,label})=><MenuAction key={kind} disabled={!canApply(editor.state,kind)}
    onClick={()=>choose(kind)}>{label}</MenuAction>);
 }
 const noop=()=>{};
@@ -137,29 +146,46 @@ export default function EditorControls({active,editor,container,noteId,openResou
  const editable=()=>!disabled&&editor.isEditable&&!editor.view.composing;
  const [conversionMenu,setConversionMenu]=useState<ContextRequest>();
  const [conversionWarning,setConversionWarning]=useState<{message:string;apply:()=>void}>();
+ const [tablePreview,setTablePreview]=useState<{source:string;state:EditorState}>();
  const conversionEditable=managed&&active&&!unavailable;
- const convert=useCallback((kind:ConversionKind,expected=editor.state)=>{
-   if(!conversionEditable||editor.isDestroyed||!editor.isEditable||editor.view.composing)return;
-   const current=editor.state;
-   if(current.doc!==expected.doc||!current.selection.eq(expected.selection)){
-     setError('The selection changed. Select the text again to convert it.');return;
+ const canUseSnapshot=useCallback((expected:EditorState)=>{
+   if(!conversionEditable||editor.isDestroyed||!editor.isEditable||editor.view.composing)return false;
+   if(editor.state.doc!==expected.doc||!editor.state.selection.eq(expected.selection)){
+     setError('The selection changed. Select the text again to convert it.');return false;
    }
-   const plan=planConversion(current,kind);
+   return true;
+ },[editor,conversionEditable]);
+ const applyPlan=useCallback((expected:EditorState,plan:ConversionPlan)=>{
+   if(canUseSnapshot(expected)&&applyConversion(editor,plan))setError('');
+ },[editor,canUseSnapshot]);
+ const convert=useCallback((kind:EditorAction,expected=editor.state)=>{
+   if(!canUseSnapshot(expected))return;
+   if(kind==='textToTable'){
+     const source=selectedTableText(expected);
+     if(source){setTablePreview({source,state:expected});return;}
+   }
+   const plan=actionPlan(expected,kind);
    if(!plan){setError('This selection does not support that conversion.');return;}
-   const apply=()=>{
-     if(editor.isDestroyed||!editor.isEditable||editor.view.composing)return;
-     if(editor.state.doc!==current.doc||!editor.state.selection.eq(current.selection)){
-       setError('The selection changed. Select the text again to convert it.');return;
-     }
-     if(applyConversion(editor,plan))setError('');
-   };
+   const apply=()=>applyPlan(expected,plan);
    if(plan.warning)setConversionWarning({message:plan.warning,apply});
    else apply();
- },[editor,conversionEditable]);
+ },[editor,canUseSnapshot,applyPlan]);
  const closeConversionMenu=useCallback(()=>setConversionMenu(undefined),[]);
  const closeConversionWarning=()=>{
    flushSync(()=>setConversionWarning(undefined));
    if(!editor.isDestroyed)editor.view.focus();
+ };
+ const closeTablePreview=()=>{
+   flushSync(()=>setTablePreview(undefined));
+   if(!editor.isDestroyed)editor.view.focus();
+ };
+ const acceptTablePreview=(preview:ReturnType<typeof parseTableText>,header:boolean)=>{
+   const expected=tablePreview?.state;
+   closeTablePreview();
+   if(!expected||!canUseSnapshot(expected))return;
+   const plan=planTableConversion(expected,preview.rows,preview.width,header);
+   if(plan)applyPlan(expected,plan);
+   else setError('This selection cannot be replaced by a table.');
  };
  useEffect(()=>{
    if(!conversionEditable)return;
@@ -169,14 +195,19 @@ export default function EditorControls({active,editor,container,noteId,openResou
      const keyboard=event instanceof KeyboardEvent;
      if(keyboard&&(event.isComposing||!(event.key==='ContextMenu'||(event.key==='F10'&&event.shiftKey))))return;
      const state=editor.state;
-     if(!(state.selection instanceof TextSelection)||state.selection.empty)return;
+     const selected=state.selection instanceof TextSelection&&!state.selection.empty;
+     if(!selected&&!canApply(state,'tableToTsv'))return;
      if(!keyboard&&(event.clientX||event.clientY)){
        const position=editor.view.posAtCoords({left:event.clientX,top:event.clientY})?.pos;
-       if(position===undefined||position<state.selection.from||position>state.selection.to)return;
+       if(position===undefined||(selected&&(position<state.selection.from||position>state.selection.to))||
+         (!selected&&state.doc.resolve(position).index(0)!==state.selection.$from.index(0)))return;
      }
-     const actions:ContextAction[]=conversionActions.map(({kind,label})=>({
-       label,disabled:!planConversion(state,kind),run:()=>convert(kind,state),
+     const actions:ContextAction[]=conversions.map(({kind,label})=>({
+       label,disabled:!canApply(state,kind),run:()=>convert(kind,state),
      }));
+     if(selected)actions.push(...textTransforms.map(({kind,label},index)=>({
+       label:'Transform text · '+label,separator:index===0,disabled:!canApply(state,kind),run:()=>convert(kind,state),
+     })));
      if(actions.every(action=>action.disabled))return;
      event.preventDefault();event.stopPropagation();
      const rect=keyboard?editor.view.coordsAtPos(state.selection.head):null;
@@ -209,9 +240,9 @@ export default function EditorControls({active,editor,container,noteId,openResou
   const blockLabel=heading?'Heading '+heading:'Paragraph';
   const blockActions=[['Paragraph',()=>editor.commands.setParagraph()],
     ...([1,2,3,4,5,6] as const).map(level=>['Heading '+level,()=>editor.commands.setHeading({level})] as const)] as const;
-  const convertOrInsert=(kind:ConversionKind,insert:()=>boolean)=>{
-   if(!managed||editor.state.selection.empty||kind==='blockquote'&&editor.isActive('blockquote'))insert();
-   else if(kind!=='blockquote'&&editor.isActive(kind)&&!planConversion(editor.state,kind))convert('paragraphs');
+  const convertOrInsert=(kind:Conversion,insert:()=>boolean)=>{
+   if(!managed||editor.state.selection.empty||(kind==='blockquote'||kind==='codeBlock')&&editor.isActive(kind))insert();
+   else if(kind!=='blockquote'&&kind!=='codeBlock'&&editor.isActive(kind)&&!planConversion(editor.state,kind))convert('paragraphs');
    else convert(kind);
   };
   const moreActions=[
@@ -221,7 +252,8 @@ export default function EditorControls({active,editor,container,noteId,openResou
    ['Quote',()=>convertOrInsert('blockquote',()=>editor.commands.toggleBlockquote())],
    ['Divider',()=>editor.commands.setHorizontalRule()],
    ['Table',()=>editor.commands.insertTable({rows:3,cols:3,withHeaderRow:true})],
-   ['Code block',()=>editor.commands.toggleCodeBlock()],['Clear formatting',()=>editor.commands.unsetAllMarks()],
+   ['Code block',()=>convertOrInsert('codeBlock',()=>editor.commands.toggleCodeBlock())],
+   ['Clear formatting',()=>managed&&!editor.state.selection.empty?convert('formatting'):editor.commands.unsetAllMarks()],
    ['Remove web link',()=>editor.commands.unsetLink()],
   ] as const;
   const marks=[
@@ -257,7 +289,11 @@ export default function EditorControls({active,editor,container,noteId,openResou
       })}><Link size={14}/></button>}
    {managed&&<LibraryPopover label="Convert to" trigger={<><span>Convert to</span><ChevronDown size={13}/></>}
      disabled={!conversionEditable||!(editor.state.selection instanceof TextSelection)||editor.state.selection.empty} menu align="start">
-    {close=><ConversionItems editor={editor} choose={kind=>{close();dismiss?.();convert(kind);}}/>}
+    {close=><ConversionItems editor={editor} actions={conversions} choose={kind=>{close();dismiss?.();convert(kind);}}/>}
+   </LibraryPopover>}
+   {managed&&<LibraryPopover label="Transform text" trigger={<><span>Transform text</span><ChevronDown size={13}/></>}
+     disabled={!conversionEditable||!(editor.state.selection instanceof TextSelection)||editor.state.selection.empty} menu align="start">
+    {close=><ConversionItems editor={editor} actions={textTransforms} choose={kind=>{close();dismiss?.();convert(kind);}}/>}
    </LibraryPopover>}
    <LibraryPopover label="More formatting actions" trigger={<><MoreHorizontal size={14}/><span>More</span></>}
      disabled={unavailable} menu>
@@ -293,6 +329,7 @@ export default function EditorControls({active,editor,container,noteId,openResou
      <button type="button" onClick={()=>{const {apply}=conversionWarning;closeConversionWarning();apply();}}>Convert</button></>}>
    <p>{conversionWarning.message} You can undo this conversion in the editor.</p>
  </AppModal>,document.body)}
+ {conversionEditable&&tablePreview&&createPortal(<TableConversionPreview source={tablePreview.source} close={closeTablePreview} accept={acceptTablePreview}/>,document.body)}
  {readingFile&&<p role="status">Reading editor file…</p>}
  {fileReview&&createPortal(<AppModal open title={fileReview.format==='table'?'Insert table':fileReview.pasted?'Review Markdown paste':'Insert Markdown'} onClose={closeFileReview} footer={<><button disabled={inserting} onClick={closeFileReview}>Cancel</button>{fileReview.pasted&&<button disabled={inserting} onClick={()=>insertReviewedFile(true)}>Paste as text</button>}<button disabled={inserting||!!fileReview.warning} onClick={()=>insertReviewedFile()}>Insert</button></>}>
    <p>{fileReview.format==='table'?fileReview.content[0].content?.length+' rows · '+fileReview.content[0].content?.[0].content?.length+' columns. The first row becomes headers.':fileReview.content.length+' editable blocks will be inserted.'}</p>
@@ -301,6 +338,6 @@ export default function EditorControls({active,editor,container,noteId,openResou
  </AppModal>,document.body)}
  {imageUsage&&<AppModal open title="Image used in" onClose={()=>setImageUsage(undefined)}>{imageUsage.length?imageUsage.map(note=><button className="library-button" key={note.id} onClick={()=>{setImageUsage(undefined);openResource?.(note.id);}}>{note.title}</button>):<p>No saved notes use this image yet.</p>}</AppModal>}
  {imagePicker&&<EditorImagePicker editor={editor} request={imagePicker} close={()=>{setImagePicker(undefined);editor.commands.focus();}}/>}
- {managed&&<TableControls onRetrySave={retrySave} saveStatus={saveStatus} editor={editor} active={active&&editor.isEditable} containerRef={container} output={tableOutput} openSource={openResource}/>}
+ {managed&&<TableControls onConvertToTsv={()=>convert('tableToTsv')} onRetrySave={retrySave} saveStatus={saveStatus} editor={editor} active={active&&editor.isEditable} containerRef={container} output={tableOutput} openSource={openResource}/>}
  {(slash?.range||resource?.range)&&createPortal(<div className="next-editor-suggestion" style={{position:'fixed',left:position.left,top:position.top,zIndex:4000}}>{slash?.range?<SlashMenu editor={editor} range={slash.range} query={slash.query} selectedIndex={selected} onClose={close} onHighlight={beginHighlight} onUploadMd={uploadMd} onUploadCsv={uploadCsv}/>:resource?.range?<ResourceLinkMenu editor={editor} range={resource.range} query={resource.query} selectedIndex={selected} service={service} onClose={close} onUpdateFiltered={updateCount} onRequestFileUpload={importResource}/>:null}</div>,document.body)}{error&&<p role="alert">{error}</p>}</>;
 }

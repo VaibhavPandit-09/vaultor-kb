@@ -2,13 +2,16 @@ import Papa from 'papaparse';
 import type {JSONContent} from '@tiptap/core';
 import {project} from '../lib/markdown/syntax';
 
-export function tableContent(source: string): JSONContent[] {
+export type TableDelimiter = ',' | '\t' | ';';
+
+export function parseTableText(source: string, delimiter?: TableDelimiter) {
   const parsed = Papa.parse<string[]>(source.replace(/^\uFEFF/, ''), {
+    delimiter,
     delimitersToGuess: [',', '\t', ';'],
     preview: 10002,
   });
   if (parsed.errors.some(error => error.code !== 'UndetectableDelimiter')) {
-    throw new Error('Malformed quoted fields. Correct the file and try again.');
+    throw new Error('Malformed quoted fields. Correct the table text and try again.');
   }
   const rows = parsed.data;
   if (/[\r\n]$/.test(source) && rows.at(-1)?.length === 1 && rows.at(-1)?.[0] === '') rows.pop();
@@ -16,13 +19,22 @@ export function tableContent(source: string): JSONContent[] {
   if (parsed.meta.truncated || rows.length > 10000 || width > 500 || width * rows.length > 50000) {
     throw new Error('Table insertion is limited to 10,000 rows, 500 columns and 50,000 cells.');
   }
-  if (!width || !source.trim()) throw new Error('The table file is empty.');
+  if (!width || !source.trim()) throw new Error('The table text is empty.');
+  return {rows,width,delimiter:parsed.meta.delimiter,uneven:rows.some(row=>row.length!==width)};
+}
+
+export function tableContent(source: string): JSONContent[] {
+  const {rows,width}=parseTableText(source);
+  return tableRowsContent(rows,width,true);
+}
+
+export function tableRowsContent(rows: string[][], width:number, header:boolean): JSONContent[] {
   return [{
     type: 'table',
     content: rows.map((row, index) => ({
       type: 'tableRow',
       content: Array.from({length: width}, (_, column) => ({
-        type: index === 0 ? 'tableHeader' : 'tableCell',
+        type: header && index === 0 ? 'tableHeader' : 'tableCell',
         content: [{type: 'paragraph', content: row[column] ? [{type: 'text', text: row[column]}] : []}],
       })),
     })),

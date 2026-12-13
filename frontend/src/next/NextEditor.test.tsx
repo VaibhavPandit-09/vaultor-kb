@@ -515,3 +515,119 @@ it('joins an explicitly selected paragraph boundary without merging words or cha
  expect(editor.state.doc.child(1).textContent).toBe('second');
  view.unmount();
 });
+
+it('confirms code conversion loss and keeps exact whitespace through one Undo',async()=>{
+ const p=(...content:JSONContent[])=>({type:'paragraph',content});
+ const source={type:'doc',content:[p({type:'text',text:'keep'},{type:'text',text:'\t  á ',marks:[{type:'bold'}]},
+   {type:'hardBreak'},{type:'text',text:'\t β  '}),p({type:'text',text:'  γ tail'})]};
+ const {view,editor,select,menu}=await mountConversionFixture(source);
+ const find=(value:string)=>{
+   let position=0;
+   editor.state.doc.descendants((node,offset)=>{if(node.text===value)position=offset;});
+   return position;
+ };
+ select(5,find('  γ tail')+3);
+ const expected=editor.getJSON();
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Code block'}));
+ let dialog=await view.findByRole('dialog',{name:'Confirm conversion'});
+ expect(dialog.textContent).toContain('formatting, links and highlights');
+ fireEvent.click(within(dialog).getByRole('button',{name:'Cancel'}));
+ expect(editor.getJSON()).toEqual(expected);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Code block'}));
+ dialog=await view.findByRole('dialog',{name:'Confirm conversion'});
+ fireEvent.click(within(dialog).getByRole('button',{name:'Convert'}));
+ const doc=editor.state.doc;
+ expect(doc.child(0).textContent).toBe('keep');
+ expect(doc.child(1).type.name).toBe('codeBlock');
+ expect(doc.child(1).textContent).toBe('\t  á \n\t β  \n  γ');
+ expect(doc.child(2).textContent).toBe(' tail');
+ expect(document.activeElement).toBe(editor.view.dom);
+ act(()=>editor.commands.undo());
+ expect(editor.getJSON()).toEqual(expected);
+ view.unmount();
+});
+
+it('previews delimiter, headers and padding explicitly and reverses a whole table to quoted TSV',async()=>{
+ const p=(text:string)=>({type:'paragraph',content:[{type:'text',text}]});
+ const source={type:'doc',content:[p('beforeName,Value'),p('"a,b","x'),p('y"'),p('lastafter')]};
+ const {view,editor,select,menu}=await mountConversionFixture(source);
+ const end=editor.state.doc.content.size-6;
+ select(7,end);
+ const original=editor.getJSON();
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Text to table…'}));
+ const preview=within(await view.findByRole('dialog',{name:'Text to table'}));
+ fireEvent.change(preview.getByLabelText('Delimiter'),{target:{value:','}});
+ fireEvent.click(preview.getByLabelText('Use first row as headers'));
+ expect(preview.getAllByRole('columnheader').map(cell=>cell.textContent)).toEqual(['Name','Value']);
+ expect(preview.getByRole('button',{name:'Convert to table'})).toHaveProperty('disabled',true);
+ fireEvent.click(preview.getByLabelText(/Pad short rows/));
+ fireEvent.click(preview.getByRole('button',{name:'Convert to table'}));
+ const doc=editor.state.doc;
+ const table=doc.child(1);
+ expect([doc.child(0).textContent,doc.child(2).textContent]).toEqual(['before','after']);
+ expect(table.child(0).child(1).type.name).toBe('tableHeader');
+ expect(table.child(1).child(0).textContent).toBe('a,b');
+ expect(table.child(1).child(1).textContent).toBe('x\ny');
+ expect(table.child(2).child(1).textContent).toBe('');
+ act(()=>editor.commands.undo());
+ expect(editor.getJSON()).toEqual(original);
+ act(()=>editor.commands.redo());
+ const beforeReverse=editor.getJSON();
+ select(doc.child(0).nodeSize+4,doc.child(0).nodeSize+6);
+ fireEvent.contextMenu(editor.view.dom);
+ const context=within(await view.findByRole('menu',{name:'Convert to'}));
+ fireEvent.click(context.getByRole('menuitem',{name:'Table to TSV (whole table)'}));
+ const dialog=within(await view.findByRole('dialog',{name:'Confirm conversion'}));
+ expect(dialog.getByText(/whole table/)).toBeTruthy();
+ fireEvent.click(dialog.getByRole('button',{name:'Convert'}));
+ expect(editor.state.doc.child(1).textContent).toBe('Name\tValue\r\na,b\t"x\ny"\r\nlast\t');
+ act(()=>editor.commands.undo());
+ expect(editor.getJSON()).toEqual(beforeReverse);
+ view.unmount();
+});
+
+it('does not apply a stale preview or flatten merged cells',async()=>{
+ const paragraph={type:'paragraph',content:[{type:'text',text:'a\tb'}]};
+ const {view,editor,select,menu}=await mountConversionFixture({type:'doc',content:[paragraph]});
+ select(1,4);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Text to table…'}));
+ const preview=within(await view.findByRole('dialog',{name:'Text to table'}));
+ fireEvent.change(preview.getByLabelText('Delimiter'),{target:{value:'\t'}});
+ expect(preview.getAllByRole('cell').map(cell=>cell.textContent)).toEqual(['a','b']);
+ act(()=>editor.commands.setTextSelection(2));
+ fireEvent.click(preview.getByRole('button',{name:'Convert to table'}));
+ expect(view.getByRole('alert').textContent).toContain('selection changed');
+ expect(editor.state.doc.firstChild?.toJSON()).toEqual(paragraph);
+ act(()=>editor.commands.setContent({type:'doc',content:[{type:'table',content:[{type:'tableRow',content:[
+   {type:'tableCell',attrs:{colspan:2},content:[paragraph]},
+ ]}]}]}));
+ select(4,6);
+ expect((await menu()).getByRole('menuitem',{name:'Table to TSV (whole table)'})).toHaveProperty('disabled',true);
+ view.unmount();
+});
+
+it('transforms only selected text, keeps semantic marks and maps selections across case expansion',async()=>{
+ const p={type:'paragraph',content:[{type:'text',text:'keep['},
+  {type:'text',text:'  straße ',marks:[{type:'bold'},{type:'highlight',attrs:{id:'retain',color:'green'}},
+    {type:'link',attrs:{href:'https://example.invalid'}}]},
+  {type:'text',text:'] end'}]};
+ const {view,editor,select}=await mountConversionFixture({type:'doc',content:[p]});
+ const actions=async()=>{
+   fireEvent.click(within(view.container).getByRole('button',{name:'Transform text'}));
+   return within(await view.findByRole('menu',{name:'Transform text'}));
+ };
+ select(6,15);
+ fireEvent.click((await actions()).getByRole('menuitem',{name:'Trim surrounding spaces'}));
+ expect(editor.state.doc.firstChild?.textContent).toBe('keep[straße] end');
+ fireEvent.click((await actions()).getByRole('menuitem',{name:'UPPERCASE'}));
+ expect(editor.state.doc.firstChild?.textContent).toBe('keep[STRASSE] end');
+ expect(editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to)).toBe('STRASSE');
+ fireEvent.click((await actions()).getByRole('menuitem',{name:'Remove formatting'}));
+ const marks=editor.state.doc.firstChild?.child(1).marks.map(mark=>mark.type.name);
+ expect(marks?.sort()).toEqual(['highlight','link']);
+ act(()=>editor.commands.undo());
+ expect(editor.state.doc.firstChild?.child(1).marks.some(mark=>mark.type.name==='bold')).toBe(true);
+ fireEvent.click((await actions()).getByRole('menuitem',{name:'lowercase'}));
+ expect(editor.state.doc.firstChild?.textContent).toBe('keep[strasse] end');
+ view.unmount();
+});

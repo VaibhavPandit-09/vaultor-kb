@@ -15,7 +15,7 @@ type Geometry = { width: number; available: number; pane: Bounds; table: Bounds;
 type Menu = 'row' | 'column' | 'more' | 'filter' | 'export' | 'help';
 const titles: Record<Menu, string> = { row: 'Row actions', column: 'Column actions', more: 'Table actions', filter: 'Filter rows', export: 'Copy / export', help: 'Table help' };
 
-export default function TableControls({ editor, active, containerRef, output, openSource, noteTitle = 'Note', saveStatus = 'saved', onRetrySave = () => {} }: { editor: Editor; active: boolean; output?: TableOutput; openSource?:(id:string)=>void; containerRef: RefObject<HTMLDivElement | null>; noteTitle?: string; saveStatus?: SaveStatus; onRetrySave?: () => void }) {
+export default function TableControls({ editor, active, containerRef, output, openSource, onConvertToTsv, noteTitle = 'Note', saveStatus = 'saved', onRetrySave = () => {} }: { editor: Editor; active: boolean; output?: TableOutput; openSource?:(id:string)=>void; onConvertToTsv?:()=>void; containerRef: RefObject<HTMLDivElement | null>; noteTitle?: string; saveStatus?: SaveStatus; onRetrySave?: () => void }) {
   const [, refresh] = useState(0);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -226,6 +226,7 @@ export default function TableControls({ editor, active, containerRef, output, op
           {button('Split cell', () => editor.chain().focus().splitCell().run(), editor.can().splitCell(), undefined, true, <Split size={15} />)}
           <hr />
           <button type="button" className="table-action" onClick={() => setMenu('export')}><Download size={15} />Copy / export…</button>
+          {onConvertToTsv&&!expanded&&button('Table to TSV (whole table)',onConvertToTsv,true,undefined,false)}
           {button('Undo', () => editor.chain().focus().undo().run(), editor.can().undo(), undefined, false, <Undo2 size={15} />)}
           {button('Redo', () => editor.chain().focus().redo().run(), editor.can().redo(), undefined, false, <Redo2 size={15} />)}
           <button type="button" className="table-action" onClick={() => setMenu('help')}><CircleHelp size={15} />Table help</button>

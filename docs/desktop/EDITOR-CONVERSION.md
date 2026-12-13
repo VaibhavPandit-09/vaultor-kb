@@ -14,13 +14,14 @@ The feature branch starts at the exact published Windows 0.30.0 source, `1743d0d
 
 The original numbered-list toolbar action failed with an existing hard-break selection. It left both selected lines in one list item and included the surrounding text. The same renderer regression passes with the shared conversion. Tests cover partial selections, literal line endings, paragraph boundaries, marked spans, nested and multiline items, checked-state and custom-number confirmation, stale confirmation, keyboard dismissal, Undo/Redo and remount from saved JSON. The installed probe was also replayed through the real editor in Linux Chromium with mocked persistence, including a pointer menu and a measurable visual wrap.
 
-## Next acceptance stages
+## Second-stage scope and acceptance
 
-- **Code conversion.** Inspect supported schema targets, language and line handling. Warn before losing marks, links, structure or check state. Check cancel, exact selection, Undo and persisted code text.
-- **CSV/TSV to table.** Preview a selected fragment with explicit or detected delimiter, optional headers and a visible policy for uneven rows. Cover quoted delimiters and line endings. Confirm only the selected fragment is replaced.
-- **Table to TSV.** Preview selected cells or the explicit table scope, with header handling and escaped tab/newline rules. Test merged-cell refusal or a documented loss warning, exact output, Undo and reopen.
-- **Transform text.** Keep case changes, trim and clear formatting separate from structural conversions. Preserve outside content, marks where applicable, Unicode behavior, selection and Undo.
-- **Release.** Review the complete slice and update Help and versioned What's New. Qualify the exact signed Windows installer, preservation and stock same-key update before stable publication.
+- **Code conversion.** Selected sibling prose becomes code with deliberate spaces, tabs, and explicit line breaks intact. A warning covers formatting, link and highlight loss. Embedded non-text objects are refused. Undo restores exact rich content.
+- **Text to table.** Preview selected top-level CSV/TSV text. Choose automatic detection, comma, tab or semicolon. Headers are opt-in and padding uneven rows requires confirmation. Quoted delimiters and multiline fields are preserved. The preview is bounded and stale reviews cannot write into a changed selection.
+- **Table to TSV.** Explicitly replaces the whole top-level table, including filtered-out rows. Quoted values preserve tabs, quotes and newlines. Merged cells and non-text objects must be removed or split first. Confirm the loss of cell styling, structure and table-source links. Original source files stay intact.
+- **Transform text.** Case conversion preserves text marks and remaps selection when characters expand. Trim removes horizontal whitespace at the selected edges. Remove formatting clears styling while preserving links and saved highlight marks. Scope is contiguous eligible prose in managed notes.
+- **Regression gate.** Use the installed toolbar and right-click separately on a partly selected rich paragraph with an explicit break and two identical non-BMP highlights sharing one ID. Each conversion must Undo in one step. Saved content after restart must keep marks and select the exact second occurrence from Highlights.
+- **Release.** Review the complete slice and update versioned What's New. Qualify the exact production-signed Windows installer, preservation and stock same-key update before stable publication.
 
 ## Verified Windows checkpoint
 

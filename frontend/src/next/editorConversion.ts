@@ -1,11 +1,15 @@
 import type {Editor} from '@tiptap/core';
 import {closeHistory} from '@tiptap/pm/history';
 import {Fragment,type Node,type ResolvedPos} from '@tiptap/pm/model';
-import {Selection,TextSelection,type EditorState} from '@tiptap/pm/state';
+import {NodeSelection,Selection,TextSelection,type EditorState} from '@tiptap/pm/state';
+import {TableMap} from '@tiptap/pm/tables';
+
+import {delimited,tableRows} from '../components/editor/TableWorkspace';
+import {tableRowsContent} from './editorFileContent';
 
 const lists = ['orderedList','bulletList','taskList'] as const;
 type ListKind = typeof lists[number];
-type Conversion = ListKind|'paragraphs'|'blockquote'|'split'|'join'|`heading${1|2|3|4|5|6}`;
+export type Conversion = ListKind|'paragraphs'|'blockquote'|'split'|'join'|'codeBlock'|'tableToTsv'|`heading${1|2|3|4|5|6}`;
 export const conversionActions: {kind:Conversion;label:string}[] = [
   {kind:'orderedList',label:'Numbered list'},
   {kind:'bulletList',label:'Bulleted list'},
@@ -15,9 +19,11 @@ export const conversionActions: {kind:Conversion;label:string}[] = [
   ...([1,2,3,4,5,6] as const).map(level=>({kind:`heading${level}` as const,label:`Heading ${level} (whole blocks)`})),
   {kind:'split',label:'Split explicit lines'},
   {kind:'join',label:'Join selected lines'},
+  {kind:'codeBlock',label:'Code block'},
+  {kind:'tableToTsv',label:'Table to TSV (whole table)'},
 ];
 
-type Plan = {
+export type ConversionPlan = {
   from:number;to:number;nodes:Fragment;
   // Positions relative to the beginning of the replacement.
   selection:[number,number];
@@ -28,7 +34,7 @@ const isList = (node:Node) => lists.some(name=>node.type.name===name);
 const isListKind = (kind:Conversion):kind is ListKind => lists.some(name=>kind===name);
 const isProse = (node:Node) => node.type.name==='paragraph'||node.type.name==='heading';
 
-function section(parent:Node, start:number, first:number, last:number, middle:Node[], before:Node[]=[], after:Node[]=[], selection?:[number,number]):Plan|null {
+function section(parent:Node, start:number, first:number, last:number, middle:Node[], before:Node[]=[], after:Node[]=[], selection?:[number,number]):ConversionPlan|null {
   const replacement = Fragment.fromArray([...before,...middle,...after]);
   if(!middle.length||!parent.canReplace(first,last+1,replacement))return null;
   let from=start, to=start;
@@ -47,7 +53,7 @@ function nearestSharedList($from:ResolvedPos,$to:ResolvedPos){
   return 0;
 }
 
-function convertItems(state:EditorState, kind:ListKind|'paragraphs', depth:number):Plan|null {
+function convertItems(state:EditorState, kind:ListKind|'paragraphs', depth:number):ConversionPlan|null {
   const {$from,$to,from,to}=state.selection;
   const list=$from.node(depth), container=$from.node(depth-1), index=$from.index(depth-1);
   const first=$from.index(depth),last=$to.index(depth);
@@ -98,21 +104,90 @@ function explicitLines(content:Fragment):Fragment[] {
   return lines;
 }
 
-export function planConversion(state:EditorState,kind:Conversion):Plan|null {
+// Prose transformations only cross sibling text blocks. A trailing endpoint
+// at the beginning of the following block does not consume that block.
+function selectedProse(state:EditorState,includeTrailingBoundary=false){
+  const selection=state.selection;
+  if(!(selection instanceof TextSelection)||selection.empty)return null;
+  const {$from,$to}=selection;
+  if(!$from.depth||$from.depth!==$to.depth)return null;
+  const parentDepth=$from.depth-1;
+  if($from.start(parentDepth)!==$to.start(parentDepth)||$from.node(parentDepth)!==$to.node(parentDepth))return null;
+  const parent=$from.node(parentDepth),start=$from.start(parentDepth);
+  const first=$from.index(parentDepth),end=$to.index(parentDepth);
+  const last=!includeTrailingBoundary&&first!==end&&$to.parentOffset===0?end-1:end;
+  const blocks=parent.content.content.slice(first,last+1);
+  if(!blocks.every(isProse))return null;
+  return {parent,start,first,last,blocks,
+    fragments:blocks.map((block,index)=>block.content.cut(
+      index===0?$from.parentOffset:0,index===blocks.length-1&&last===end?$to.parentOffset:block.content.size)),
+    retainedBefore:blocks[0].content.cut(0,$from.parentOffset),
+    retainedAfter:last===end?blocks[blocks.length-1].content.cut($to.parentOffset):Fragment.empty};
+}
+type ProseRange=NonNullable<ReturnType<typeof selectedProse>>;
+function replaceProse(range:ProseRange,middle:Node[]){
+  const {parent,start,first,last,blocks,retainedBefore,retainedAfter}=range;
+  return section(parent,start,first,last,middle,
+    retainedBefore.size?[blocks[0].copy(retainedBefore)]:[],
+    retainedAfter.size?[blocks[blocks.length-1].copy(retainedAfter)]:[]);
+}
+function proseText(fragments:Fragment[]){
+  if(fragments.some(fragment=>fragment.content.some(node=>!node.isText&&node.type.name!=='hardBreak')))return null;
+  return fragments.map(fragment=>fragment.textBetween(0,fragment.size,'', '\n')).join('\n');
+}
+export function selectedTableText(state:EditorState) {
+  const range=selectedProse(state);
+  if(!range||range.parent!==state.doc||!state.schema.nodes.table)return null;
+  const text=proseText(range.fragments);
+  return text?.trim()?text:null;
+}
+export function planTableConversion(state:EditorState,rows:string[][],width:number,header:boolean):ConversionPlan|null {
+  const range=selectedProse(state);
+  if(!range||!selectedTableText(state))return null;
+  const table=state.schema.nodeFromJSON(tableRowsContent(rows,width,header)[0]);
+  table.check();
+  return replaceProse(range,[table]);
+}
+
+function selectedTable(state:EditorState){
+  const {selection,doc}=state;
+  if(selection instanceof NodeSelection&&selection.node.type.name==='table')return selection.$from.depth===0?selection.$from.index():null;
+  const {$from,$to}=selection;
+  if(!$from.depth||!$to.depth||$from.index(0)!==$to.index(0))return null;
+  const index=$from.index(0);
+  return doc.maybeChild(index)?.type.name==='table'?index:null;
+}
+function planTableToTsv(state:EditorState):ConversionPlan|null {
+  const index=selectedTable(state),paragraph=state.schema.nodes.paragraph;
+  if(index===null||!paragraph)return null;
+  const table=state.doc.child(index);
+  // Nested objects and merged cells have no lossless rectangular text representation.
+  if(TableMap.get(table).problems||table.content.content.some(row=>row.content.content.some(cell=>cell.attrs.colspan!==1||cell.attrs.rowspan!==1||
+    cell.content.content.some(block=>!isProse(block)||proseText([block.content])===null))))return null;
+  const text=delimited(tableRows(table),'\t');
+  const plan=section(state.doc,0,index,index,[paragraph.createChecked(null,text?state.schema.text(text):undefined)]);
+  if(plan)plan.warning='This replaces the whole table, including any filtered-out rows, with TSV text. Table formatting, header styling, cell marks and any table-source link will be removed. Source files stay unchanged.';
+  return plan;
+}
+
+export function planConversion(state:EditorState,kind:Conversion):ConversionPlan|null {
+  if(kind==='tableToTsv')return planTableToTsv(state);
   const selection=state.selection;
   if(!(selection instanceof TextSelection)||selection.empty)return null;
   const {$from,$to} = selection;
   const depth=nearestSharedList($from,$to);
   if(depth&&(isListKind(kind)||kind==='paragraphs'))return convertItems(state,kind,depth);
-  if(kind==='paragraphs'||!$from.depth||$from.depth!==$to.depth)return null;
-  const parentDepth=$from.depth-1;
-  if($from.start(parentDepth)!==$to.start(parentDepth)||$from.node(parentDepth)!==$to.node(parentDepth))return null;
-  const parent=$from.node(parentDepth),start=$from.start(parentDepth);
-  const first=$from.index(parentDepth);
-  const endIndex=$to.index(parentDepth);
-  const last=kind!=='join'&&first!==endIndex&&$to.parentOffset===0?endIndex-1:endIndex;
-  const blocks=parent.content.content.slice(first,last+1);
-  if(!blocks.every(isProse))return null;
+  if(kind==='paragraphs')return null;
+  const range=selectedProse(state,kind==='join'||kind==='codeBlock');
+  if(!range)return null;
+  const {parent,start,first,last,blocks,fragments,retainedBefore,retainedAfter}=range;
+  if(kind==='codeBlock'){
+    const code=state.schema.nodes.codeBlock,text=proseText(fragments);
+    if(!code||!text)return null;
+    const plan=replaceProse(range,[code.createChecked(null,state.schema.text(text))]);
+    if(plan)plan.warning='Code keeps spaces, tabs and line breaks. Selected formatting, links and highlights will be removed.';
+    return plan;
+  }
   const paragraph=state.schema.nodes.paragraph;
   if(!paragraph)return null;
 
@@ -129,11 +204,7 @@ export function planConversion(state:EditorState,kind:Conversion):Plan|null {
       [1+selection.from-$from.before(),1+Math.min(selection.to-$from.before(),size(blocks)-1)]);
   }
 
-  const pieces=blocks.flatMap((block,index)=>explicitLines(block.content.cut(
-    index===0?$from.parentOffset:0,index===blocks.length-1&&last===endIndex?$to.parentOffset:block.content.size,
-  )));
-  const retainedBefore=blocks[0].content.cut(0,$from.parentOffset);
-  const retainedAfter=last===endIndex?blocks[blocks.length-1].content.cut($to.parentOffset):Fragment.empty;
+  const pieces=fragments.flatMap(explicitLines);
   if(kind==='join'){
     if(pieces.length<2||blocks.some(block=>!block.sameMarkup(blocks[0])))return null;
     const content=pieces.reduce((value,piece,index)=>{
@@ -163,12 +234,10 @@ export function planConversion(state:EditorState,kind:Conversion):Plan|null {
   if(paragraphs.some(node=>!item.validContent(Fragment.from(node))))return null;
   const items=Fragment.fromArray(paragraphs.map(node=>item.createChecked(null,node)));
   if(!target.validContent(items))return null;
-  return section(parent,start,first,last,[target.createChecked(null,items)],
-    retainedBefore.size?[blocks[0].copy(retainedBefore)]:[],
-    retainedAfter.size?[blocks[blocks.length-1].copy(retainedAfter)]:[]);
+  return replaceProse(range,[target.createChecked(null,items)]);
 }
 
-export function applyConversion(editor:Editor,plan:Plan):boolean {
+export function applyConversion(editor:Editor,plan:ConversionPlan):boolean {
   if(!editor.isEditable||editor.view.composing)return false;
   const {state,view}=editor;
   const tr=state.tr.replaceWith(plan.from,plan.to,plan.nodes);
@@ -181,4 +250,56 @@ export function applyConversion(editor:Editor,plan:Plan):boolean {
   view.dispatch(closeHistory(view.state.tr));
   view.focus();
   return true;
+}
+
+export const textTransforms = [
+  {kind:'upper',label:'UPPERCASE'},
+  {kind:'lower',label:'lowercase'},
+  {kind:'trim',label:'Trim surrounding spaces'},
+  {kind:'formatting',label:'Remove formatting'},
+] as const;
+export type TextTransform=(typeof textTransforms)[number]['kind'];
+const visualMarks=new Set(['bold','italic','underline','strike','code','textStyle','subscript','superscript']);
+
+function changeCase(fragment:Fragment,kind:'upper'|'lower',state:EditorState){
+  const convert=(value:string)=>kind==='upper'?value.toUpperCase():value.toLowerCase();
+  const result:Node[]=[];
+  let textNodes:Node[]=[];
+  const flush=()=>{
+    const converted=convert(textNodes.map(node=>node.text).join(''));
+    let offset=0;
+    for(const node of textNodes){
+      const units=convert(node.text!).length;
+      result.push(state.schema.text(converted.slice(offset,offset+units),node.marks));
+      offset+=units;
+    }
+    textNodes=[];
+  };
+  fragment.forEach(node=>{if(node.isText)textNodes.push(node);else{flush();result.push(node);}});
+  flush();
+  return Fragment.fromArray(result);
+}
+
+export function planTextTransform(state:EditorState,kind:TextTransform):ConversionPlan|null {
+  const range=selectedProse(state);
+  if(!range||proseText(range.fragments)===null)return null;
+  const {parent,start,first,last,blocks,fragments,retainedBefore,retainedAfter}=range;
+  const transformed=fragments.map((fragment,index)=>{
+    if(kind==='upper'||kind==='lower')return changeCase(fragment,kind,state);
+    if(kind==='formatting')return Fragment.fromArray(fragment.content.map(node=>node.mark(node.marks.filter(
+      mark=>!visualMarks.has(mark.type.name),
+    ))));
+    // Trim the outer horizontal whitespace of the selection. Preserve explicit
+    // breaks, even when a selected line is otherwise blank.
+    const text=fragment.textBetween(0,fragment.size,'','\n');
+    const leading=index===0?(text.match(/^[^\S\r\n]+/u)?.[0].length??0):0;
+    const trailing=index===fragments.length-1?(text.match(/[^\S\r\n]+$/u)?.[0].length??0):0;
+    return fragment.cut(leading,Math.max(leading,fragment.size-trailing));
+  });
+  const result=blocks.map((block,index)=>block.copy(
+    (index===0?retainedBefore:Fragment.empty).append(transformed[index]).append(
+      index===blocks.length-1?retainedAfter:Fragment.empty,
+    ),
+  ));
+  return section(parent,start,first,last,result,[],[],[1+retainedBefore.size,size(result)-1-retainedAfter.size]);
 }

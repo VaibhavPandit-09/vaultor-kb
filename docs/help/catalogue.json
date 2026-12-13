@@ -2110,6 +2110,7 @@
         "Create edit and recover a note after an unexpected close",
         "Dock the formatting toolbar or use contextual formatting for managed notes",
         "Convert selected existing text into lists, paragraphs, headings or quotes and split or join explicit lines",
+        "Convert selected prose to code, preview CSV/TSV tables, convert a whole table to TSV, or transform selected text",
         "Highlight selected managed text, change its font color and reuse the last colors",
         "Name a preset highlight color for the current workspace",
         "Browse, filter and page through saved workspace highlights, then reopen the same results after an exact jump",
