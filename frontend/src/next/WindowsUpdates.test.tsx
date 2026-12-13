@@ -54,6 +54,7 @@ it.each([
  ['0.29.0','Linked Markdown preserves a newer draft'],
  ['0.29.1','Three-dot menus in the Library, editor, and Settings are more consistent.'],
  ['0.29.2','Select text in a managed note to apply a highlight'],
+ ['0.30.0','Open Review writing in the side inspector for managed notes'],
 ])('shows bundled notes for installed version %s without checking for an update',async(version, expectedNote)=>{
  invoke.mockImplementation(async command=>{
   if(command==='next_update_info')return [version,true];
@@ -70,10 +71,10 @@ it.each([
 });
 
 it('does not substitute older bundled notes for an unknown installed version',async()=>{
- invoke.mockResolvedValue(['0.30.0',true]);
+ invoke.mockResolvedValue(['99.0.0',true]);
  render(<WindowsUpdates/>);
  fireEvent.click(screen.getByText("What's New"));
- await screen.findByRole('heading',{name:'Vaultor Next 0.30.0'});
+ await screen.findByRole('heading',{name:'Vaultor Next 99.0.0'});
  expect(screen.getByText('Notes for this version are not bundled.')).toBeTruthy();
  expect(screen.queryByText(/Linked Markdown preserves a newer draft/)).toBeNull();
  fireEvent.click(screen.getByRole('link',{name:'Earlier release notes on GitHub'}));

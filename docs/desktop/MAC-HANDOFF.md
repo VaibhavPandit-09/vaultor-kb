@@ -14,6 +14,10 @@ Build natively on Apple Silicon for `aarch64-apple-darwin`. Record macOS, Xcode/
 
 Append only new macOS asset names and macOS-specific metadata to the versioned release after approval. Compare downloaded digests and confirm the existing Windows setup executable, signature and feed manifest are byte-for-byte unchanged. macOS does not block the routine Windows gate.
 
+### Windows UX v2 / 0.30.0
+
+If a Mac companion is requested, start from the published 0.30.0 tag after resolving its commit and independently recording the Windows asset digests. The W0–W5 slice adds the workspace inspector, independent manual Writing review and inline actions, saved Highlights browsing and exact jumps, optional docked formatting, and shared popup behavior. Follow the native Apple Silicon procedure above. Exercise inspector focus and resizing, an exact Highlights jump, editor selection and Undo, keyboard and reduced-motion behavior, offline What's New, and disposable note and linked-source preservation. Mac signing, packaging, updater trust and runtime qualification remain open. Leave the Windows release files and feed intact.
+
 ## 0.27.0 Mac qualification summary
 
 On Apple Silicon (macOS arm64, Temurin OpenJDK 25+36, Node v22.16.0), verified clean immutable `v0.27.0` source (`7b7cf824e5f637b0918c49e8518b11054b1211f1`). Used matching original private release key from `desktop/cache/release-signing/private.pem` matching `desktop/release-trust.json`. Rebuilt UI (`npm --prefix desktop run build`), embedded backend JAR (`npm --prefix desktop run prepare-server`), Darwin ABI helper (`libvaultor-files.dylib`) and pinned `darwin-arm64` runtime into original-key `Vaultor-0.27.0-mac-arm64.dmg` (280,750,080 bytes, SHA256 `e0f9a227c834c76a00d24eb507347c11b825360cad1e7dbe984705b1094ccf65`) and `.dmg.vaultor.json` (401 bytes, SHA256 `8d6e157cfd850ab4016e3d2432bf5a64d8a0264eb41ccf2ce4564a5da2e4586f`). Verified ad-hoc codesign (`codesign --verify --deep --strict desktop/releases/mac-arm64/Vaultor.app`), valid DMG CRC32 checksums (`hdiutil verify`), read-only mount, and Applications symlink.

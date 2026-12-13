@@ -1,0 +1,9 @@
+Vaultor Next 0.30.0 for Windows
+
+- Open Review writing in the side inspector for managed notes, even when live feedback is off. Live feedback still starts off for new installs. Opening the inspector alone does not start a check.
+- Select a review finding to highlight its exact location without moving your caret. Click a live underline or press Alt+Enter at the finding to open a correction. You can apply it, ignore it in this note, or add a spelling word to your personal or workspace dictionary.
+- Browse saved Highlights from the workspace or see the active note’s highlights in the inspector. Search and filters stay in place when you open a note and return. Open a result beside another note or jump to its saved location. If the note has a protected draft or the saved location has changed, Vaultor asks you to refresh or open the note without selecting guessed text.
+- Turn on Docked formatting for managed notes if you prefer an always-visible row. The labeled color palettes show the available colors. The main highlight and text-color buttons each reuse their own most recently used color.
+- Library, editor and Settings menus have clearer buttons, fit available space more consistently and support keyboard navigation. Import review keeps the file choice aligned and its focus outline visible when a long filename wraps.
+
+Keep an independent backup of your workspace and linked originals before updating. If you are upgrading from before Vaultor Next 0.29.0, follow the one-time clean manual install instructions in the 0.29.0 release notes.
