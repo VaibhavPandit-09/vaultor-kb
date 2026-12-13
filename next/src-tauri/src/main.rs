@@ -745,8 +745,9 @@ fn main() {
             let catalog = {
                 // The Windows authority publishes host-access with one rename on
                 // first start. Opening the catalog must not create that directory.
-                std::fs::create_dir_all(profile_root)?;
-                vaultor_next::host::HostCatalog::open(profile_root)?
+                let catalog_dir = profile_root.join("host-catalog");
+                std::fs::create_dir_all(&catalog_dir)?;
+                vaultor_next::host::HostCatalog::open(&catalog_dir)?
             };
             #[cfg(feature = "host")]
             let desktop_host = desktop_host::DesktopHost::new(

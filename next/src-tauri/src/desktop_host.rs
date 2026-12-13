@@ -251,7 +251,7 @@ impl DesktopHost {
     ) -> Result<(Host, Listener), String> {
         if self.catalog.enabled_list().is_empty() {
             if let (Some(id), Some(root)) = (active_id, active_root) {
-                let _ = self.catalog.register(id, id, root, None, true);
+                self.catalog.register(id, id, root, None, true)?;
             }
         }
         if let Some(expected_id) = expected {
