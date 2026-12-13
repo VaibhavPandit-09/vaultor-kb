@@ -1698,3 +1698,7 @@ The installed comparison uses the same discrete WebView2 input for the hash-pinn
 ### 2026-12-13 — First desktop host start after consolidation
 
 Desktop stores the workspace catalog in a dedicated sibling directory beside its host-access identity directory. The installed combined Windows candidate created the identity directory while opening the catalog, so first Start skipped atomic Windows authority provisioning and failed to read ca.pem. Catalog startup leaves that directory to the existing Windows authority. The dedicated catalog directory also keeps its backing path disjoint from the default workspace under the same profile, as registration requires. Start surfaces registration errors directly. The installed fresh-profile check asserts the directory is absent before Start, then retains pinned loopback TLS, unauthorized workspace refusal and data preservation checks. No identity or grant format changes. Android host paths and user Help applicability are unchanged.
+
+### 2026-12-13 — Disposable Android conflict-copy diagnostics
+
+The isolated consolidation workflow can run the conflict-copy case repeatedly on one disposable emulator without a second Windows build. The test records the retry UI, retained local edit, draft presence, saved host revision, destination IDs, and read-only host receipts. It preserves the existing assertions. This diagnostic mode deliberately omits the full suite and update proof. Ordinary qualification still requires both platforms and the in-app update. Runtime and Help behavior are unchanged.

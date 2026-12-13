@@ -1,6 +1,9 @@
 package com.vaultor.next
 
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -104,6 +107,42 @@ class HostedConflictCopyTest {
                 .put("token", draftToken).put("sequence", 1).put("title", copyTitle)
                 .put("content", document("Independent host draft temporarily blocks the copy save")))
 
+            val saveReceiptId = UUID.nameUUIDFromBytes("conflict-copy:save:$operationId".toByteArray()).toString()
+            fun receipt(id: String): String {
+                val (code, raw) = hostObserver.httpJson(profile, "GET",
+                    "/api/next/v2/workspaces/$workspaceId/receipts/$id", null)
+                val body = JSONObject(raw)
+                val result = body.optJSONObject("result")
+                return "HTTP $code ${body.optString("status")} id=${result?.optString("id")} revision=${result?.optLong("revision")}"
+            }
+            fun state(phase: String) {
+                val pendingCopy = offline.listPending().singleOrNull { it.operationId == operationId }
+                val queued = pendingCopy?.let { "status=${it.status} base=${it.baseRevision} keepsEdits=${text(it.content) == ownBody}" }
+                val copies = hostObserver.listNotes().filter { it.title == copyTitle }
+                val saved = hostObserver.readNote(destination.id)
+                val savedOriginal = hostObserver.readNote(original.id)
+                val draftPresent = request(workspaceHandle, JSONObject().put("kind", "drafts"))
+                    .getJSONArray("ok").let { drafts ->
+                        (0 until drafts.length()).any { drafts.getJSONObject(it).getString("id") == destination.id }
+                    }
+                val visibleText = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                    .fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                    .map { it.text }.joinToString(" | ").take(1000)
+                Log.i("VaultorConflictProof", "$phase ui=[$visibleText] queue=[$queued] " +
+                    "copies=${copies.map { it.id }} destination=${saved.id}@${saved.revision} keepsEdits=${saved.content.toString().contains(ownBody)} " +
+                    "hostOriginal=${savedOriginal.revision} unchanged=${text(savedOriginal.content) == hostBody} draft=$draftPresent " +
+                    "create=[${receipt(createReceiptId)}] save=[${receipt(saveReceiptId)}]")
+            }
+            fun awaitResolved(phase: String) {
+                try {
+                    compose.waitUntil(15_000) { offline.listPending().none { it.operationId == operationId } }
+                } catch (failure: Exception) {
+                    runCatching { state("$phase timeout") }.onFailure { failure.addSuppressed(it) }
+                    throw failure
+                }
+                state("$phase completed")
+            }
+
             ActivityScenario.launch(MainActivity::class.java).use {
                 openConflict(conflict)
                 compose.onNodeWithText("Host version").performClick()
@@ -126,7 +165,7 @@ class HostedConflictCopyTest {
                 request(workspaceHandle, JSONObject().put("kind", "discardDraft")
                     .put("id", destination.id).put("token", draftToken).put("sequence", 1))
                 compose.onNodeWithText("Save a copy on the host").performClick()
-                compose.waitUntil(15_000) { offline.listPending().none { it.operationId == operationId } }
+                awaitResolved("retry after draft discard")
                 assertEquals(destination.id, hostObserver.listNotes().single { it.title == copyTitle }.id)
                 val savedCopy = hostObserver.readNote(destination.id)
                 assertEquals(ownBody, text(savedCopy.content))
@@ -140,7 +179,7 @@ class HostedConflictCopyTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 openConflict(conflict)
                 compose.onNodeWithText("Save a copy on the host").performClick()
-                compose.waitUntil(15_000) { offline.listPending().none { it.operationId == operationId } }
+                awaitResolved("retry after committed save")
             }
             assertEquals(destination.id, hostObserver.listNotes().single { it.title == copyTitle }.id)
             assertEquals(destination.revision + 1, hostObserver.readNote(destination.id).revision)

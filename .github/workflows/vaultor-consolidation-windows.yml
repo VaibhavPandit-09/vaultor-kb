@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   disposable-pin-proof:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification'
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && !contains(github.event.head_commit.message, '[conflict-copy-diagnostic]')
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:
@@ -145,7 +145,7 @@ jobs:
           retention-days: 14
 
   shipped-pointer-comparison:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification'
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && !contains(github.event.head_commit.message, '[conflict-copy-diagnostic]')
     runs-on: windows-2022
     timeout-minutes: 15
     defaults:
