@@ -43,6 +43,7 @@ class HostedConflictCopyTest {
         val profiles = HostProfileStore(context)
         val offline = OfflineSyncStore(context)
         val gateway = HostedWorkspaceGateway(offline)
+        val hostObserver = HostedWorkspaceGateway()
         val operationId = UUID.randomUUID().toString()
         var hostHandle = 0L
         var workspaceHandle = 0L
@@ -61,7 +62,11 @@ class HostedConflictCopyTest {
             owner(hostHandle, "grant-perms $deviceId $workspaceId true true true false false")
             profiles.upsert(profile)
             gateway.attachProfile(profile)
-            gateway.openWorkspace(gateway.listHostWorkspaces(profile).single { it.id.endsWith(":$workspaceId") })
+            val descriptor = gateway.listHostWorkspaces(profile).single { it.id.endsWith(":$workspaceId") }
+            gateway.openWorkspace(descriptor)
+            // Hosted reads through the editing gateway intentionally overlay the protected local intent.
+            hostObserver.attachProfile(profile)
+            hostObserver.openWorkspace(descriptor)
 
             val original = gateway.createNote("Original hosted note")
             val hostBody = "Host's saved version"
@@ -112,21 +117,22 @@ class HostedConflictCopyTest {
                 assertEquals(conflict.status, retained.status)
                 assertEquals(conflict.baseRevision, retained.baseRevision)
                 assertEquals(ownBody, text(retained.content))
-                assertEquals(destination.id, gateway.listNotes().single { it.title == copyTitle }.id)
-                assertEquals(destination.revision, gateway.readNote(destination.id).revision)
-                assertEquals(hostBody, text(gateway.readNote(original.id).content))
+                assertEquals(ownBody, text(gateway.readNote(original.id).content))
+                assertEquals(destination.id, hostObserver.listNotes().single { it.title == copyTitle }.id)
+                assertEquals(destination.revision, hostObserver.readNote(destination.id).revision)
+                assertEquals(hostBody, text(hostObserver.readNote(original.id).content))
 
                 Log.i("VaultorConflictProof", "Rejected copy save kept the queued intent, destination revision and original note")
                 request(workspaceHandle, JSONObject().put("kind", "discardDraft")
                     .put("id", destination.id).put("token", draftToken).put("sequence", 1))
                 compose.onNodeWithText("Save a copy on the host").performClick()
                 compose.waitUntil(15_000) { offline.listPending().none { it.operationId == operationId } }
-                assertEquals(destination.id, gateway.listNotes().single { it.title == copyTitle }.id)
-                val savedCopy = gateway.readNote(destination.id)
+                assertEquals(destination.id, hostObserver.listNotes().single { it.title == copyTitle }.id)
+                val savedCopy = hostObserver.readNote(destination.id)
                 assertEquals(ownBody, text(savedCopy.content))
                 assertEquals(destination.revision + 1, savedCopy.revision)
-                assertEquals(hostBody, text(gateway.readNote(original.id).content))
-                assertEquals(2L, gateway.readNote(original.id).revision)
+                assertEquals(hostBody, text(hostObserver.readNote(original.id).content))
+                assertEquals(2L, hostObserver.readNote(original.id).revision)
             }
 
             // Reconstruct a second interruption after the server committed PUT but before the app removed its intent.
@@ -136,15 +142,16 @@ class HostedConflictCopyTest {
                 compose.onNodeWithText("Save a copy on the host").performClick()
                 compose.waitUntil(15_000) { offline.listPending().none { it.operationId == operationId } }
             }
-            assertEquals(destination.id, gateway.listNotes().single { it.title == copyTitle }.id)
-            assertEquals(destination.revision + 1, gateway.readNote(destination.id).revision)
-            assertEquals(ownBody, text(gateway.readNote(destination.id).content))
-            assertEquals(hostBody, text(gateway.readNote(original.id).content))
-            assertEquals(2L, gateway.readNote(original.id).revision)
+            assertEquals(destination.id, hostObserver.listNotes().single { it.title == copyTitle }.id)
+            assertEquals(destination.revision + 1, hostObserver.readNote(destination.id).revision)
+            assertEquals(ownBody, text(hostObserver.readNote(destination.id).content))
+            assertEquals(hostBody, text(hostObserver.readNote(original.id).content))
+            assertEquals(2L, hostObserver.readNote(original.id).revision)
             Log.i("VaultorConflictProof", "Copy retry passed after create and after save; original and queued edits preserved")
         } finally {
             offline.removeOp(operationId)
             fixtureHostId?.let(profiles::remove)
+            hostObserver.close()
             gateway.close()
             if (workspaceHandle != 0L) VaultorRust.nativeCloseWorkspace(workspaceHandle)
             if (hostHandle != 0L) VaultorRust.nativeHostStop(hostHandle)
