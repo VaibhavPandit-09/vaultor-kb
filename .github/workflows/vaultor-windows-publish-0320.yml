@@ -1,0 +1,105 @@
+name: Publish the verified Windows 0.32.0 stable draft
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-publish-0320.yml]
+permissions: {}
+jobs:
+  publish:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == '3dabb3f0681c9ad08889af98f3b3e574af94681a' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify and publish only the approved draft as latest stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+
+          REPO = 'VaibhavPandit-09/vaultor-kb'
+          SOURCE = 'd05d39186da79204f04b61e7827b25edcd35c551'
+          MASTER = 'e798893f92028da78267665b22951eb72db1e9bf'
+          WORKFLOWS = 'd890a5eab6afe0eed46da994d9455d022609f7e5'
+          DRAFT = 480848562
+          TAG = 'v0.32.0'
+          INSTALLER = 'Vaultor-Next-0.32.0-windows-x64-setup.exe'
+          FEED = 'vaultor-next-windows-update.json'
+          NOTES = '301d407f6e0133e470c458a56323dd73f895b470fee9280a7e04ea834dcaca4c'
+          EXPECTED = {"SHA256SUMS":[876715778,316,"sha256:1b29e0105790e1412c766904cd4162a651afb2a4437d72a54b6e0d7b1fe61b6a"],"Vaultor-Next-0.32.0-windows-x64-setup.exe":[876715894,22431821,"sha256:4bd86063cc8a9777b6e04f15da0ac77bf8efbd88fdb7c691d0567c23dbb70573"],"Vaultor-Next-0.32.0-windows-x64-setup.exe.sig":[876716030,444,"sha256:2735de6bae52fa81d3fec2e83f40930647fd9803ab028afe074e1d71196b69ec"],"vaultor-next-windows-update.json":[876738170,636,"sha256:b657fa1d3fcaca97cebd819fd397e0c771e473cd3d6d9dcd206a4f3576fbb492"],"verification-manifest.json":[876716129,1710,"sha256:62239913c530d3760930115842187a15fdf7382a8e914c0242e13f810cbc306a"]}
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def api(path='', options=(), data=None, binary=False):
+              headers = ['-H', 'Accept: application/octet-stream'] if binary else []
+              raw = subprocess.check_output(['gh','api',*options,*headers,'repos/'+REPO+path],input=data)
+              return raw if binary else json.loads(raw)
+
+          def workflows_tree(commit):
+              tree = api('/git/commits/'+commit)['tree']['sha']
+              for directory in ('.github','workflows'):
+                  children = api('/git/trees/'+tree)['tree']
+                  match = [e['sha'] for e in children if e['path'] == directory and e['type'] == 'tree']
+                  require(len(match) == 1, 'Workflow tree cannot be pinned')
+                  tree = match[0]
+              return tree
+
+          def check_release(state, draft):
+              require(state['id'] == DRAFT and state['draft'] is draft and state['prerelease'] is False
+                      and state['tag_name'] == TAG and state['target_commitish'] == SOURCE
+                      and hashlib.sha256(state['body'].encode()).hexdigest() == NOTES, 'Release identity or notes drifted')
+              assets = {a['name']:[a['id'],a['size'],a['digest']] for a in state['assets']}
+              require(len(state['assets']) == len(EXPECTED) and assets == EXPECTED, 'Release asset set drifted')
+
+          def read_verified_asset(name):
+              asset_id, size, digest = EXPECTED[name]
+              data = api('/releases/assets/'+str(asset_id),binary=True)
+              require(len(data) == size and 'sha256:'+hashlib.sha256(data).hexdigest() == digest,
+                      'Release asset bytes drifted')
+              return data
+
+          require(api()['default_branch'] == 'master' and api('/git/ref/heads/master')['object']['sha'] == MASTER,
+                  'The approved default branch or tip changed')
+          require(workflows_tree(SOURCE) == workflows_tree(MASTER) == WORKFLOWS, 'Release target workflow tree differs')
+          latest = api('/releases/latest')
+          require(latest['id'] == 480343688 and latest['tag_name'] == 'v0.31.0' and not latest['draft']
+                  and not latest['prerelease'] and any(a['name'] == FEED and
+                  a['digest'] == 'sha256:0469103cc29b125fe812e044e2477658ac8816afd515c61186df480f5a11217f'
+                  for a in latest['assets']), 'The approved stable baseline or feed changed')
+          run = api('/actions/runs/49174058184')
+          job = api('/actions/jobs/151271339322')
+          require(run['head_sha'] == '3dabb3f0681c9ad08889af98f3b3e574af94681a' and run['conclusion'] == 'success'
+                  and run['run_attempt'] == 1 and job['run_id'] == run['id'] and job['head_sha'] == run['head_sha']
+                  and job['conclusion'] == 'success', 'Exact feed attachment was not verified')
+          release_path = '/releases/'+str(DRAFT)
+          check_release(api(release_path), True)
+          feed = json.loads(read_verified_asset(FEED))
+          signature = read_verified_asset(INSTALLER+'.sig').decode('ascii').strip()
+          require(feed == {'version':'0.32.0','platforms':{'windows-x86_64':{
+              'url':'https://github.com/'+REPO+'/releases/download/'+TAG+'/'+INSTALLER,'signature':signature}}},
+              'Feed does not describe the exact qualified installer')
+          require(all(r['ref'] != 'refs/tags/'+TAG for r in api('/git/matching-refs/tags/'+TAG)),
+                  'The candidate tag already exists')
+          check_release(api(release_path), True)
+          print('Verified exact draft, signed feed, source, and notes before publication',flush=True)
+          state = api(release_path, options=['-X','PATCH','--input','-'],
+                      data=json.dumps({'draft':False,'prerelease':False,'make_latest':'true'}).encode())
+          check_release(state, False)
+          require(api('/releases/latest')['id'] == DRAFT, 'Published release was not latest')
+          obj = api('/git/ref/tags/'+TAG)['object']
+          if obj['type'] == 'tag':
+              obj = api('/git/tags/'+obj['sha'])['object']
+          require(obj['type'] == 'commit' and obj['sha'] == SOURCE, 'Published tag target does not match approval')
+          print(json.dumps({'releaseId':DRAFT,'tag':TAG,'source':SOURCE,'stableLatest':True}))
+          PY
