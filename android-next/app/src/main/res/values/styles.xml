@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Vaultor.Launch" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/vaultor_launch_light</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="vaultor_launch_light">#F8FAFC</color>
+    <color name="vaultor_launch_oled">#000000</color>
+</resources>

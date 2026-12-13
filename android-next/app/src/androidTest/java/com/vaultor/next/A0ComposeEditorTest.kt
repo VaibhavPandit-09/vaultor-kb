@@ -34,13 +34,13 @@ class A0ComposeEditorTest {
         val tStart = SystemClock.elapsedRealtime()
         // Wait for local workspace to finish opening on IO thread
         rule.waitUntil(timeoutMillis = 15_000) {
-            rule.onAllNodesWithTag("fab_new_note").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithTag("btn_new_note").fetchSemanticsNodes().isNotEmpty()
         }
         rule.waitForIdle()
         val coldReadyMs = SystemClock.elapsedRealtime() - tStart
 
-        // Create a new note via FAB
-        rule.onNodeWithTag("fab_new_note").performClick()
+        // Create a new note via header action
+        rule.onNodeWithTag("btn_new_note").performClick()
         rule.waitForIdle()
 
         // Wait until Tiptap WebView loads editor.html

@@ -17,6 +17,7 @@ data class EditorSelectionState(
     val activeBlockPath: String = "0",
     val canColor: Boolean = false,
     val slashQuery: String? = null,
+    val composing: Boolean = false,
     val bold: Boolean = false,
     val italic: Boolean = false,
     val underline: Boolean = false,
@@ -40,15 +41,20 @@ interface EditorBridgeListener {
     fun onSelectionChanged(state: EditorSelectionState)
     fun onContentError(noteId: String)
     fun onOpenResourceLink(resourceId: String, title: String)
+    fun onOpenImagePreview(resourceId: String, caption: String) {}
+    fun onLintClicked(lintId: String, contextHash: String) {}
+    fun onCompositionChanged(active: Boolean) {}
 }
 
 /**
  * Lazy single-instance WebView pool.
- * Allocates zero WebViews at app launch (preserving ~74 MiB resting Library PSS),
- * instantiates on first note open, and reuses the warmed Tiptap DOM across warm opens.
+ * Allocates zero WebViews at app launch, instantiates on first note open with theme-matched
+ * canvas backdrop (preventing OLED/Dark white flash), and reuses the warmed Tiptap DOM.
  */
 class EditorWebViewPool(private val context: Context) {
     private var webView: WebView? = null
+    private var lastBackgroundColor: Int = android.graphics.Color.BLACK
+
     @Volatile
     var isReady: Boolean = false
         private set
@@ -59,9 +65,16 @@ class EditorWebViewPool(private val context: Context) {
     @Volatile
     var mediaLoader: ((resourceId: String) -> Pair<ByteArray, String>?)? = null
 
-    fun acquire(): WebView {
+    fun setBackdropColor(colorArgb: Int) {
+        lastBackgroundColor = colorArgb
+        webView?.setBackgroundColor(colorArgb)
+    }
+
+    fun acquire(backdropColorArgb: Int = lastBackgroundColor): WebView {
+        lastBackgroundColor = backdropColorArgb
         val existing = webView
         if (existing != null) {
+            existing.setBackgroundColor(backdropColorArgb)
             (existing.parent as? ViewGroup)?.removeView(existing)
             return existing
         }
@@ -74,6 +87,7 @@ class EditorWebViewPool(private val context: Context) {
             }
             .build()
         val created = WebView(context.applicationContext).apply {
+            setBackgroundColor(backdropColorArgb)
             @SuppressLint("SetJavaScriptEnabled")
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
@@ -121,6 +135,7 @@ class EditorWebViewPool(private val context: Context) {
                                         activeBlockPath = msg.optString("activeBlockPath", "0"),
                                         canColor = msg.optBoolean("canColor", false),
                                         slashQuery = slash,
+                                        composing = msg.optBoolean("composing", false),
                                         bold = marks?.optBoolean("bold", false) == true,
                                         italic = marks?.optBoolean("italic", false) == true,
                                         underline = marks?.optBoolean("underline", false) == true,
@@ -135,7 +150,7 @@ class EditorWebViewPool(private val context: Context) {
                                         inTable = blocks?.optBoolean("inTable", false) == true,
                                         highlight = if (marks?.isNull("highlight") == true) null else marks?.optString("highlight"),
                                         textColor = if (marks?.isNull("textColor") == true) null else marks?.optString("textColor"),
-                                    )
+                                    ),
                                 )
                             }
                             "contentError" -> cb.onContentError(msg.optString("noteId"))
@@ -143,6 +158,15 @@ class EditorWebViewPool(private val context: Context) {
                                 msg.optString("resourceId"),
                                 msg.optString("title", "Note"),
                             )
+                            "openImage" -> cb.onOpenImagePreview(
+                                msg.optString("resourceId"),
+                                msg.optString("caption", "Image"),
+                            )
+                            "lintClicked" -> cb.onLintClicked(
+                                msg.optString("lintId"),
+                                msg.optString("contextHash"),
+                            )
+                            "composition" -> cb.onCompositionChanged(msg.optBoolean("active", false))
                         }
                     }
                 }

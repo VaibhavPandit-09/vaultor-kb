@@ -13,7 +13,7 @@
         android:enableOnBackInvokedCallback="true"
         android:label="Vaultor Next"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.Vaultor.Launch">
 
         <activity
             android:name="com.vaultor.next.ui.MainActivity"

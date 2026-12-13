@@ -1,103 +1,254 @@
 package com.vaultor.next.ui.theme
 
-import android.app.Activity
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 
-enum class ThemeMode(val label: String, val jsName: String, val darkChrome: Boolean) {
+enum class ThemeMode(val label: String, val jsName: String, val isDark: Boolean) {
     Light("Light", "light", false),
     Dark("Dark", "dark", true),
-    Oled("OLED", "oled", true),
+    OLED("OLED", "oled", true);
+
+    companion object {
+        fun fromWire(value: String?): ThemeMode =
+            entries.firstOrNull { it.jsName.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true) }
+                ?: OLED
+    }
 }
 
-private val VaultorLightColors: ColorScheme = lightColorScheme(
-    primary = Color(0xFF2563EB),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF18181B),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF18181B),
-    surfaceVariant = Color(0xFFF4F4F5),
-    onSurfaceVariant = Color(0xFF52525B),
-    outline = Color(0xFFE4E4E7),
-    outlineVariant = Color(0xFFE4E4E7),
+@Immutable
+data class VaultorSemanticColors(
+    val canvas: Color,
+    val contentSurface: Color,
+    val subtleSurface: Color,
+    val overlaySurface: Color,
+    val primaryText: Color,
+    val secondaryText: Color,
+    val divider: Color,
+    val controlOutline: Color,
+    val accent: Color,
+    val accentContainer: Color,
+    val onAccentContainer: Color,
+    val success: Color,
+    val successContainer: Color,
+    val warning: Color,
+    val warningContainer: Color,
+    val error: Color,
+    val errorContainer: Color,
+    val isDark: Boolean,
+    val isOled: Boolean,
 )
 
-private val VaultorDarkColors: ColorScheme = darkColorScheme(
-    primary = Color(0xFF60A5FA),
-    onPrimary = Color(0xFF0B1220),
-    primaryContainer = Color(0xFF1E3A8A),
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    background = Color(0xFF101114),
-    onBackground = Color(0xFFF4F4F5),
-    surface = Color(0xFF101114),
-    onSurface = Color(0xFFF4F4F5),
-    surfaceVariant = Color(0xFF1C1E24),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    outline = Color(0xFF27272A),
-    outlineVariant = Color(0xFF27272A),
+private val LightSemantic = VaultorSemanticColors(
+    canvas = Color(0xFFF8FAFC),
+    contentSurface = Color(0xFFFFFFFF),
+    subtleSurface = Color(0xFFF1F5F9),
+    overlaySurface = Color(0xFFFFFFFF),
+    primaryText = Color(0xFF0F172A),
+    secondaryText = Color(0xFF475569),
+    divider = Color(0xFFE2E8F0),
+    controlOutline = Color(0xFF64748B),
+    accent = Color(0xFF2563EB),
+    accentContainer = Color(0xFFDBEAFE),
+    onAccentContainer = Color(0xFF1D4ED8),
+    success = Color(0xFF166534),
+    successContainer = Color(0xFFDCFCE7),
+    warning = Color(0xFF92400E),
+    warningContainer = Color(0xFFFEF3C7),
+    error = Color(0xFFB91C1C),
+    errorContainer = Color(0xFFFEE2E2),
+    isDark = false,
+    isOled = false,
 )
 
-private val VaultorOledColors: ColorScheme = darkColorScheme(
-    primary = Color(0xFF60A5FA),
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF172554),
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    background = Color.Black,
-    onBackground = Color(0xFFF4F4F5),
-    surface = Color.Black,
-    onSurface = Color(0xFFF4F4F5),
-    surfaceVariant = Color(0xFF0D0E11),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    outline = Color(0xFF1F2026),
-    outlineVariant = Color(0xFF1F2026),
+private val DarkSemantic = VaultorSemanticColors(
+    canvas = Color(0xFF101114),
+    contentSurface = Color(0xFF16181D),
+    subtleSurface = Color(0xFF1E2128),
+    overlaySurface = Color(0xFF20232A),
+    primaryText = Color(0xFFF1F5F9),
+    secondaryText = Color(0xFFA1ACBC),
+    divider = Color(0xFF2E333E),
+    controlOutline = Color(0xFF738195),
+    accent = Color(0xFF60A5FA),
+    accentContainer = Color(0xFF152D4D),
+    onAccentContainer = Color(0xFFBFDBFE),
+    success = Color(0xFF86EFAC),
+    successContainer = Color(0xFF11291D),
+    warning = Color(0xFFFCD34D),
+    warningContainer = Color(0xFF2D210B),
+    error = Color(0xFFFCA5A5),
+    errorContainer = Color(0xFF361419),
+    isDark = true,
+    isOled = false,
+)
+
+private val OledSemantic = VaultorSemanticColors(
+    canvas = Color(0xFF000000),
+    contentSurface = Color(0xFF000000),
+    subtleSurface = Color(0xFF101217),
+    overlaySurface = Color(0xFF16191F),
+    primaryText = Color(0xFFF8FAFC),
+    secondaryText = Color(0xFFA1ACBC),
+    divider = Color(0xFF20242D),
+    controlOutline = Color(0xFF738195),
+    accent = Color(0xFF60A5FA),
+    accentContainer = Color(0xFF10233D),
+    onAccentContainer = Color(0xFFBFDBFE),
+    success = Color(0xFF86EFAC),
+    successContainer = Color(0xFF0B1F15),
+    warning = Color(0xFFFCD34D),
+    warningContainer = Color(0xFF251A07),
+    error = Color(0xFFFCA5A5),
+    errorContainer = Color(0xFF2B1014),
+    isDark = true,
+    isOled = true,
+)
+
+private fun buildLightColorScheme(s: VaultorSemanticColors): ColorScheme = lightColorScheme(
+    primary = s.accent,
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = s.accentContainer,
+    onPrimaryContainer = s.onAccentContainer,
+    secondary = Color(0xFF334155),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = s.accentContainer,
+    onSecondaryContainer = s.onAccentContainer,
+    tertiary = Color(0xFF1E40AF),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = s.subtleSurface,
+    onTertiaryContainer = s.primaryText,
+    background = s.canvas,
+    onBackground = s.primaryText,
+    surface = s.contentSurface,
+    onSurface = s.primaryText,
+    surfaceVariant = s.subtleSurface,
+    onSurfaceVariant = s.secondaryText,
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = s.contentSurface,
+    surfaceContainerLow = s.canvas,
+    surfaceContainer = s.subtleSurface,
+    surfaceContainerHigh = s.subtleSurface,
+    surfaceContainerHighest = Color(0xFFE2E8F0),
+    outline = s.controlOutline,
+    outlineVariant = s.divider,
+    inverseSurface = Color(0xFF0F172A),
+    inverseOnSurface = Color(0xFFF8FAFC),
+    inversePrimary = Color(0xFF93C5FD),
+    error = s.error,
+    onError = Color(0xFFFFFFFF),
+    errorContainer = s.errorContainer,
+    onErrorContainer = s.error,
+    scrim = Color(0xFF020617),
+)
+
+private fun buildDarkColorScheme(s: VaultorSemanticColors): ColorScheme = darkColorScheme(
+    primary = s.accent,
+    onPrimary = if (s.isOled) Color(0xFF000000) else Color(0xFF0B1120),
+    primaryContainer = s.accentContainer,
+    onPrimaryContainer = s.onAccentContainer,
+    secondary = s.secondaryText,
+    onSecondary = Color(0xFF0B1120),
+    secondaryContainer = s.accentContainer,
+    onSecondaryContainer = s.onAccentContainer,
+    tertiary = Color(0xFF93C5FD),
+    onTertiary = Color(0xFF0B1120),
+    tertiaryContainer = s.subtleSurface,
+    onTertiaryContainer = s.primaryText,
+    background = s.canvas,
+    onBackground = s.primaryText,
+    surface = s.contentSurface,
+    onSurface = s.primaryText,
+    surfaceVariant = s.subtleSurface,
+    onSurfaceVariant = s.secondaryText,
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = s.canvas,
+    surfaceContainerLow = s.contentSurface,
+    surfaceContainer = s.subtleSurface,
+    surfaceContainerHigh = s.overlaySurface,
+    surfaceContainerHighest = if (s.isOled) Color(0xFF1C2029) else Color(0xFF282C36),
+    outline = s.controlOutline,
+    outlineVariant = s.divider,
+    inverseSurface = Color(0xFFF1F5F9),
+    inverseOnSurface = Color(0xFF0F172A),
+    inversePrimary = Color(0xFF2563EB),
+    error = s.error,
+    onError = Color(0xFF2B070B),
+    errorContainer = s.errorContainer,
+    onErrorContainer = s.error,
+    scrim = Color(0xFF000000),
 )
 
 private val VaultorTypography = Typography(
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
 )
 
-/** Applies Vaultor Light, Dark (#101114), or genuine OLED (#000000) tokens and system bar polarity. */
+private val VaultorShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp),
+)
+
+val LocalVaultorColors = staticCompositionLocalOf { OledSemantic }
+
+object VaultorTokens {
+    val space4 = 4.dp
+    val space8 = 8.dp
+    val space12 = 12.dp
+    val space16 = 16.dp
+    val space20 = 20.dp
+    val space24 = 24.dp
+    val space32 = 32.dp
+    val minTouchTarget = 48.dp
+    val editorExpandedMaxWidth = 720.dp
+    val railBreakpoint = 600.dp
+    val twoPaneBreakpoint = 840.dp
+}
+
 @Composable
 fun VaultorTheme(
     mode: ThemeMode,
     content: @Composable () -> Unit,
 ) {
-    val scheme = when (mode) {
-        ThemeMode.Light -> VaultorLightColors
-        ThemeMode.Dark -> VaultorDarkColors
-        ThemeMode.Oled -> VaultorOledColors
+    val semantic = when (mode) {
+        ThemeMode.Light -> LightSemantic
+        ThemeMode.Dark -> DarkSemantic
+        ThemeMode.OLED -> OledSemantic
     }
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            val insets = WindowCompat.getInsetsController(window, view)
-            insets.isAppearanceLightStatusBars = !mode.darkChrome
-            insets.isAppearanceLightNavigationBars = !mode.darkChrome
-        }
+    val colors = when (mode) {
+        ThemeMode.Light -> buildLightColorScheme(semantic)
+        ThemeMode.Dark, ThemeMode.OLED -> buildDarkColorScheme(semantic)
     }
-    MaterialTheme(
-        colorScheme = scheme,
-        typography = VaultorTypography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalVaultorColors provides semantic) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = VaultorTypography,
+            shapes = VaultorShapes,
+            content = content,
+        )
+    }
 }

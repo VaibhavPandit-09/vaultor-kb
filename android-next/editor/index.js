@@ -7,6 +7,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { createLowlight, common } from 'lowlight';
 import { EditorState, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 const PRESETS = {
   yellow: ['#fde68a', '#854d0e'],
@@ -187,6 +188,87 @@ const SymbolSystemExtension = Extension.create({
   },
 });
 
+const WRITING_PLUGIN_KEY = new PluginKey('vaultorWritingDecorations');
+const JUMP_PLUGIN_KEY = new PluginKey('vaultorJumpFocus');
+
+function resolveBlockOffsetToPm(doc, blockPath, utf16Start, utf16End) {
+  const idx = Number(blockPath);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= doc.childCount) return null;
+  let blockStart = 1;
+  for (let i = 0; i < idx; i++) blockStart += doc.child(i).nodeSize;
+  const blockNode = doc.child(idx);
+  const wantStart = Number(utf16Start);
+  const wantEnd = Number(utf16End);
+  if (!Number.isFinite(wantStart) || !Number.isFinite(wantEnd) || wantEnd < wantStart) return null;
+  let seen = 0;
+  let pmFrom = null;
+  let pmTo = null;
+  blockNode.descendants((node, pos) => {
+    if (node.isText && node.text) {
+      const abs = blockStart + pos;
+      const len = node.text.length;
+      if (pmFrom === null && wantStart >= seen && wantStart <= seen + len) {
+        pmFrom = abs + (wantStart - seen);
+      }
+      if (pmTo === null && wantEnd >= seen && wantEnd <= seen + len) {
+        pmTo = abs + (wantEnd - seen);
+      }
+      seen += len;
+    }
+  });
+  if (pmFrom === null || pmTo === null || pmTo < pmFrom) return null;
+  return { from: pmFrom, to: pmTo };
+}
+
+function createWritingDecorationsExtension(onLintClick) {
+  return Extension.create({
+    name: 'vaultorWritingDecorations',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: WRITING_PLUGIN_KEY,
+          state: {
+            init: () => DecorationSet.empty,
+            apply(tr, prev) {
+              const meta = tr.getMeta(WRITING_PLUGIN_KEY);
+              if (meta && meta.decorations) return meta.decorations;
+              if (tr.docChanged) return DecorationSet.empty; // invalidate stale lint ranges immediately on edit
+              return prev;
+            },
+          },
+          props: {
+            decorations: state => WRITING_PLUGIN_KEY.getState(state),
+            handleClick(view, pos) {
+              const decos = WRITING_PLUGIN_KEY.getState(view.state);
+              if (!decos) return false;
+              const hit = decos.find(pos, pos);
+              if (hit && hit.length > 0 && hit[0].spec?.lintId) {
+                onLintClick(hit[0].spec.lintId, hit[0].spec.contextHash || '');
+              }
+              return false;
+            },
+          },
+        }),
+        new Plugin({
+          key: JUMP_PLUGIN_KEY,
+          state: {
+            init: () => DecorationSet.empty,
+            apply(tr, prev) {
+              const meta = tr.getMeta(JUMP_PLUGIN_KEY);
+              if (meta && meta.decorations) return meta.decorations;
+              if (tr.docChanged) return prev.map(tr.mapping, tr.doc);
+              return prev;
+            },
+          },
+          props: {
+            decorations: state => JUMP_PLUGIN_KEY.getState(state),
+          },
+        }),
+      ];
+    },
+  });
+}
+
 const lowlight = createLowlight(common);
 
 function sendNative(msg) {
@@ -266,6 +348,9 @@ export function createVaultorEditor(element, options = {}) {
       ManagedImage,
       ResourceLinkExtension,
       SymbolSystemExtension,
+      createWritingDecorationsExtension((lintId, contextHash) => {
+        emit({ type: 'lintClicked', lintId, contextHash });
+      }),
     ],
     content: options.content || { type: 'doc', content: [{ type: 'paragraph' }] },
     onUpdate: ({ editor: ed, transaction }) => {
@@ -294,13 +379,24 @@ export function createVaultorEditor(element, options = {}) {
       emit({ type: 'composition', active: false });
     });
     editor.view.dom.addEventListener('click', ev => {
-      const chip = ev.target && ev.target.closest ? ev.target.closest('span[data-resource-id]') : null;
+      const target = ev.target;
+      const chip = target && target.closest ? target.closest('span[data-resource-id]') : null;
       if (chip) {
         emit({
           type: 'openResourceLink',
           resourceId: chip.getAttribute('data-resource-id') || '',
           resourceType: chip.getAttribute('data-resource-type') || 'note',
           title: chip.textContent || '',
+        });
+        return;
+      }
+      const fig = target && target.closest ? target.closest('figure[data-vaultor-image]') : null;
+      if (fig) {
+        const cap = fig.querySelector('figcaption');
+        emit({
+          type: 'openImage',
+          resourceId: fig.getAttribute('data-vaultor-image') || '',
+          caption: (cap && cap.textContent) || 'Image',
         });
       }
     });
@@ -388,43 +484,73 @@ export function createVaultorEditor(element, options = {}) {
             },
           }).insertContent(' ').run();
         }
+        case 'setWritingDecorations': {
+          const items = typeof arg === 'string' ? JSON.parse(arg) : (arg || []);
+          const doc = editor.state.doc;
+          const decos = [];
+          if (Array.isArray(items)) {
+            for (const item of items) {
+              const mapped = resolveBlockOffsetToPm(doc, item.blockPath, item.start, item.end);
+              if (!mapped || mapped.to <= mapped.from) continue;
+              const k = String(item.kind || '').toLowerCase();
+              const cls = k.includes('spell') ? 'writing-lint-spelling'
+                : (k.includes('style') || k.includes('enhance')) ? 'writing-lint-style'
+                : 'writing-lint-grammar';
+              decos.push(Decoration.inline(mapped.from, mapped.to, { class: cls }, {
+                lintId: item.id || '',
+                contextHash: item.contextHash || '',
+              }));
+            }
+          }
+          const decoSet = decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty;
+          editor.view.dispatch(editor.state.tr.setMeta(WRITING_PLUGIN_KEY, { decorations: decoSet }));
+          return true;
+        }
         case 'applyWritingSuggestion': {
           const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
-          const idx = Number(payload?.blockPath);
-          const doc = editor.state.doc;
-          if (!Number.isInteger(idx) || idx < 0 || idx >= doc.childCount) return false;
-          let blockStart = 1;
-          for (let i = 0; i < idx; i++) blockStart += doc.child(i).nodeSize;
-          const blockNode = doc.child(idx);
-          const wantStart = Number(payload.start);
-          const wantEnd = Number(payload.end);
-          let seen = 0;
-          let pmFrom = null;
-          let pmTo = null;
-          blockNode.descendants((node, pos) => {
-            if (node.isText && node.text) {
-              const abs = blockStart + pos;
-              const len = node.text.length;
-              if (pmFrom === null && wantStart >= seen && wantStart <= seen + len) {
-                pmFrom = abs + (wantStart - seen);
-              }
-              if (pmTo === null && wantEnd >= seen && wantEnd <= seen + len) {
-                pmTo = abs + (wantEnd - seen);
-              }
-              seen += len;
-            }
-          });
-          if (pmFrom === null || pmTo === null || pmTo < pmFrom) return false;
-          editor.view.dispatch(editor.state.tr.insertText(String(payload.replacement ?? ''), pmFrom, pmTo));
+          if (!payload) return false;
+          const mapped = resolveBlockOffsetToPm(editor.state.doc, payload.blockPath, payload.start, payload.end);
+          if (!mapped) return false;
+          const { from: pmFrom, to: pmTo } = mapped;
+          const kind = String(payload.kind || 'replace');
+          if (payload.expectedText) {
+            const actualSlice = editor.state.doc.textBetween(pmFrom, pmTo, '', '');
+            if (actualSlice !== payload.expectedText) return false;
+          }
+          const tr = editor.state.tr;
+          const marks = editor.state.doc.resolve(pmFrom).marks();
+          if (kind === 'remove') {
+            tr.delete(pmFrom, pmTo);
+            tr.setSelection(TextSelection.create(tr.doc, pmFrom));
+          } else if (kind === 'insertAfter') {
+            const ins = String(payload.replacement ?? '');
+            if (!ins) return false;
+            const node = editor.state.schema.text(ins, marks);
+            tr.insert(pmTo, node);
+            tr.setSelection(TextSelection.create(tr.doc, pmTo + ins.length));
+          } else if (kind === 'replace') {
+            const rep = String(payload.replacement ?? '');
+            if (!rep) return false;
+            const node = editor.state.schema.text(rep, marks);
+            tr.replaceWith(pmFrom, pmTo, node);
+            tr.setSelection(TextSelection.create(tr.doc, pmFrom + rep.length));
+          } else {
+            return false;
+          }
+          editor.view.dispatch(tr);
           return true;
         }
         case 'scrollToBlock': {
           const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
           const highlightId = payload?.highlightId;
+          const occIdx = Number(payload?.occurrenceIdx || 0);
           if (highlightId && editor.view?.dom) {
-            const el = editor.view.dom.querySelector(`mark[data-highlight-id="${CSS.escape(highlightId)}"]`);
-            if (el && el.scrollIntoView) {
+            const matches = Array.from(editor.view.dom.querySelectorAll(`mark[data-highlight-id="${CSS.escape(highlightId)}"]`));
+            const el = matches[occIdx] || matches[0];
+            if (el) {
               el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              el.classList.add('vaultor-jump-focus');
+              setTimeout(() => el.classList.remove('vaultor-jump-focus'), 2200);
               return true;
             }
           }
@@ -433,8 +559,16 @@ export function createVaultorEditor(element, options = {}) {
           if (!Number.isInteger(idx) || idx < 0 || idx >= doc.childCount) return false;
           let pos = 1;
           for (let i = 0; i < idx; i++) pos += doc.child(i).nodeSize;
+          const blockNode = doc.child(idx);
+          const deco = Decoration.node(pos - 1, pos - 1 + blockNode.nodeSize, { class: 'vaultor-jump-focus' });
+          editor.view.dispatch(editor.state.tr.setMeta(JUMP_PLUGIN_KEY, { decorations: DecorationSet.create(doc, [deco]) }));
           editor.commands.setTextSelection(pos);
           editor.commands.scrollIntoView();
+          setTimeout(() => {
+            if (editor?.view) {
+              editor.view.dispatch(editor.state.tr.setMeta(JUMP_PLUGIN_KEY, { decorations: DecorationSet.empty }));
+            }
+          }, 2200);
           return true;
         }
         case 'insertImage': {
