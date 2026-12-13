@@ -83,6 +83,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Fixture preflight failed' }
 
             $config.bundle.createUpdaterArtifacts = $false
+            # The qualification-feed build accepts only this runner's loopback endpoint.
+            # Do not write the HTTP opt-in into the tracked production configuration.
+            $config.plugins.updater.dangerousInsecureTransportProtocol = $true
             try {
               $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
               ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json -Qualification
