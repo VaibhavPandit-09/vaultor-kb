@@ -116,28 +116,42 @@ class HostedConflictCopyTest {
                 return "HTTP $code ${body.optString("status")} id=${result?.optString("id")} revision=${result?.optLong("revision")}"
             }
             fun state(phase: String) {
-                val pendingCopy = offline.listPending().singleOrNull { it.operationId == operationId }
-                val queued = pendingCopy?.let { "status=${it.status} base=${it.baseRevision} keepsEdits=${text(it.content) == ownBody}" }
-                val copies = hostObserver.listNotes().filter { it.title == copyTitle }
-                val saved = hostObserver.readNote(destination.id)
-                val savedOriginal = hostObserver.readNote(original.id)
-                val draftPresent = request(workspaceHandle, JSONObject().put("kind", "drafts"))
-                    .getJSONArray("ok").let { drafts ->
+                fun observe(label: String, read: () -> Any?) {
+                    runCatching(read).onSuccess { Log.i("VaultorConflictProof", "$phase $label=[$it]") }
+                        .onFailure { Log.w("VaultorConflictProof", "$phase $label unavailable: ${it.javaClass.simpleName}: ${it.message}") }
+                }
+                observe("queue") {
+                    offline.listPending().singleOrNull { it.operationId == operationId }?.let {
+                        "status=${it.status} base=${it.baseRevision} keepsEdits=${text(it.content) == ownBody}"
+                    }
+                }
+                observe("ui") {
+                    compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                        .fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+                        .map { it.text }.joinToString(" | ").take(1000)
+                }
+                observe("draft") {
+                    request(workspaceHandle, JSONObject().put("kind", "drafts")).getJSONArray("ok").let { drafts ->
                         (0 until drafts.length()).any { drafts.getJSONObject(it).getString("id") == destination.id }
                     }
-                val visibleText = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
-                    .fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
-                    .map { it.text }.joinToString(" | ").take(1000)
-                Log.i("VaultorConflictProof", "$phase ui=[$visibleText] queue=[$queued] " +
-                    "copies=${copies.map { it.id }} destination=${saved.id}@${saved.revision} keepsEdits=${saved.content.toString().contains(ownBody)} " +
-                    "hostOriginal=${savedOriginal.revision} unchanged=${text(savedOriginal.content) == hostBody} draft=$draftPresent " +
-                    "create=[${receipt(createReceiptId)}] save=[${receipt(saveReceiptId)}]")
+                }
+                observe("create receipt") { receipt(createReceiptId) }
+                observe("save receipt") { receipt(saveReceiptId) }
+                observe("copy IDs") { hostObserver.listNotes().filter { it.title == copyTitle }.map { it.id } }
+                observe("destination") {
+                    hostObserver.readNote(destination.id).let {
+                        "${it.id}@${it.revision} keepsEdits=${it.content.toString().contains(ownBody)}"
+                    }
+                }
+                observe("original") {
+                    hostObserver.readNote(original.id).let { "revision=${it.revision} unchanged=${text(it.content) == hostBody}" }
+                }
             }
             fun awaitResolved(phase: String) {
                 try {
                     compose.waitUntil(15_000) { offline.listPending().none { it.operationId == operationId } }
                 } catch (failure: Exception) {
-                    runCatching { state("$phase timeout") }.onFailure { failure.addSuppressed(it) }
+                    state("$phase timeout")
                     throw failure
                 }
                 state("$phase completed")
