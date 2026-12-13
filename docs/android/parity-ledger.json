@@ -339,7 +339,7 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
+      "evidence": ["Local JNI FTS returned readable repeated Atomicity excerpts with UTF-16 emphasis ranges on API 36 at 893e3c2 (GitHub Actions 49107951786)."],
       "gap": "Need local Rust FTS5 search, kind/tag/collection filters, and UTF-16 snippet offsets."
     },
     {
@@ -628,8 +628,8 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A8",
-      "evidence": ["Android Next portable v1 note ZIP. JVM collection-order and staged-publication tests. Android JNI restore test pending."],
-      "gap": "Local active notes, nested collections, memberships, tags and note pins have a portable path. Attached media/file bytes, complete archive fidelity, hosted archives, reviewed merge and Android runtime qualification remain open."
+      "evidence": ["Android Next portable v1 note ZIP. Parent-order and stage-publication tests plus the nested restore and source-scope checks passed on API 36 at 893e3c2 (GitHub Actions 49107951786)."],
+      "gap": "Local active notes, nested collections, memberships, tags and note pins have a portable path. Attached media/file bytes, complete archive fidelity, hosted archives and reviewed merge remain open."
     },
     {
       "id": "file-preview",
