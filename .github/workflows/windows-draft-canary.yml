@@ -1,0 +1,140 @@
+name: Windows 0.32.0 draft access canary
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/windows-draft-canary.yml]
+permissions: {}
+concurrency: windows-0320-draft-canary
+jobs:
+  canary:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'e492e86fb198f7eebf61b888d8669855a2fe576a' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    outputs:
+      asset_id: ${{ steps.stage.outputs.asset_id }}
+      armed: ${{ steps.stage.outputs.armed }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      REPO: VaibhavPandit-09/vaultor-kb
+      DRAFT: '480848562'
+      NAME: retention-${{ github.run_id }}.txt
+    steps:
+      - name: Verify the empty exact draft and upload synthetic text
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          state=$(gh api "repos/$REPO/releases/$DRAFT")
+          jq -e '
+            .id==480848562 and .draft and (.prerelease|not) and .tag_name=="v0.32.0" and
+            .target_commitish=="d05d39186da79204f04b61e7827b25edcd35c551" and (.assets|length)==0' <<< "$state" >/dev/null
+          gh api "repos/$REPO/git/matching-refs/tags/v0.32.0" | jq -e 'all(.[]; .ref!="refs/tags/v0.32.0")' >/dev/null
+          [[ $(jq -jr '.body' <<< "$state" | sha256sum | cut -d' ' -f1) == 301d407f6e0133e470c458a56323dd73f895b470fee9280a7e04ea834dcaca4c ]]
+          gh api "repos/$REPO/releases/latest" | jq -e '.id==480343688 and .tag_name=="v0.31.0" and (.draft|not) and (.prerelease|not)' >/dev/null
+          cd "$RUNNER_TEMP"
+          printf 'Synthetic retention check only.\n' > "$NAME"
+          sha=$(sha256sum "$NAME" | cut -d' ' -f1)
+          echo 'armed=true' >> "$GITHUB_OUTPUT"
+          [[ $NAME =~ ^retention-[0-9]+[.]txt$ ]]
+          endpoint="https://uploads.github.com/repos/$REPO/releases/$DRAFT/assets"
+          [[ $(jq -r '.upload_url' <<< "$state") == "$endpoint{?name,label}" ]]
+          status=$(curl -q -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+            --data-binary "@$NAME" "$endpoint?name=$NAME")
+          echo "Canary upload HTTP $status"
+          [[ $status == 201 ]]
+          id=$(gh api "repos/$REPO/releases/$DRAFT" | jq -er --arg n "$NAME" --arg s "$sha" '
+            select(.draft and (.assets|length)==1) | .assets[0] |
+            select(.name==$n and .digest==("sha256:"+$s) and .uploader.login=="github-actions[bot]" and .state=="uploaded") | .id')
+          [[ $(gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$id" | sha256sum | cut -d' ' -f1) == "$sha" ]]
+          echo "asset_id=$id" >> "$GITHUB_OUTPUT"
+          echo "Maintainer verified exact canary bytes; asset ID $id"
+  probe:
+    needs: canary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      ASSET: ${{ needs.canary.outputs.asset_id }}
+      NAME: retention-${{ github.run_id }}.txt
+    steps:
+      - name: Verify anonymous metadata and download denial
+        run: |
+          set -euo pipefail
+          [[ $ASSET =~ ^[0-9]+$ ]]
+          if env | cut -d= -f1 | grep -Eiq '^(https?_proxy|all_proxy|gh_token|github_token)$'; then
+            echo 'Anonymous environment unavailable'; exit 1
+          fi
+          get() { curl -q -sS --max-time 20 -o /dev/null -w '%{http_code}' "$@"; }
+          p=https://api.github.com/repos/VaibhavPandit-09/vaultor-kb/releases
+          public=https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.31.0/Vaultor-Next-0.31.0-windows-x64-setup.exe.sig
+          [[ $(get https://api.github.com/user) == 401 ]]
+          [[ $(get "$p/480343688") == 200 && $(get "$p/assets/874405827") == 200 ]]
+          [[ $(get -H 'Accept: application/octet-stream' "$p/assets/874405827") =~ ^(200|302)$ ]]
+          [[ $(get "$public") =~ ^(200|302)$ ]]
+          d=$(get "$p/480848562")
+          m=$(get "$p/assets/$ASSET")
+          a=$(get -H 'Accept: application/octet-stream' "$p/assets/$ASSET")
+          b=$(get "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.0/$NAME")
+          echo "Anonymous draft=$d asset-metadata=$m binary=$a browser=$b"
+          [[ $d == 404 && $m == 404 && $a == 404 && $b == 404 ]]
+      - name: Verify read-only job-token metadata and download denial
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $ASSET =~ ^[0-9]+$ ]]
+          get() { curl -q -sS --max-time 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$@"; }
+          p=https://api.github.com/repos/VaibhavPandit-09/vaultor-kb/releases
+          [[ $(get "$p/480343688") == 200 && $(get "$p/assets/874405827") == 200 ]]
+          [[ $(get -H 'Accept: application/octet-stream' "$p/assets/874405827") =~ ^(200|302)$ ]]
+          d=$(get "$p/480848562")
+          m=$(get "$p/assets/$ASSET")
+          a=$(get -H 'Accept: application/octet-stream' "$p/assets/$ASSET")
+          echo "Contents-read job token draft=$d asset-metadata=$m binary=$a"
+          [[ $d == 404 && $m == 404 && $a == 404 ]]
+  cleanup:
+    needs: [canary, probe]
+    if: >-
+      always() && needs.canary.outputs.armed == 'true' &&
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'e492e86fb198f7eebf61b888d8669855a2fe576a' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      DRAFT: '480848562'
+      REPO: VaibhavPandit-09/vaultor-kb
+      NAME: retention-${{ github.run_id }}.txt
+      ASSET: ${{ needs.canary.outputs.asset_id }}
+    steps:
+      - name: Remove only the verified canary and assert empty draft
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          path="repos/$REPO/releases/$DRAFT"
+          state=$(gh api "$path")
+          jq -e '.id==480848562 and .draft and (.prerelease|not) and .tag_name=="v0.32.0" and .target_commitish=="d05d39186da79204f04b61e7827b25edcd35c551"' <<< "$state" >/dev/null
+          gh api "repos/$REPO/git/matching-refs/tags/v0.32.0" | jq -e 'all(.[]; .ref!="refs/tags/v0.32.0")' >/dev/null
+          CANARY_SHA=$(printf 'Synthetic retention check only.\n' | sha256sum | cut -d' ' -f1)
+          if [[ $(jq -r '.assets|length' <<< "$state") != 0 ]]; then
+            id=$(jq -r --arg n "$NAME" --arg s "$CANARY_SHA" '.assets[] | select(.name==$n and .digest==("sha256:"+$s) and .uploader.login=="github-actions[bot]" and .state=="uploaded") | .id' <<< "$state")
+            if [[ -n $id ]]; then
+              [[ $id =~ ^[0-9]+$ && ( -z $ASSET || $ASSET == "$id" ) ]]
+              gh api --method DELETE "repos/$REPO/releases/assets/$id"
+            fi
+          fi
+          gh api "$path" | jq -e '.id==480848562 and .draft and (.prerelease|not) and .tag_name=="v0.32.0" and .target_commitish=="d05d39186da79204f04b61e7827b25edcd35c551" and (.assets|length)==0' >/dev/null
