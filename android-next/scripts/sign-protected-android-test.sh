@@ -27,10 +27,11 @@ apk="$signing_dir/vaultor-android-next.apk"
 
 provenance="$RUNNER_TEMP/android-provenance"
 mkdir -p "$provenance"
-"$tools/apksigner" verify --verbose --print-certs "$apk" > "$provenance/certificate.txt"
-mapfile -t signers < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "$provenance/certificate.txt")
+"$tools/apksigner" verify --verbose --print-certs "$apk" > "$signing_dir/certificate.txt"
+mapfile -t signers < <(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "$signing_dir/certificate.txt")
 test "${#signers[@]}" -eq 1
 test "${signers[0]}" = "$expected_fingerprint"
+printf '%s\n' "$expected_fingerprint" > "$provenance/signer-sha256.txt"
 "$tools/aapt" dump badging "$apk" > "$provenance/package.txt"
 "$tools/zipalign" -c -P 16 4 "$apk"
 python3 - "$provenance/package.txt" "$apk" "$expected_fingerprint" "$GITHUB_SHA" <<'PY' > "$provenance/manifest.json"

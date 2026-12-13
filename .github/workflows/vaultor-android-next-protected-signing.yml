@@ -43,8 +43,9 @@ jobs:
           echo "004febf4fc1c08a429c3a8bb9811ce5b48c69652  $archive" | sha1sum --check
           mkdir -p "$sdk/cmdline-tools"
           unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/24.0"
           export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
-          sdkmanager="$sdk/cmdline-tools/cmdline-tools/bin/sdkmanager"
+          sdkmanager="$sdk/cmdline-tools/24.0/bin/sdkmanager"
           set +o pipefail
           yes | "$sdkmanager" --licenses > /dev/null
           set -o pipefail
