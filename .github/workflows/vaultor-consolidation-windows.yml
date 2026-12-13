@@ -143,3 +143,40 @@ jobs:
             ${{ runner.temp }}/vaultor-w5-screenshots/geometry.json
           if-no-files-found: ignore
           retention-days: 14
+
+  shipped-pointer-comparison:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Compare the same pointer and keyboard checks on shipped 0.31.0
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Expected a disposable hosted runner' }
+          $source = '3faf9e396a1454c77596fe249c3db8c3a6214aba'
+          $digest = 'a33055644480a44715b6bf388aaa26fdc4fe10344dcb7855fd0474d6d0fde944'
+          $installer = 'Vaultor-Next-0.31.0-windows-x64-setup.exe'
+          $fixture = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'vaultor-shipped-pointer-comparison')
+          $first = Join-Path $fixture 'first.exe'
+          Invoke-WebRequest "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.31.0/$installer" -OutFile $first
+          if ((Get-FileHash -LiteralPath $first -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {
+            throw 'Shipped installer digest changed'
+          }
+          git fetch --no-tags --depth=1 origin $source
+          if ($LASTEXITCODE -ne 0) { throw 'Shipped source unavailable for provenance checks' }
+          @{version='0.31.0'; tag='v0.31.0'; installer=$installer; sha256=$digest; sourceCommit=$source} |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
+          $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
+          $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
+          node next/scripts/qualify-windows.mjs fresh $fixture $digest 0.31.0 $source
+          if ($LASTEXITCODE -ne 0) { throw 'Shipped installer comparison failed' }

@@ -1690,3 +1690,7 @@ This isolated merge brings the Windows 0.31.0 conversion line and the Android Ne
 ### 2026-12-13 — Android JNI lockfile reconciliation for consolidation
 
 The combined Android run built and tested its editor bundle, then Cargo refused the JNI build with `--locked`. The shared package manifest and desktop lockfile identify `vaultor-next` as 0.31.0. The JNI lockfile retained the previous path dependency version. Cargo's workspace update changed only that path dependency entry. The locked offline resolver accepts the resulting lockfile. Android JNI build and installed emulator qualification remain open. User Help applicability is unchanged.
+
+### 2026-12-13 — Combined Windows pointer qualification
+
+The installed comparison uses the same discrete WebView2 input for the hash-pinned shipped installer and the combined disposable installer on separate hosted Windows runners. The fixture now requires DOM and editor-model hit testing to agree after pointer movement and records selection state before and after the button events. A separate Shift+F10 and Escape check controls for keyboard access on wrapped text. The existing pointer conversion, persistence, Highlights and preservation assertions remain installed qualification gates. Product code and Help applicability are unchanged.
