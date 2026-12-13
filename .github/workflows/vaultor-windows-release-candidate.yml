@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'c8ecb33253b2abbb95fb4683e6f716c13f2e7a5a' &&
+      github.event.before == '4d9397fa5a2b57523618741b883ac0f28db642dd' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -111,11 +111,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Tooling lost the approved product source' }
           git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)next/scripts/qualify-windows.mjs' ':(exclude)next/scripts/qualify-installed-highlights-trash.mjs'
           if ($LASTEXITCODE -ne 0) { throw 'Qualification tooling changed product bytes' }
-          $reviewed = 'candidate-evidence/docs/desktop/windows-0320-qualification/qualify-windows.mjs'
-          if ((Get-FileHash -LiteralPath $reviewed -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:REVIEWED_HARNESS_SHA256) {
+          if ((git -C candidate-evidence rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) {
+            throw 'Evidence checkout differs from activation'
+          }
+          $reviewed = 'candidate-qualification/next/scripts/qualify-windows.mjs'
+          # A Windows checkout may translate line endings. Use the approved Git blob verbatim.
+          node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","candidate-evidence","show","HEAD:docs/desktop/windows-0320-qualification/qualify-windows.mjs"]));' $reviewed
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $reviewed -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:REVIEWED_HARNESS_SHA256) {
             throw 'Qualification harness digest differs from review'
           }
-          Copy-Item -LiteralPath $reviewed -Destination candidate-qualification/next/scripts/qualify-windows.mjs -Force
 
       - name: Verify source, version and signer pin before building
         working-directory: candidate-source
