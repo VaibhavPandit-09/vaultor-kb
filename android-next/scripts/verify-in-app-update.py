@@ -129,7 +129,7 @@ def main(proof):
         tap_text("Install verified update")
         confirm = await_node(
             lambda node: node.get("package", "").split(".")[-1] == "packageinstaller"
-            and node.get("text") in ("Update", "Install"),
+            and node.get("text", "").casefold() in ("update", "install"),
             "Android package installer confirmation",
         )
         assert version_code() == 40

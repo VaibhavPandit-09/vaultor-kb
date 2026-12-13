@@ -57,7 +57,7 @@ fi
 build_and_check x86_64 40 baseline -PvaultorDisposableBaseline=true
 build_and_check x86_64 41 candidate
 cmp "$proof/baseline.fingerprint" "$proof/candidate.fingerprint"
-python3 android-next/scripts/verify-disposable-upgrade.py "$proof/baseline.apk" "$proof/candidate.apk" | tee qualification/upgrade/in-place-result.json
+python3 android-next/scripts/verify_disposable_upgrade.py "$proof/baseline.apk" "$proof/candidate.apk" | tee qualification/upgrade/in-place-result.json
 
 rustup target add --toolchain "$RUST_VERSION" aarch64-linux-android
 ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"

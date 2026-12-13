@@ -1609,3 +1609,6 @@ Settings shows Test updates when the build has a configured HTTPS manifest. The 
 
 
 The protected ARM64 build requires the authorized manifest address through `VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL`; it cannot produce a channel build lacking update discovery. The signing job records the candidate filename in its manifest. The workflow still retains only provenance and publishes no APK.
+
+
+The first updater proof built both fixture APKs and passed the focused regression suite. Its Python entry point failed to import the shared emulator helper before launching Vaultor. The helper filename now matches its module name. A direct Python import check passed.
