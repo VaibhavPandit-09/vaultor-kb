@@ -411,6 +411,13 @@ impl OwnerPool {
     }
 
     pub fn register_open(&self, root: PathBuf, create_if_missing: bool) -> Result<(Uuid, PathBuf), String> {
+        if let Ok(canonical) = root.canonicalize() {
+            if let Ok(guard) = self.entries.lock() {
+                if let Some(existing) = guard.values().find(|e| e.root == canonical) {
+                    return Ok((existing.id, existing.root.clone()));
+                }
+            }
+        }
         let worker = if create_if_missing {
             Arc::new(Worker::start(root.clone(), None)?)
         } else {

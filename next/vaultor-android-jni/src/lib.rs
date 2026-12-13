@@ -34,8 +34,19 @@ fn runtime() -> &'static Runtime {
 }
 
 struct OpenWorkspaceEntry {
+    ws_id: uuid::Uuid,
     worker: Arc<Worker>,
     canonical_root: String,
+}
+
+fn shared_pool() -> &'static Arc<OwnerPool> {
+    static POOL: OnceLock<Arc<OwnerPool>> = OnceLock::new();
+    POOL.get_or_init(|| Arc::new(OwnerPool::new()))
+}
+
+fn ui_leases() -> &'static Mutex<HashMap<uuid::Uuid, usize>> {
+    static MAP: OnceLock<Mutex<HashMap<uuid::Uuid, usize>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn workspaces() -> &'static Mutex<HashMap<i64, OpenWorkspaceEntry>> {
@@ -47,6 +58,7 @@ struct RunningHost {
     host: Host,
     listener: Option<Listener>,
     pool: Arc<OwnerPool>,
+    leased_workspaces: HashSet<uuid::Uuid>,
 }
 
 fn hosts() -> &'static Mutex<HashMap<i64, RunningHost>> {
@@ -89,15 +101,18 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeOpen
 ) -> jstring {
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Value, String> {
         let root = PathBuf::from(get_string(&mut env, root_path)?);
-        let worker = Arc::new(Worker::start(root, None)?);
+        let pool = shared_pool();
+        let (ws_uuid, canon_path) = pool.register_open(root, true)?;
+        pool.set_pinned(ws_uuid, true);
+        let worker = pool
+            .worker_for(ws_uuid)
+            .ok_or_else(|| "Authoritative workspace worker unavailable".to_string())?;
         let snapshot = runtime().block_on(worker.call(Request::Snapshot))?;
-        let canonical = snapshot["path"]
-            .as_str()
-            .ok_or("Snapshot missing workspace path")?
-            .to_string();
-        let ws_id = worker
-            .storage()
-            .call(&canonical, |w| Ok(json!(w.review_generation()?)))?;
+        let canonical = canon_path.to_string_lossy().into_owned();
+        let ws_id = ws_uuid.to_string();
+        if let Ok(mut leases) = ui_leases().lock() {
+            *leases.entry(ws_uuid).or_insert(0) += 1;
+        }
         let handle = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
         workspaces()
             .lock()
@@ -105,6 +120,7 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeOpen
             .insert(
                 handle,
                 OpenWorkspaceEntry {
+                    ws_id: ws_uuid,
                     worker,
                     canonical_root: canonical,
                 },
@@ -128,7 +144,24 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeClos
     let _ = std::panic::catch_unwind(|| {
         if let Ok(mut map) = workspaces().lock() {
             if let Some(entry) = map.remove(&handle) {
-                entry.worker.stop();
+                let remaining_ui = if let Ok(mut leases) = ui_leases().lock() {
+                    let count = leases.entry(entry.ws_id).or_insert(0);
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        leases.remove(&entry.ws_id);
+                    }
+                    *leases.get(&entry.ws_id).unwrap_or(&0)
+                } else {
+                    0
+                };
+                let host_active = hosts()
+                    .lock()
+                    .map(|h| h.values().any(|r| r.leased_workspaces.contains(&entry.ws_id)))
+                    .unwrap_or(false);
+                if remaining_ui == 0 && !host_active {
+                    shared_pool().set_pinned(entry.ws_id, false);
+                    let _ = shared_pool().evict_if_unpinned(entry.ws_id);
+                }
             }
         }
     });
@@ -472,7 +505,7 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
         let key_opt = if key_pem.trim().is_empty() { None } else { Some(key_pem) };
 
         let (ca_path, chain_path, key_path, generated_ca_key) = provision_tls(&access_dir, addr.ip(), key_opt)?;
-        let pool = Arc::new(OwnerPool::new());
+        let pool = shared_pool().clone();
         let (ws_id, canon_root) = pool.register_open(ws_root, true)?;
         let catalog = HostCatalog::open(&access_dir)?;
         catalog.register(ws_id, ws_id, canon_root, None, true)?;
@@ -485,6 +518,8 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
         let host_id = host.host_id().to_string();
         let fp = host.fingerprint().to_string();
         let handle = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+        let mut leased = HashSet::new();
+        leased.insert(ws_id);
         hosts()
             .lock()
             .map_err(|_| "Host registry lock failed".to_string())?
@@ -494,6 +529,7 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
                     host,
                     listener: Some(listener),
                     pool,
+                    leased_workspaces: leased,
                 },
             );
         Ok(json!({
@@ -525,7 +561,19 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
             .get(&handle)
             .map(|r| r.host.clone())
             .ok_or_else(|| "Host handle not running".to_string())?;
-        host.owner_command(&cmd)
+        let out = host.owner_command(&cmd)?;
+        if cmd.trim().starts_with("share ") {
+            if let Some(id_str) = out.get("id").and_then(|v| v.as_str()) {
+                if let Ok(ws_id) = uuid::Uuid::parse_str(id_str) {
+                    if let Ok(mut map) = hosts().lock() {
+                        if let Some(r) = map.get_mut(&handle) {
+                            r.leased_workspaces.insert(ws_id);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
     }))
     .unwrap_or_else(|_| Err("Panic in nativeHostOwnerCommand".into()));
     wrap_result(&mut env, res)
@@ -543,7 +591,16 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
                 if let Some(listener) = running.listener.take() {
                     let _ = runtime().block_on(listener.stop());
                 }
-                running.pool.shutdown_all();
+                for ws_id in running.leased_workspaces {
+                    let ui_open = ui_leases()
+                        .lock()
+                        .map(|u| u.get(&ws_id).copied().unwrap_or(0) > 0)
+                        .unwrap_or(false);
+                    if !ui_open {
+                        running.pool.set_pinned(ws_id, false);
+                        let _ = running.pool.evict_if_unpinned(ws_id);
+                    }
+                }
             }
         }
     });

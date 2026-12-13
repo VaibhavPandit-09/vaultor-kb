@@ -18,6 +18,8 @@ import java.net.URLEncoder
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.UUID
@@ -25,6 +27,7 @@ import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
@@ -206,6 +209,36 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
 
     companion object {
         private val HEX_64 = Regex("[a-f0-9]{64}")
+
+        /**
+         * Distinguishes certificate/trust/hostname pin verification failures (strictly security fatal)
+         * from ordinary network transport drops (EOFException / socket reset during TLS handshake),
+         * allowing offline queueing on mid-connection drops without ever weakening certificate pinning.
+         */
+        fun isSecurityOrIdentitySslFailure(error: Throwable): Boolean {
+            var cur: Throwable? = error
+            while (cur != null) {
+                when (cur) {
+                    is HostConnectionSecurityException,
+                    is HostAuthorizationRevokedException,
+                    is CertificateException,
+                    is CertPathValidatorException,
+                    is SSLPeerUnverifiedException -> return true
+                }
+                val msg = cur.message.orEmpty().lowercase()
+                if (msg.contains("trust anchor") ||
+                    msg.contains("certpath") ||
+                    msg.contains("certificate") ||
+                    msg.contains("hostname") ||
+                    msg.contains("fingerprint") ||
+                    msg.contains("unverified")
+                ) {
+                    return true
+                }
+                cur = cur.cause
+            }
+            return false
+        }
 
         fun normalizeFingerprint(input: String): String {
             val normalized = input.trim().replace(":", "").replace(" ", "").lowercase()
@@ -704,7 +737,7 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
                 remoteState
             }
         } catch (ex: IOException) {
-            if (ex is SSLException) throw HostConnectionSecurityException("Host TLS verification failed.", ex)
+            if (isSecurityOrIdentitySslFailure(ex)) throw HostConnectionSecurityException("Host TLS verification failed.", ex)
             if (pending != null) {
                 return OpenNoteState(
                     id = pending.noteId,
@@ -748,7 +781,7 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
         val (code, raw) = try {
             httpJson(p, "PUT", "/api/next/v2/workspaces/$ws/notes/$id", body)
         } catch (ex: IOException) {
-            if (ex is SSLException) throw HostConnectionSecurityException("Host TLS verification failed.", ex)
+            if (isSecurityOrIdentitySslFailure(ex)) throw HostConnectionSecurityException("Host TLS verification failed.", ex)
             if (offlineStore != null) {
                 offlineStore.queueEdit(
                     PendingSyncOp(
