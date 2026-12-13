@@ -51,6 +51,16 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
   await eventually(()=>evaluate("document.documentElement.classList.contains('dark')"),'Dark theme');
 
   const panel="document.querySelector('#next-workspace-highlights:not([hidden])')";
+  const libraryIdle=()=>eventually(()=>evaluate(
+    "Boolean(document.querySelector('.next-library[aria-busy=false]')?.getClientRects().length)"),
+  'visible Library ready for input');
+  const closeHighlights=async()=>{
+    await click('Back to workspace',panel);
+    // Closing Highlights restores keyboard focus on the next animation frame.
+    await eventually(()=>evaluate(`!${panel} && document.activeElement?.matches('button[aria-controls="next-workspace-highlights"]')`),
+      'Highlights closed and focus returned');
+    await libraryIdle();
+  };
   const count=text=>eventually(()=>evaluate(`${panel}?.querySelector('.next-highlight-status [role=status]')?.textContent===${JSON.stringify(text)}`),text);
   async function geometry(label) {
     const state=await evaluate(`(() => {
@@ -72,7 +82,7 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
   await click('Refresh highlights',panel);
   await count('0 saved highlights');
   await geometry('Dark empty after Refresh');
-  await click('Back to workspace',panel);
+  await closeHighlights();
 
   const marked=doc('An indexed highlight');
   marked.content[0].content[0].marks=[{type:'highlight',attrs:{id:'installed-trash-layout-mark',color:'green'}}];
@@ -82,6 +92,7 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
   await count('1 saved highlight');
   assert(await evaluate(`Boolean(${panel}.querySelector('[data-highlight-row]'))`));
   await geometry('Dark populated');
+  const wide=await evaluate('innerWidth');
   try {
     await send('Emulation.setDeviceMetricsOverride',{width:680,height:640,deviceScaleFactor:1,mobile:false});
     await eventually(()=>evaluate('innerWidth===680'),'narrow WebView viewport');
@@ -89,7 +100,8 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
   } finally {
     await send('Emulation.clearDeviceMetricsOverride',{});
   }
-  await click('Back to workspace',panel);
+  await eventually(()=>evaluate(`innerWidth===${wide}`),'original WebView viewport restored');
+  await closeHighlights();
 
   async function point(selector) {
     return eventually(()=>evaluate(`(() => {
@@ -114,15 +126,26 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
     await eventually(()=>evaluate(`document.querySelector('${trash}').dataset.dropState===${JSON.stringify(state)}`),'Trash target '+state);
     return ()=>mouse('mouseReleased',target,'left',0);
   }
-  async function checkMenuStyle() {
-    const rowStyle=await eventually(()=>evaluate(`(() => {
-      const action=${visibleButton('Move to Trash…',menu)};
-      if(!action)return null;
-      return {danger:action.classList.contains('menu-destructive'), icon:Boolean(action.querySelector('.lucide-trash-2')),
-        color:getComputedStyle(action).color,
-        background:getComputedStyle(action.closest('.next-context-menu')).backgroundColor,
-        iconColor:getComputedStyle(action.querySelector('.menu-icon')).color};
-    })()`),'styled Move to Trash');
+  async function checkMenuStyle(entry) {
+    let rowStyle;
+    try {
+      rowStyle=await eventually(()=>evaluate(`(() => {
+        const action=${visibleButton('Move to Trash…',menu)};
+        if(!action)return null;
+        const icon=action.querySelector('.menu-icon');
+        return {danger:action.classList.contains('menu-destructive'), icon:Boolean(icon?.querySelector('.lucide-trash-2')),
+          color:getComputedStyle(action).color,
+          background:getComputedStyle(action.closest('.next-context-menu')).backgroundColor,
+          iconColor:icon && getComputedStyle(icon).color};
+      })()`),entry+' shows styled Move to Trash');
+    } catch(error) {
+      const state=await evaluate(`(() => ({
+        menus:[...document.querySelectorAll('.next-context-menu [role=menuitem]')].map(node=>node.textContent.trim()).slice(0,24),
+        libraryBusy:document.querySelector('.next-library')?.getAttribute('aria-busy'),
+        focus:document.activeElement?.className, hasFocus:document.hasFocus(), width:innerWidth
+      }))()`);
+      throw new Error(entry+' did not show the required menu action: '+JSON.stringify(state),{cause:error});
+    }
     assert(rowStyle.danger && rowStyle.icon);
     assert.equal(rowStyle.iconColor,rowStyle.color);
     const values=color=>color.match(/[\d.]+/g).map(Number);
@@ -135,18 +158,28 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
     assert((luminance(values(rowStyle.color))+0.05)/(luminance(onWhite)+0.05)>=4.5,
       'Dark menu text contrast over the popup surface');
   }
-  await click('Actions for '+title);
-  await checkMenuStyle();
+  const more='[data-resource-id="'+note.id+'"] button[aria-haspopup=menu]';
+  async function openFromMore() {
+    await libraryIdle();
+    await showRow(note.id);
+    await evaluate(`document.querySelector(${JSON.stringify(more)}).scrollIntoView({block:'center'})`);
+    const target=await point(more);
+    await mouse('mouseMoved',target,'none',0);
+    await mouse('mousePressed',target,'left',1);
+    await mouse('mouseReleased',target,'left',0);
+  }
+  await openFromMore();
+  await checkMenuStyle('Library three-dot');
   await escape();
   const notePoint=await point(row(note.id));
   await mouse('mouseMoved',notePoint,'none',0);
   await mouse('mousePressed',notePoint,'right',2);
   await mouse('mouseReleased',notePoint,'right',0);
-  await checkMenuStyle();
+  await checkMenuStyle('Library right-click');
   await escape();
   await focusRow(note.id);
   await key('F10','F10',121,8);
-  await checkMenuStyle();
+  await checkMenuStyle('Library Shift+F10');
   await escape();
   await focusRow(note.id);
   await key('Delete','Delete',46);
@@ -180,7 +213,7 @@ export async function qualifyInstalledHighlightsTrash({app, request, eventually,
   await restart();
   await ready();
   await click('Trash');
-  await click('Actions for '+title);
+  await openFromMore();
   await click('Restore resources',menu);
   await review('Restore resources');
   await click('Confirm',dialog);
