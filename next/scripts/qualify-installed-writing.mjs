@@ -297,15 +297,21 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     log('live-ime-event-diagnostic',{events:await evaluate('window.__liveImeEvents')});
     throw error;
   }
-  await eventually(finding,'live checks resume after composition');
-
-  const beforeSuggestion=await text();
-  const hit=await evaluate(`(() => {
-    const mark=[...document.querySelectorAll('.next-writing-spelling[data-writing-hit]')].find(item=>item.textContent==='teh');
-    const bounds=mark?.getBoundingClientRect();
-    return bounds&&{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2};
+  const exactSpellingAnchor=()=>evaluate(`(() => {
+    const body=document.querySelector(${selector});
+    const findings=document.querySelector('.next-writing-status button[aria-haspopup=dialog]');
+    if(!body || body.hasAttribute('data-writing-composing') || !findings)return false;
+    for(const mark of body.querySelectorAll('.next-writing-spelling[data-writing-hit]')){
+      if(mark.textContent!=='teh' || !getComputedStyle(mark).textDecorationLine.includes('underline'))continue;
+      const bounds=mark.getBoundingClientRect();
+      if(!bounds.width || !bounds.height)continue;
+      const x=bounds.left+bounds.width/2, y=bounds.top+bounds.height/2;
+      if(mark.contains(document.elementFromPoint(x,y)))return {x,y};
+    }
+    return false;
   })()`);
-  assert(hit,'Use the visible spelling underline as the actual pointer anchor');
+  const hit=await eventually(exactSpellingAnchor,'live checks resume after composition with a visible, clickable “teh” finding');
+  const beforeSuggestion=await text();
   await app().send('Input.dispatchMouseEvent',{type:'mousePressed',...hit,button:'left',buttons:1,clickCount:1});
   await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',...hit,button:'left',buttons:0,clickCount:1});
   await eventually(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(inlineCorrection)}))`),'anchored writing suggestion');
@@ -317,7 +323,7 @@ export async function verifyInstalledWriting({app,request,eventually,restart,doc
     await app().send('Input.dispatchKeyEvent',{type,key:'z',code:'KeyZ',windowsVirtualKeyCode:90,modifiers:2});
   }
   await eventually(async()=>await text()===beforeSuggestion,'one Undo restores the live correction exactly');
-  await eventually(finding,'findings refresh after Undo');
+  await eventually(exactSpellingAnchor,'the exact “teh” finding refreshes after Undo');
   await openSettings();
   assert.equal(workerProbe().workers.length,1,'A live worker is active before opt-out');
   await click(enable,'disable live Writing Assistant with an active worker');
