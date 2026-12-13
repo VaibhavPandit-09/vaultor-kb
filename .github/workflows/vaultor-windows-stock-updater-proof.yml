@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'fb472403d3109f52616c14d07c81b98fb00339f9' &&
+      github.event.before == '793341d068e8f0407d58249e8a93539b3b5c5ca7' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 15
@@ -22,6 +22,8 @@ jobs:
       SIGNATURE_ASSET_ID: '873510674'
       CANDIDATE_SHA256: '75c26e434c32e9d79c47338212dbf697e55e7615435799ce74340459ebf836e0'
       SIGNATURE_SHA256: 'd7d1c6cdef3db617d26dd89edc07440b2f00a63710a9b413a7dac67a152c9719'
+      # Measured by direct installation of the exact candidate in hosted job 150974683944.
+      VAULTOR_W6_IMAGE_SHA256: 'faa58601ca98c1d22f227e350ddb47e72044abf5cee51d5fb849e07aa05b48d8'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -91,37 +93,6 @@ jobs:
           if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $oldSHA) { throw 'Published installer digest mismatch' }
           @{version='0.29.4'; tag='v0.29.4'; installer=$predecessor; sha256=$oldSHA; sourceCommit='dc7e8ed8001abdf3a3099a0d1d22eaab1b1c7b85'} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
-      - name: Measure the installed image of the verified candidate
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-stock-proof'
-          $installer = Join-Path $fixture 'Vaultor-Next-0.30.0-windows-x64-setup.exe'
-          $installDir = Join-Path $env:LOCALAPPDATA 'Vaultor Next'
-          $image = Join-Path $installDir 'vaultor-next.exe'
-          $uninstall = Join-Path $installDir 'uninstall.exe'
-          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path -LiteralPath $installDir) -or
-              (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CANDIDATE_SHA256) {
-            throw 'Expected an isolated runner and the qualified candidate digest'
-          }
-          function Run-Installer($path) {
-            $process = Start-Process -FilePath $path -ArgumentList '/S' -PassThru
-            if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Candidate image measurement timed out' }
-            if ($process.ExitCode -ne 0) { throw 'Candidate image measurement failed' }
-          }
-          try {
-            Run-Installer $installer
-            $imageHash = (Get-FileHash -LiteralPath $image -Algorithm SHA256).Hash.ToLowerInvariant()
-            "VAULTOR_W6_IMAGE_SHA256=$imageHash" >> $env:GITHUB_ENV
-          } finally {
-            if (Test-Path -LiteralPath $uninstall) { Run-Installer $uninstall }
-          }
-          # NSIS can return from the uninstaller launcher before its child removes the image.
-          $deadline = [DateTime]::UtcNow.AddSeconds(45)
-          while ((Test-Path -LiteralPath $image) -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 250
-          }
-          if (Test-Path -LiteralPath $image) { throw 'Candidate image cleanup timed out after the uninstaller exited' }
       - name: Exercise stock Settings update on exact installers with an isolated feed
         shell: pwsh
         run: |
