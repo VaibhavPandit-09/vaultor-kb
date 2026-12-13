@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'e492e86fb198f7eebf61b888d8669855a2fe576a' &&
+      github.event.before == '11e337da49b054b354a3237148f376deaa6ed51b' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     outputs:
@@ -72,19 +72,34 @@ jobs:
           if env | cut -d= -f1 | grep -Eiq '^(https?_proxy|all_proxy|gh_token|github_token)$'; then
             echo 'Anonymous environment unavailable'; exit 1
           fi
-          get() { curl -q -sS --max-time 20 -o /dev/null -w '%{http_code}' "$@"; }
+          get() {
+            local label="$1" status headers
+            shift
+            headers=$(mktemp)
+            if ! status=$(curl -q -sS --max-time 20 -D "$headers" -o /dev/null -w '%{http_code}' "$@"); then
+              status=transport-error
+            fi
+            if [[ $status == 403 ]] && grep -Eiq '^(x-ratelimit-remaining: 0|retry-after:)' "$headers"; then
+              status=403-rate-limited
+            fi
+            rm -f "$headers"
+            echo "$label: $status" >&2
+            printf '%s' "$status"
+          }
+          deny() { [[ $1 == 403 || $1 == 404 ]]; }
           p=https://api.github.com/repos/VaibhavPandit-09/vaultor-kb/releases
-          public=https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.31.0/Vaultor-Next-0.31.0-windows-x64-setup.exe.sig
-          [[ $(get https://api.github.com/user) == 401 ]]
-          [[ $(get "$p/480343688") == 200 && $(get "$p/assets/874405827") == 200 ]]
-          [[ $(get -H 'Accept: application/octet-stream' "$p/assets/874405827") =~ ^(200|302)$ ]]
-          [[ $(get "$public") =~ ^(200|302)$ ]]
-          d=$(get "$p/480848562")
-          m=$(get "$p/assets/$ASSET")
-          a=$(get -H 'Accept: application/octet-stream' "$p/assets/$ASSET")
-          b=$(get "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.0/$NAME")
-          echo "Anonymous draft=$d asset-metadata=$m binary=$a browser=$b"
-          [[ $d == 404 && $m == 404 && $a == 404 && $b == 404 ]]
+          u=$(get anonymous-user https://api.github.com/user)
+          pd=$(get public-release "$p/480343688")
+          pm=$(get public-asset-metadata "$p/assets/874405827")
+          pa=$(get public-asset-binary -H 'Accept: application/octet-stream' "$p/assets/874405827")
+          d=$(get held-draft "$p/480848562")
+          m=$(get held-asset-metadata "$p/assets/$ASSET")
+          a=$(get held-asset-binary -H 'Accept: application/octet-stream' "$p/assets/$ASSET")
+          browser=https://github.com/VaibhavPandit-09/vaultor-kb/releases/download
+          pb=$(get public-browser -L --proto-redir '=https' "$browser/v0.31.0/Vaultor-Next-0.31.0-windows-x64-setup.exe.sig")
+          b=$(get held-browser "$browser/v0.32.0/$NAME")
+          [[ $u == 401 && $pd == 200 && $pm == 200 && $pa =~ ^(200|302)$ && $pb == 200 ]]
+          deny "$d" && deny "$m" && deny "$a" && deny "$b"
       - name: Verify read-only job-token metadata and download denial
         if: always()
         env:
@@ -92,22 +107,37 @@ jobs:
         run: |
           set -euo pipefail
           [[ $ASSET =~ ^[0-9]+$ ]]
-          get() { curl -q -sS --max-time 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$@"; }
+          get() {
+            local label="$1" status headers
+            shift
+            headers=$(mktemp)
+            if ! status=$(curl -q -sS --max-time 20 -D "$headers" -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$@"); then
+              status=transport-error
+            fi
+            if [[ $status == 403 ]] && grep -Eiq '^(x-ratelimit-remaining: 0|retry-after:)' "$headers"; then
+              status=403-rate-limited
+            fi
+            rm -f "$headers"
+            echo "$label: $status" >&2
+            printf '%s' "$status"
+          }
+          deny() { [[ $1 == 403 || $1 == 404 ]]; }
           p=https://api.github.com/repos/VaibhavPandit-09/vaultor-kb/releases
-          [[ $(get "$p/480343688") == 200 && $(get "$p/assets/874405827") == 200 ]]
-          [[ $(get -H 'Accept: application/octet-stream' "$p/assets/874405827") =~ ^(200|302)$ ]]
-          d=$(get "$p/480848562")
-          m=$(get "$p/assets/$ASSET")
-          a=$(get -H 'Accept: application/octet-stream' "$p/assets/$ASSET")
-          echo "Contents-read job token draft=$d asset-metadata=$m binary=$a"
-          [[ $d == 404 && $m == 404 && $a == 404 ]]
+          pd=$(get public-release "$p/480343688")
+          pm=$(get public-asset-metadata "$p/assets/874405827")
+          pa=$(get public-asset-binary -H 'Accept: application/octet-stream' "$p/assets/874405827")
+          d=$(get held-draft "$p/480848562")
+          m=$(get held-asset-metadata "$p/assets/$ASSET")
+          a=$(get held-asset-binary -H 'Accept: application/octet-stream' "$p/assets/$ASSET")
+          [[ $pd == 200 && $pm == 200 && $pa =~ ^(200|302)$ ]]
+          deny "$d" && deny "$m" && deny "$a"
   cleanup:
     needs: [canary, probe]
     if: >-
       always() && needs.canary.outputs.armed == 'true' &&
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'e492e86fb198f7eebf61b888d8669855a2fe576a' &&
+      github.event.before == '11e337da49b054b354a3237148f376deaa6ed51b' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
