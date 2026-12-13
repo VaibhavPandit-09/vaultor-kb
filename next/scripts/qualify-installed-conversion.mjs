@@ -42,13 +42,50 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
       const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
       const rectangles=[...range.getClientRects()].filter(rect=>rect.width&&rect.height);
-      const hit=rectangles.find(rect=>rect.top>=0&&rect.bottom<=innerHeight);
-      return {lineCount:new Set(rectangles.map(rect=>Math.round(rect.top))).size,
-        x:hit?.left+Math.min(8,hit?.width/2),y:hit&&(hit.top+hit.bottom)/2};
+      return {lineCount:new Set(rectangles.map(rect=>Math.round(rect.top))).size};
     })()`);
     if(assertWrapped)assert(result.lineCount>1,'Fixture must visibly wrap in the installed editor');
     await eventually(()=>evaluate("!document.querySelector('.next-editor-tools[data-selection=true] button[aria-label=\"Convert to\"]')?.disabled && Boolean(document.querySelector('.next-editor-tools[data-selection=true] button[aria-label=\"Convert to\"]'))"),'conversion toolbar from selected existing text');
     return result;
+  };
+  const rightClick=async(label)=>{
+    // Pick a real selected glyph after the selection toolbar is placed. A
+    // wrapped range may have a covered or clipped first rectangle.
+    const hit=await eventually(()=>evaluate(`(() => {
+      const owner=document.querySelector(${JSON.stringify(selector)});
+      const selection=getSelection();
+      if(!selection.rangeCount||selection.isCollapsed||!owner?.contains(selection.anchorNode)||
+         !owner.contains(selection.focusNode))return false;
+      const range=selection.getRangeAt(0);
+      for(const box of range.getClientRects()){
+        const left=Math.max(0,box.left),right=Math.min(innerWidth,box.right);
+        const top=Math.max(0,box.top),bottom=Math.min(innerHeight,box.bottom);
+        if(right-left<4||bottom-top<4)continue;
+        for(const part of [0.5,0.25,0.75]){
+          const x=left+(right-left)*part,y=(top+bottom)/2;
+          const target=document.elementFromPoint(x,y);
+          const caret=document.caretRangeFromPoint(x,y);
+          if(owner.contains(target)&&caret&&range.isPointInRange(caret.startContainer,caret.startOffset))return {x,y};
+        }
+      }
+      return false;
+    })()`),label+' has a visible hit-tested pointer target');
+    const pointer={button:'right',clickCount:1,x:hit.x,y:hit.y};
+    await app().send('Input.dispatchMouseEvent',{type:'mouseMoved',x:hit.x,y:hit.y});
+    await app().send('Input.dispatchMouseEvent',{type:'mousePressed',buttons:2,...pointer});
+    await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',buttons:0,...pointer});
+    try{
+      await eventually(()=>evaluate("Boolean(document.querySelector('.next-context-menu[aria-label=\"Convert to\"]'))"),
+        label+' opens the editor pointer menu');
+    }catch(error){
+      const state=await evaluate(`(() => {
+        const selection=getSelection(), target=document.elementFromPoint(${hit.x},${hit.y});
+        const editor=document.querySelector(${JSON.stringify(selector)});
+        return {length:selection.toString().length,ownedHit:editor?.contains(target),hitTag:target?.tagName,
+          editorFocus:document.activeElement===editor,menus:[...document.querySelectorAll('[role=menu]')].map(menu=>menu.ariaLabel)};
+      })()`);
+      throw new Error('Pointer conversion menu did not open: '+JSON.stringify({label,...hit,...state}),{cause:error});
+    }
   };
   const convert=async label=>eventually(()=>evaluate(`(() => {
     const action=[...document.querySelectorAll('[role="menu"][aria-label="Convert to"] [role=menuitem]')]
@@ -78,10 +115,8 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
   await eventually(checkNumbered,'Redo restores the selected list');
 
   await app().send('Emulation.setDeviceMetricsOverride',{width:775,height:800,deviceScaleFactor:1,mobile:false});
-  const hit=await select(2,0,0,true);
-  assert(Number.isFinite(hit.x)&&Number.isFinite(hit.y),'The wrapped selection has a visible pointer target');
-  await app().send('Input.dispatchMouseEvent',{type:'mousePressed',button:'right',buttons:2,clickCount:1,x:hit.x,y:hit.y});
-  await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'right',buttons:0,clickCount:1,x:hit.x,y:hit.y});
+  await select(2,0,0,true);
+  await rightClick('wrapped selection');
   await convert('Checklist');
   const persisted=await eventually(async()=>{
     const value=await read();
@@ -139,11 +174,7 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
     await restart();
     await openNote();
   };
-  const rightClick=async(hit)=>{
-    assert(Number.isFinite(hit.x)&&Number.isFinite(hit.y),'The selection has a visible pointer target');
-    await app().send('Input.dispatchMouseEvent',{type:'mousePressed',button:'right',buttons:2,clickCount:1,x:hit.x,y:hit.y});
-    await app().send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'right',buttons:0,clickCount:1,x:hit.x,y:hit.y});
-  };
+
   const clickLabel=async(label,scope='document')=>eventually(()=>evaluate(`(() => {
     const button=[...(${scope}?.querySelectorAll('button')??[])].find(node=>!node.disabled&&node.getClientRects().length&&node.textContent.trim()===${JSON.stringify(label)});
     if(!button)return false;button.click();return true;
@@ -191,7 +222,8 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
   await eventually(checkRich,'toolbar converted only the two rich selected lines');
   await savedAs(blocks=>blocks[1]?.type==='orderedList','toolbar result committed');
   await waitForOneUndo('one toolbar conversion Undo');
-  await rightClick(await select(0,1,2));
+  await select(0,1,2);
+  await rightClick('rich partial selection');
   await convert('Numbered list');
   await eventually(checkRich,'right-click converted only the two rich selected lines');
   await savedAs(blocks=>blocks[1]?.type==='orderedList','right-click result committed');
