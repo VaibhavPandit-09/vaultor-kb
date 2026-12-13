@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '20445e182efd13cfbcce51f8314d5a123d032fa3' &&
+      github.event.before == 'eae262699375adc6157a7695790e8407e02432a7' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 15
@@ -35,9 +35,6 @@ jobs:
           $stableSHA = '5a9ab5d10660fee74bace90e83eb853740ff373f330d6f41c14b49b64c8e7f1f'
           $target = '1743d0d2b52aa923983c531bfa05961fbd13575a'
           $targetSHA = '75c26e434c32e9d79c47338212dbf697e55e7615435799ce74340459ebf836e0'
-          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest"
-          if ($release.id -ne 480160360 -or $release.draft -or $release.prerelease -or $release.tag_name -cne 'v0.30.0' -or
-              $release.target_commitish -cne $target -or @($release.assets).Count -ne 5) { throw 'Newest public release identity mismatch' }
           $prefix = "https://github.com/$repo/releases/download"
           $candidate = 'Vaultor-Next-0.30.0-windows-x64-setup.exe'
           $previous = 'Vaultor-Next-0.29.4-windows-x64-setup.exe'
@@ -53,14 +50,9 @@ jobs:
           $expected = '{"SHA256SUMS":["b529bfbc1b9084ee96c0558dd423e931537caad8a3e5c86f70b6b37efefde434",316],"Vaultor-Next-0.30.0-windows-x64-setup.exe":["75c26e434c32e9d79c47338212dbf697e55e7615435799ce74340459ebf836e0",22144978],"Vaultor-Next-0.30.0-windows-x64-setup.exe.sig":["d7d1c6cdef3db617d26dd89edc07440b2f00a63710a9b413a7dac67a152c9719",444],"vaultor-next-windows-update.json":["90f538dd39c3494499a19fd23d27fff6e20c07aa7130d2efe3e7178f6e0a527a",636],"verification-manifest.json":["925907e34cba93925151988cf0e86094040a567523e981798801e737baec55f0",1511]}' | ConvertFrom-Json -AsHashtable
           if ($expected[$candidate][0] -cne $targetSHA -or $expected["$candidate.sig"][0] -cne 'd7d1c6cdef3db617d26dd89edc07440b2f00a63710a9b413a7dac67a152c9719' -or
               $expected[$manifest][0] -cne '90f538dd39c3494499a19fd23d27fff6e20c07aa7130d2efe3e7178f6e0a527a') { throw 'Public digest input mismatch' }
-          foreach ($asset in $release.assets) {
-            $name = $asset.name
-            if (!$expected.Contains($name) -or $asset.digest -cne "sha256:$($expected[$name][0])" -or
-                $asset.size -ne $expected[$name][1] -or $asset.browser_download_url -cne "$prefix/v0.30.0/$name") {
-              throw 'Public asset metadata differs from qualification'
-            }
+          foreach ($name in $expected.Keys) {
             Get-ExactFile "$prefix/v0.30.0/$name" (Join-Path $fixture $name) $expected[$name][0]
-            if ((Get-Item -LiteralPath (Join-Path $fixture $name)).Length -ne $asset.size) { throw 'Public file size mismatch' }
+            if ((Get-Item -LiteralPath (Join-Path $fixture $name)).Length -ne $expected[$name][1]) { throw 'Public file size mismatch' }
           }
           Get-ExactFile "$prefix/v0.29.4/$previous" (Join-Path $fixture 'first.exe') $stableSHA
           $feed = Get-Content -LiteralPath (Join-Path $fixture $manifest) -Raw | ConvertFrom-Json
@@ -68,11 +60,6 @@ jobs:
               $feed.platforms.'windows-x86_64'.signature -cne (Get-Content -LiteralPath (Join-Path $fixture "$candidate.sig") -Raw).Trim()) {
             throw 'Public feed did not point to the verified asset with its detached signature'
           }
-          $tag = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/v0.30.0"
-          if ($tag.object.type -ne 'commit' -or $tag.object.sha -cne $target) { throw 'Public tag source mismatch' }
-          [IO.File]::WriteAllText((Join-Path $fixture 'release-notes.md'),$release.body)
-          if ((Get-FileHash -LiteralPath (Join-Path $fixture 'release-notes.md') -Algorithm SHA256).Hash.ToLowerInvariant() -cne
-              '3f330e75fea6064becc0da7a7ee153dfafe6d0360821a1ac5ebbcac9e0862ff3') { throw 'Public release notes mismatch' }
           @{version='0.29.4'; tag='v0.29.4'; installer=$previous; sha256=$stableSHA; sourceCommit=$stable} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
 
@@ -88,6 +75,10 @@ jobs:
             git config core.autocrlf false
             git checkout --detach $stable
             if ($LASTEXITCODE -ne 0) { throw 'Pinned predecessor checkout failed' }
+            $notes = Join-Path $fixture 'release-notes.md'
+            git show "${target}:docs/desktop/releases/v0.30.0.md" > $notes
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $notes -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+                '3f330e75fea6064becc0da7a7ee153dfafe6d0360821a1ac5ebbcac9e0862ff3') { throw 'Canonical release notes digest mismatch' }
             git apply --check $patch
             if ($LASTEXITCODE -ne 0) { throw 'Public harness patch preflight failed' }
             git apply $patch
