@@ -1097,9 +1097,10 @@
       "targetMilestone": "A4",
       "evidence": [
         "OfflineSyncStore.kt (Keystore AES-GCM offline-sync-v1.enc) + HostedWorkspaceGateway strict TLS + OfflineSyncScreen conflict resolution",
-        "HostedSecurityTest & OfflineMediaHighlightsTest::a4_keystore_offline_queue_and_conflict_resolution PASSED"
+        "HostedSecurityTest & OfflineMediaHighlightsTest::a4_keystore_offline_queue_and_conflict_resolution PASSED",
+        "HostedConflictCopyTest passed at 65cc6bf on the API 36 emulator in Actions job 151145953382. The recovery UI retained the local intent after refusal and reused one destination after create and save interruptions."
       ],
-      "gap": "Historical emulator evidence precedes UI-R2. The phone comparison now offers both versions above the document and copy keeps offline edits until the host acknowledges the save. Stable, separate v2 receipt IDs let the same conflict retry resume its existing copy. Android runtime qualification for the new review and retry behavior, atomic copy creation, and physical cross-LAN sync remain open."
+      "gap": "Historical emulator evidence precedes UI-R2. The phone comparison now offers both versions above the document and copy keeps offline edits until the host acknowledges the save. Stable, separate v2 receipt IDs let the same conflict retry resume its existing copy. Hosted review and conflict-copy retry passed in the loopback emulator fixture. Real process interruption, atomic copy creation, and physical cross-LAN sync remain open."
     },
     {
       "id": "remote-linked-markdown",

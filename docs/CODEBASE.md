@@ -1631,3 +1631,6 @@ The first hosted conflict-copy run reached the genuine save refusal and retained
 
 
 Two hosted attempts for the corrected fixture failed before compiling because Gradle could not resolve the Kotlin plugin marker. Maven Central served the exact pinned marker during diagnosis. Android Next now queries Maven Central first for plugin resolution and limits Google's plugin repository to Android groups. The plugin versions and app dependency repository configuration are unchanged.
+
+
+[Job 151145953382](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49134797091/job/151145953382) passed at `65cc6bf7ac525ab1b63bed68098a9b86dd1dff31`. The API 36 x86_64 emulator passed all 12 focused tests and the separate visual case. The conflict fixture observed a real protected-draft refusal, retained the queued intent, retried to the original copy, then replayed the committed save without creating a second copy or revising the first. The note on the host remained at its original saved content and revision throughout. [Raw test output](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49134797091/artifacts/16684984540) records the test and diagnostic markers. The fixture reconstructs interruption states and leaves real process death and physical cross-LAN qualification open.
