@@ -7384,7 +7384,7 @@ dependencies = [
 
 [[package]]
 name = "vaultor-next"
-version = "0.29.4"
+version = "0.31.0"
 dependencies = [
  "axum",
  "axum-server",

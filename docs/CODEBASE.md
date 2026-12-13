@@ -1686,3 +1686,7 @@ Two hosted attempts for the corrected fixture failed before compiling because Gr
 ### 2026-12-13 — Windows and Android consolidation review
 
 This isolated merge brings the Windows 0.31.0 conversion line and the Android Next QA snapshot into one source tree. Windows editor and updater files, Tauri release configuration, Android client and JNI files, and bundled Help retain their pinned inputs. The combined Rust host and desktop owner changes require joint platform qualification before cutover. Retain legacy source and workflows during review. Release ref and environment routing remain a separate migration.
+
+### 2026-12-13 — Android JNI lockfile reconciliation for consolidation
+
+The combined Android run built and tested its editor bundle, then Cargo refused the JNI build with `--locked`. The shared package manifest and desktop lockfile identify `vaultor-next` as 0.31.0. The JNI lockfile retained the previous path dependency version. Cargo's workspace update changed only that path dependency entry. The locked offline resolver accepts the resulting lockfile. Android JNI build and installed emulator qualification remain open. User Help applicability is unchanged.
