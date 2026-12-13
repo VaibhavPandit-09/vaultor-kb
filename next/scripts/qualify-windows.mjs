@@ -12,6 +12,7 @@ import {verifyInstalledFormatting} from './qualify-installed-formatting.mjs';
 import {verifyInstalledHighlights,verifyWorkspaceHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
 import {verifyInstalledWriting} from './qualify-installed-writing.mjs';
+import {qualifyInstalledHighlightsTrash} from './qualify-installed-highlights-trash.mjs';
 import {qualifyInstalledConversion} from './qualify-installed-conversion.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -591,6 +592,15 @@ async function verifyInstalledNotes() {
     notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
 }
 if (expectedInstallerHash) {
+  if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH === 'true') {
+    await qualifyInstalledHighlightsTrash({app:()=>app,request,eventually,doc,external,restart:async()=>{
+      const oldPort=app.number;
+      await quitNext();
+      await eventually(()=>fetch('http://127.0.0.1:'+oldPort+'/json/version',{signal:AbortSignal.timeout(1000)})
+        .then(()=>false,()=>true),'previous Highlights and Trash WebView shut down');
+      app=await attach(exe);
+    }});
+  }
   if (expectedVersion === '0.29.4' || process.env.VAULTOR_VERIFY_INSTALLED_WRITING === 'true') {
     assert.equal(predecessor,'fresh');
     assert(verifyOfflineNotes,'Writing qualification requires offline notes');
