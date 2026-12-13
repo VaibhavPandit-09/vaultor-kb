@@ -7,7 +7,7 @@ import {get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {verifyInstalledHighlights} from './qualify-installed-highlights.mjs';
+import {verifyInstalledHighlights,verifyWorkspaceHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
 import {verifyInstalledWriting} from './qualify-installed-writing.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
@@ -604,6 +604,9 @@ if (expectedInstallerHash) {
     }finally{
       await app.send('Network.emulateNetworkConditions',{...network,offline:false});
     }
+  }
+  if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_WORKSPACE_HIGHLIGHTS === 'true') {
+    await verifyWorkspaceHighlights({app:()=>app,request,eventually,doc});
   }
   if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
     assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');

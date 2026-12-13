@@ -276,7 +276,11 @@ Select text in a managed note. In the formatting toolbar, open **Choose highligh
 
 ## Browse saved highlights
 
-Open **Highlights** in the desktop toolbar. Search the saved excerpts or filter by collection and color. Activate a result to open its managed note and select the verified highlight. If the note has changed, refresh Highlights or open the note without jumping. Review protected drafts in Recovery before retrying. To change or remove a highlight, use the managed editor's formatting toolbar.
+Open **Highlights** in the desktop toolbar to browse the workspace. Search saved excerpts, filter by collection or color, and use **Next results** or **Previous results** to page through the matches. The grouped view groups each page by note. The color on each excerpt matches its saved highlight.
+
+Use the arrow keys to move between results and Enter to open the exact saved occurrence in its note. Choose **Open beside** when the window and pane limit allow it. Open **Highlights** again from the note to return to the same filters and page. Use **Back to workspace** or Escape to return without opening a result. Switching workspaces starts a fresh Highlights view.
+
+In a managed note, choose **Note highlights** to show that note’s saved highlights in the right inspector. The inspector follows the active managed note. If the saved note has changed, choose **Refresh highlights** or open it without jumping. Review protected drafts in Recovery before retrying. Use the editor’s formatting controls to change or remove a highlight.
 
 ## Check writing while you type
 

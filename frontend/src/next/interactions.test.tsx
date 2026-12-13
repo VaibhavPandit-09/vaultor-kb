@@ -1340,11 +1340,46 @@ it('opens Highlights from the workspace toolbar and refuses a draft jump without
   return original(request);
  });
  fireEvent.click(screen.getByRole('button',{name:'Highlights'}));
- const dialog=await screen.findByRole('dialog',{name:'Highlights'});
+ const dialog=await screen.findByRole('region',{name:'Workspace Highlights'});
  fireEvent.click(await within(dialog).findByRole('button',{name:/Note 1/}));
  expect(await within(dialog).findByText(/protected draft/)).toBeTruthy();
  expect(screen.queryByRole('textbox',{name:'Editor body'})).toBeNull();
  expect(invoke.mock.calls.some(([request])=>request.kind==='commitDraft')).toBe(false);
+});
+
+it('keeps the editor mounted while browsing, follows active-note changes in the inspector, and clears browsing on workspace switch',async()=>{
+ setup();
+ const original=invoke.getMockImplementation()!;
+ let path='fixture';
+ invoke.mockImplementation(async r=>{
+  if(r.kind==='open')return {path:path='second workspace',collections:[],settings:{}};
+  if(r.kind==='snapshot')return {...await original(r),path};
+  if(r.kind==='highlights')return r.request.op==='facets'?{colors:[]}:{items:[],total:0,indexComplete:true,next:null};
+  return original(r);
+ });
+ fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+ const editor=await screen.findByRole('textbox',{name:'Editor body'});
+ fireEvent.click(screen.getByRole('button',{name:'Note highlights'}));
+ const inspector=await screen.findByRole('complementary',{name:'Note highlights inspector'});
+ await within(inspector).findByText('No saved highlights on this page.');
+ expect(invoke).toHaveBeenCalledWith({kind:'highlights',request:expect.objectContaining({op:'list',resource_id:'1'})});
+ fireEvent.click(screen.getByRole('button',{name:'Highlights'}));
+ const workspace=screen.getByRole('region',{name:'Workspace Highlights'});
+ fireEvent.change(within(workspace).getByRole('searchbox'),{target:{value:'workspace only'}});
+ fireEvent.click(within(workspace).getByRole('button',{name:'Back to workspace'}));
+ expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);
+ fireEvent.click(within(editor).getByRole('button',{name:'Open note 2 beside'}));
+ await waitFor(()=>expect(invoke).toHaveBeenCalledWith({kind:'highlights',request:expect.objectContaining({op:'list',resource_id:'2'})}));
+ expect(screen.getByRole('complementary',{name:'Note highlights inspector'})).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Highlights'}));
+ expect(within(screen.getByRole('region',{name:'Workspace Highlights'})).getByRole('searchbox')).toHaveProperty('value','workspace only');
+ const dialog=await import('@tauri-apps/plugin-dialog');
+ vi.mocked(dialog.open).mockResolvedValueOnce('second workspace');
+ fireEvent.click(screen.getByRole('button',{name:'Open workspace'}));
+ await waitFor(()=>expect(screen.queryByRole('region',{name:'Workspace Highlights'})).toBeNull());
+ expect(screen.queryByRole('complementary',{name:'Note highlights inspector'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Highlights'}));
+ expect(within(await screen.findByRole('region',{name:'Workspace Highlights'})).getByRole('searchbox')).toHaveProperty('value','');
 });
 
 it('keeps managed import choices tied to individual files when a long path wraps',async()=>{

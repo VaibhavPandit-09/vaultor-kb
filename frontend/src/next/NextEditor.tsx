@@ -100,13 +100,13 @@ export default function NextEditor({ active=true,note, workspace, documents, cha
   useEffect(()=>{
     if(!editor||!highlightTarget||locked||!active)return;
     const frame=requestAnimationFrame(()=>{
-      const range=managed&&note.revision===highlightTarget.committedRevision&&!editor.isDestroyed
+      const range=managed&&saveStatus==='saved'&&note.revision===highlightTarget.committedRevision&&!editor.isDestroyed
         ?highlightSelection(editor.state.doc,highlightTarget):null;
       if(range){editor.commands.setTextSelection(range);editor.view.focus();editor.commands.scrollIntoView();}
       highlightCallback.current?.(Boolean(range));
     });
     return()=>cancelAnimationFrame(frame);
-  },[editor,highlightTarget,locked,active,managed,note.revision]);
+  },[editor,highlightTarget,locked,active,managed,note.revision,saveStatus]);
   useEffect(() => { editor?.setEditable(!locked && !invalid.current, false); }, [editor, locked]);
   useEffect(()=>{if(editor&&!locked&&focusWhenReady){editor.commands.focus(undefined,{scrollIntoView:false});focusHandled?.();}},[editor,locked,focusWhenReady,focusHandled]);
   useEscapeLayer({ id: `next-editor-${pane}`, active: focused, priority: ESCAPE_PRIORITIES.editorFocus, restoreFocusOnEscape: false, close: () => {editor?.commands.blur();leaveFocus?.();} });

@@ -127,6 +127,9 @@ jobs:
           if ($env:GITHUB_REF -ceq 'refs/heads/codex/vaultor-writing-windows-qualification') {
             $env:VAULTOR_VERIFY_INSTALLED_WRITING = 'true'
           }
+          if ($env:GITHUB_REF -ceq 'refs/heads/codex/vaultor-windows-ux-v2') {
+            $env:VAULTOR_VERIFY_WORKSPACE_HIGHLIGHTS = 'true'
+          }
           node next/scripts/qualify-windows.mjs fresh $fixture $digest $env:VERSION $source
           if ($LASTEXITCODE -ne 0) { throw 'Disposable exact installer qualification failed' }
 

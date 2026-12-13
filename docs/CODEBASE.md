@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-12. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-13. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1527,3 +1527,9 @@ On the Windows UX branch, the existing on-demand Writing review renders in a sin
 ### 2026-12-12 — Independent manual review and anchored live corrections
 
 Managed notes can open manual review with live feedback Off. Existing `off` and `reviewOnly` values map to live Off and prior live opt-ins keep their mode. Settings preserve existing preferences and dictionaries. The live editor uses the existing scoped check and IME fences. A verified underline or the keyboard opens an anchored, nonmodal suggestion panel. The Writing inspector keeps one exact document snapshot for its current results and refreshes the same section after a correction. Live checking pauses while manual review owns the view. No backend schema or commands change.
+
+### 2026-12-13 — Persistent workspace and note Highlights
+
+The Windows UX branch places workspace Highlights in the main work area. Its mounted view preserves query, filters, cursor, scroll and result focus when returning from an editor in the same workspace. The existing pane layout retains mounted editors while browsing. Open beside uses normal pane navigation and capacity limits. A workspace switch replaces the browser state. The shared inspector switches between Writing and active-note Highlights, using resource-scoped list and facets requests with document order.
+
+Both surfaces use the existing WH-BE-004 occurrence selectors and saved revision checks. Editor verification checks the exact contiguous mark run indicated by its node path, including repeated ID and text in one paragraph. The previewed text must agree with the resolved text, and the editor checks its full UTF-16 span and text before selecting it. No shared Rust, mark schema or persistence changes. The same saved-color mapping is used in both editor and list. The workspace uses backend paging and groups only the current page. See the Windows UX ledger for focused test counts and exact installed-app evidence.

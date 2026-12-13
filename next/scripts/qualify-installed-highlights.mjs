@@ -157,3 +157,136 @@ export async function verifyInstalledHighlights({app, request, eventually, doc, 
   await escape();
   console.log('Installed Highlights: Library menus, editor palettes, last-color controls, save/reopen, second shared-ID UTF-16 occurrence and stale revision and protected draft refusals.');
 }
+
+export async function verifyWorkspaceHighlights({app,request,eventually,doc}) {
+  await eventually(()=>app().evaluate(
+    "document.querySelector('.workspace-pane-slot[data-focused=true] .next-note-bar')?.dataset.saveStatus==='saved'"),
+  'preceding writing editor is saved before paging starts');
+  const managedMark={type:'highlight',attrs:{id:'w3-shared-id',color:'green'}};
+  const duplicate='🧭 W3 duplicate';
+  const marked=(text,mark=managedMark)=>({type:'text',text,marks:[mark]});
+  const paragraph=(...content)=>({type:'paragraph',content});
+  const twins=await request({kind:'createNote',title:'W3 repeated highlight fixture',collection:null});
+  const crowded=await request({kind:'createNote',title:'W3 paging fixture',collection:null});
+  const repeated=paragraph(marked(duplicate),{type:'text',text:' / '},marked(duplicate));
+  const many=Array.from({length:51},(_,index)=>paragraph(marked('W3 paging boundary '+index,{
+    type:'highlight',attrs:{id:'w3-page-'+index,color:'purple'},
+  })));
+  await request({kind:'save',id:twins.id,title:twins.title,revision:twins.revision,content:{type:'doc',content:[repeated]}});
+  await request({kind:'save',id:crowded.id,title:crowded.title,revision:crowded.revision,content:{type:'doc',content:many}});
+  const evaluate=expression=>app().evaluate(expression);
+  const exactButton=(name,scope='document')=>eventually(()=>evaluate(`(() => {
+    const button=[...(${scope}?.querySelectorAll('button')??[])].find(node=>
+      !node.disabled&&node.getClientRects().length&&node.textContent.trim()===${JSON.stringify(name)});
+    if(!button)return false;
+    button.click();return true;
+  })()`),name);
+  const field=(value)=>app().send('Input.insertText',{text:value});
+  const key=(key,code,windowsVirtualKeyCode)=>app().send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
+  const workspace="document.querySelector('#next-workspace-highlights')";
+  const inspector="document.querySelector('aside[aria-label=\"Note highlights inspector\"]')";
+  const search='input[aria-label="Search highlights"]';
+  const rowSelector='[data-highlight-row]';
+  const findRows=(scope,count)=>eventually(()=>evaluate(`${scope}?.querySelectorAll(${JSON.stringify(rowSelector)}).length===${count}`),
+    count+' scoped highlights');
+  const openWorkspace=async()=>{
+    await exactButton('Highlights');
+    await eventually(()=>evaluate(`!${workspace}.hidden && !document.querySelector('[aria-label="Highlights"][role=dialog]')`),'nonmodal workspace Highlights');
+  };
+  const searchWorkspace=async(value)=>{
+    await evaluate(`(() => {const search=${workspace}.querySelector(${JSON.stringify(search)});search.focus();search.select();})()`);
+    await field(value);
+  };
+  const selectRow=(scope,index)=>eventually(()=>evaluate(`(() => {
+    const row=${scope}?.querySelectorAll(${JSON.stringify(rowSelector)})[${index}];
+    if(!row||row.disabled)return false;
+    row.click();return true;
+  })()`),'select exact highlight row '+index);
+  const originalEditor=await evaluate(`(() => {
+    const editor=document.querySelector('.workspace-pane-slot[data-focused=true] .tiptap');
+    window.__w3OriginalEditor=editor;
+    return Boolean(editor);
+  })()`);
+  assert(originalEditor,'Start with the open editor from installed writing qualification');
+
+  await app().send('Emulation.setDeviceMetricsOverride',{width:1680,height:900,deviceScaleFactor:1,mobile:false});
+  await openWorkspace();
+  await searchWorkspace('W3 paging boundary');
+  await findRows(workspace,50);
+  await exactButton('purple',workspace);
+  await findRows(workspace,50);
+  const color=await evaluate(`${workspace}.querySelector('mark').style.backgroundColor`);
+  assert.equal(color,'rgb(233, 213, 255)','Result excerpt displays the same purple as the editor');
+  await exactButton('Next results',workspace);
+  await findRows(workspace,1);
+  await exactButton('Previous results',workspace);
+  await findRows(workspace,50);
+  await exactButton('Next results',workspace);
+  await findRows(workspace,1);
+  await exactButton('Open beside',workspace);
+  await eventually(()=>evaluate(`(() => {
+    const current=document.querySelector('.workspace-pane-slot[data-focused=true] .tiptap');
+    return ${workspace}.hidden && current?.textContent.includes('W3 paging boundary') &&
+      window.__w3OriginalEditor.isConnected && window.__w3OriginalEditor!==current;
+  })()`),'open result beside while retaining the original mounted editor');
+  await openWorkspace();
+  assert.equal(await evaluate(`${workspace}.querySelector(${JSON.stringify(search)}).value`),'W3 paging boundary');
+  assert.equal(await evaluate(`document.activeElement.getAttribute('data-highlight-row') === ${workspace}.querySelector('[data-highlight-row]').getAttribute('data-highlight-row')`),true);
+  await findRows(workspace,1);
+  await exactButton('All colors',workspace);
+  await searchWorkspace('W3 duplicate');
+  await findRows(workspace,2);
+  // The candidate's note-title order uses ascending document positions within a note.
+  await evaluate(`${workspace}.querySelectorAll(${JSON.stringify(rowSelector)})[0].focus()`);
+  await key('ArrowDown','ArrowDown',40);
+  assert.equal(await evaluate(`document.activeElement===${workspace}.querySelectorAll(${JSON.stringify(rowSelector)})[1]`),true);
+  await key('Enter','Enter',13);
+  await eventually(()=>evaluate(`(() => {
+    const selection=getSelection();
+    const anchor=selection.anchorNode;
+    const paragraph=(anchor?.nodeType===1?anchor:anchor?.parentElement)?.closest('p');
+    if(!paragraph?.contains(selection.focusNode)||selection.toString()!==${JSON.stringify(duplicate)})return false;
+    const prefix=document.createRange();
+    prefix.selectNodeContents(paragraph);
+    prefix.setEnd(selection.anchorNode,selection.anchorOffset);
+    const start=prefix.toString().length;
+    prefix.setEnd(selection.focusNode,selection.focusOffset);
+    const end=prefix.toString().length;
+    return ${workspace}.hidden&&start===${duplicate.length+3}&&end===${2*duplicate.length+3};
+  })()`),'exact second identical non-BMP occurrence in one paragraph');
+
+  await exactButton('Note highlights');
+  await findRows(inspector,2);
+  await selectRow(inspector,0);
+  await eventually(()=>evaluate(`(() => {
+    const selection=getSelection();
+    const anchor=selection.anchorNode;
+    const paragraph=(anchor?.nodeType===1?anchor:anchor?.parentElement)?.closest('p');
+    if(!paragraph?.contains(selection.focusNode)||selection.toString()!==${JSON.stringify(duplicate)})return false;
+    const prefix=document.createRange();
+    prefix.selectNodeContents(paragraph);
+    prefix.setEnd(selection.anchorNode,selection.anchorOffset);
+    return Boolean(${inspector})&&prefix.toString().length===0;
+  })()`),'inspector selects the first occurrence and stays open');
+  await openWorkspace();
+  await findRows(workspace,2);
+  const before=await request({kind:'read',id:twins.id});
+  await request({kind:'save',id:twins.id,title:twins.title,revision:before.revision,
+    content:{type:'doc',content:[paragraph({type:'text',text:'Moved first. '},...repeated.content)]}});
+  await selectRow(workspace,1);
+  await eventually(()=>evaluate(`${workspace}.textContent.includes('saved highlight location could not be confirmed')`),'moved revision refused');
+  assert.equal(await evaluate(`${workspace}.hidden`),false);
+  await exactButton('Refresh highlights',workspace);
+  await findRows(workspace,2);
+  const current=await request({kind:'read',id:twins.id});
+  const protectedContent=doc('W3 protected fixture draft');
+  await request({kind:'draft',id:twins.id,baseRevision:current.revision,token:'w3-highlight-qualification',
+    sequence:1,title:twins.title,content:protectedContent});
+  await selectRow(workspace,1);
+  await eventually(()=>evaluate(`${workspace}.textContent.includes('protected draft')`),'protected note refused');
+  assert.deepEqual((await request({kind:'readDraft',id:twins.id})).content,protectedContent);
+  await exactButton('Back to workspace',workspace);
+  await eventually(()=>evaluate("document.activeElement?.textContent?.trim()==='Highlights'"),'workspace trigger regains focus');
+  await app().send('Emulation.clearDeviceMetricsOverride');
+  console.log('Installed W3 Highlights: workspace browsing, 51-row paging and return state, stored swatch color, open beside, keyboard focus and second identical occurrence, scoped inspector, moved revision refusal and exact protected draft retention.');
+}

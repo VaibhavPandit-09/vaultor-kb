@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { frameResizeObserver } from '../lib/frameResizeObserver';
 import { sideBySideCapacity } from '../lib/paneCapacity';
@@ -24,12 +24,13 @@ export function inspectorPlacement(workspace: number, width: number, panes: numb
 
 type Drag = { handle: HTMLElement; pointerId: number; start: number; initial: number; latest: number; frame: number };
 
-export default function WorkspaceInspector({ title, context, panes, setHost, close }: {
+export default function WorkspaceInspector({ title, context, panes, setHost, close, children }: {
   title: string;
   context: string;
   panes: number;
   setHost: (host: HTMLDivElement | null) => void;
   close: () => void;
+  children?: ReactNode;
 }) {
   const shell = useRef<HTMLElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
@@ -116,6 +117,6 @@ export default function WorkspaceInspector({ title, context, panes, setHost, clo
       <div><h2>{title}</h2><p title={context}>{context}</p></div>
       <button type="button" className="browse-icon-button" aria-label="Close inspector" onClick={close}><X size={16}/></button>
     </header>
-    <div className="next-inspector-body" ref={setHost} />
+    <div className="next-inspector-body" ref={setHost}>{children}</div>
   </aside>;
 }

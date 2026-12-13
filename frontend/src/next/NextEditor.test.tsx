@@ -159,7 +159,7 @@ it('keeps independent compatible recent palettes within the profile contract',()
  expect(text).toEqual({lastTextColor:'red',recentTextColors:['red']});
 });
 
-it('selects a verified highlight in the mounted managed editor and keeps selection on a revision mismatch',async()=>{
+it('selects a verified saved highlight and keeps selection on mismatch or a newer draft',async()=>{
  const documents=new SharedNoteDocuments(),handled=vi.fn(),changed=vi.fn();
  let editor!:Editor;
  const prepare=documents.prepare.bind(documents);
@@ -169,8 +169,8 @@ it('selects a verified highlight in the mounted managed editor and keeps selecti
  ]}]}};
  const target={status:'resolved' as const,resourceId:note.id,highlightId:'jump-id',committedRevision:3,occurrenceIdx:0,occurrenceId:'3:0',
   blockPath:'0',nodePath:'0/1',utf16Span:{start:3,end:12},matchedText:'jump here'};
- const view=(revision:number)=><EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false}
-  changed={changed} highlightTarget={{...target,committedRevision:revision}} highlightHandled={handled}/></EscapeManagerProvider>;
+ const view=(revision:number,saveStatus:'saved'|'saving'='saved')=><EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false}
+  changed={changed} saveStatus={saveStatus} highlightTarget={{...target,committedRevision:revision}} highlightHandled={handled}/></EscapeManagerProvider>;
  const mounted=render(view(3));
  await waitFor(()=>expect(handled).toHaveBeenCalledWith(true));
  expect(editor.state.selection.from).toBe(4);
@@ -178,6 +178,10 @@ it('selects a verified highlight in the mounted managed editor and keeps selecti
  act(()=>{editor.commands.setTextSelection(1);});
  mounted.rerender(view(4));
  await waitFor(()=>expect(handled).toHaveBeenLastCalledWith(false));
+ expect(editor.state.selection.from).toBe(1);
+ handled.mockClear();
+ mounted.rerender(view(3,'saving'));
+ await waitFor(()=>expect(handled).toHaveBeenCalledWith(false));
  expect(editor.state.selection.from).toBe(1);
  expect(changed).not.toHaveBeenCalled();
  mounted.unmount();

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {getSchema} from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import {expect,it,vi} from 'vitest';
+import {afterEach,expect,it,vi} from 'vitest';
 import {EscapeManagerProvider} from '../lib/escape/EscapeManagerProvider';
 import {ManagedHighlight} from './editorColors';
 import HighlightsBrowser,{highlightSelection,matchesHighlight,resolveHighlight,type HighlightRow,type HighlightTarget} from './HighlightsBrowser';
 
 const request=vi.hoisted(()=>vi.fn());
+afterEach(()=>{cleanup();request.mockReset();});
 vi.mock('./client',()=>({command:request}));
 const row:HighlightRow={
  resourceId:'managed-note',resourceTitle:'Notebook',highlightId:'stable-hl',committedRevision:7,occurrenceIdx:0,occurrenceId:'7:0',color:'blue',
@@ -46,10 +47,9 @@ it('searches and filters committed results, ignoring an earlier response, with e
  render(<EscapeManagerProvider><HighlightsBrowser collections={[{id:'project',name:'Project',parentId:null}]} close={close}
   openNote={openNote} jump={async item=>{const reply=await resolveHighlight(item);return matchesHighlight(item,reply)?undefined:{message:'Saved highlight changed',canOpen:true};}}/></EscapeManagerProvider>);
  await waitFor(()=>expect(releaseOld).toBeTypeOf('function'));
- await screen.findByRole('option',{name:'blue'});
- fireEvent.change(screen.getByRole('combobox',{name:'Filter highlights by color'}),{target:{value:'blue'}});
+ fireEvent.click(await screen.findByRole('button',{name:'blue'}));
  fireEvent.change(screen.getByRole('searchbox',{name:'Search highlights'}),{target:{value:'selected'}});
- const list=await screen.findByRole('list',{name:'Highlight results'});
+ const list=await screen.findByRole('list',{name:'Highlight results in Notebook'});
  const result=within(list).getByRole('button',{name:/Notebook/});
  await act(async()=>releaseOld?.({items:[],total:0,indexComplete:true,next:null}));
  expect(result.isConnected).toBe(true);
@@ -101,4 +101,90 @@ it('round-trips the second occurrence and refuses stale, missing, trashed, or di
   expect(matchesHighlight(second,{...secondTarget,status})).toBe(false);
   expect(highlightSelection(doc,{...secondTarget,status})).toBeNull();
  }
+});
+
+
+it('finds the exact second occurrence of identical text in one paragraph and refuses moved spans',()=>{
+ const schema=getSchema([StarterKit,ManagedHighlight]);
+ const mark={type:'highlight',attrs:{id:row.highlightId,color:'blue'}};
+ const doc=schema.nodeFromJSON({type:'doc',content:[{type:'paragraph',content:[
+  {type:'text',text:'😀 '},{type:'text',text:'selected text',marks:[mark]},
+  {type:'text',text:' / '},{type:'text',text:'selected text',marks:[mark]},
+ ]}]});
+ const second={...target,nodePath:'0/3',occurrenceId:'7:1',occurrenceIdx:1,utf16Span:{start:19,end:32}};
+ expect(highlightSelection(doc,second)).toEqual({from:20,to:33});
+ expect(highlightSelection(doc,{...second,nodePath:'0/1'})).toBeNull();
+ expect(highlightSelection(doc,{...second,utf16Span:{start:20,end:33}})).toBeNull();
+ expect(matchesHighlight(row,{...target,matchedText:'some other text'})).toBe(false);
+});
+
+it('keeps page, filters, scroll and row focus while the workspace view is hidden',async()=>{
+ const next={offset:50};
+ const pageTwo={...row,highlightId:'next-result',resourceTitle:'Second page note'};
+ request.mockImplementation(async ({request:input})=>input.op==='facets'?{colors:[{color:'blue'}]}:
+  {items:input.cursor?[pageTwo]:[row],total:51,indexComplete:true,next:input.cursor?null:next});
+ const jump=vi.fn(async()=>undefined);
+ const tree=(active:boolean)=><EscapeManagerProvider><HighlightsBrowser active={active} collections={[]} openNote={()=>{}}
+    close={()=>{}} jump={jump}/></EscapeManagerProvider>;
+ const {rerender}=render(tree(true));
+ const search=screen.getByRole('searchbox');
+ expect(document.activeElement).toBe(search);
+ fireEvent.change(search,{target:{value:'selected'}});
+ fireEvent.click(await screen.findByRole('button',{name:'blue'}));
+ fireEvent.click(await screen.findByRole('button',{name:'Next results'}));
+ const target=await screen.findByRole('button',{name:/Second page note/});
+ const region=screen.getByRole('region',{name:'Workspace Highlights'});
+ region.scrollTop=150;
+ fireEvent.scroll(region);
+ fireEvent.click(target);
+ await waitFor(()=>expect(jump).toHaveBeenCalledWith(pageTwo,false,expect.any(Function)));
+ const count=request.mock.calls.length;
+ rerender(tree(false));
+ expect(screen.queryByRole('region',{name:'Workspace Highlights'})).toBeNull();
+ expect(request).toHaveBeenCalledTimes(count);
+ rerender(tree(true));
+ expect(document.activeElement).toBe(target);
+ expect(region.scrollTop).toBe(150);
+ expect(screen.getByRole('searchbox')).toHaveProperty('value','selected');
+ expect(screen.getByRole('button',{name:'blue'}).getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(screen.getByRole('button',{name:'Previous results'}));
+ await screen.findByRole('button',{name:/Notebook/});
+});
+
+it('scopes note inspector list and facets, and leaves exact jumps on the same contract',async()=>{
+ const jump=vi.fn();
+ request.mockImplementation(async ({request:input})=>input.op==='facets'?{colors:[{color:'blue'}]}:
+  {items:[row],total:1,indexComplete:true,next:null});
+ render(<EscapeManagerProvider><HighlightsBrowser resourceId={row.resourceId} collections={[]} aliases={{blue:'Evidence'}}
+  openNote={()=>{}} jump={jump}/></EscapeManagerProvider>);
+ expect(screen.queryByRole('combobox',{name:/collection/})).toBeNull();
+ const result=await screen.findByRole('button',{name:/selected text/});
+ const mark=result.querySelector('mark');
+ expect(mark?.textContent).toBe('selected text');
+ expect(mark?.style.backgroundColor).toBe('rgb(191, 219, 254)');
+ fireEvent.click(result);
+ expect(jump).toHaveBeenCalledWith(row,false,expect.any(Function));
+ expect(request).toHaveBeenCalledWith({kind:'highlights',request:expect.objectContaining({op:'list',resource_id:row.resourceId,limit:50,order:'documentOrder'})});
+ expect(request).toHaveBeenCalledWith({kind:'highlights',request:expect.objectContaining({op:'facets',resource_id:row.resourceId})});
+});
+
+it('retires an in-flight occurrence when its workspace view is dismissed',async()=>{
+ request.mockImplementation(async ({request:input})=>input.op==='facets'?{colors:[]}:
+  {items:[row],total:1,indexComplete:true,next:null});
+ let current:undefined|(()=>boolean);
+ let finish:undefined|(()=>void);
+ const jump=vi.fn((_item:HighlightRow,_beside:boolean,isCurrent:()=>boolean)=>{
+  current=isCurrent;
+  return new Promise<void>(resolve=>{finish=resolve;});
+ });
+ const tree=(active:boolean)=><EscapeManagerProvider><HighlightsBrowser active={active} collections={[]}
+  openNote={()=>{}} jump={jump}/></EscapeManagerProvider>;
+ const {rerender}=render(tree(true));
+ fireEvent.click(await screen.findByRole('button',{name:/Notebook/}));
+ expect(current?.()).toBe(true);
+ rerender(tree(false));
+ expect(current?.()).toBe(false);
+ rerender(tree(true));
+ expect(current?.()).toBe(false);
+ await act(async()=>finish?.());
 });

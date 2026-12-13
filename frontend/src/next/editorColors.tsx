@@ -24,7 +24,7 @@ export type ColorPreferences = {
   recentTextColors?: string[];
 };
 
-function colorValue(value: unknown, kind: ColorKind): string | null {
+export function colorValue(value: unknown, kind: ColorKind): string | null {
   if (typeof value !== 'string') return null;
   if (Object.hasOwn(presets,value)) return presets[value as keyof typeof presets][kind==='highlight'?0:1];
   return /^#[0-9a-f]{6}$/i.test(value) ? value : null;
