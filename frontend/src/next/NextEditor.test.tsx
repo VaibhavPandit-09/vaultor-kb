@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core';
 import { EscapeManagerProvider } from '../lib/escape/EscapeManagerProvider';
 import { SharedNoteDocuments } from '../lib/sharedNoteDocuments';
 import NextEditor from './NextEditor';
-import {rememberColor} from './editorColors';
+import {beginManagedHighlight,rememberColor} from './editorColors';
 import {resourceLinkPluginKey} from '../components/editor/ResourceLinkDefinition';
 import {captureImportTarget} from '../lib/importTarget';
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
@@ -42,7 +42,7 @@ it('journals document edits but does not treat locking and selection as edits',a
   const mounted=render(view(false));await waitFor(()=>expect(editor?.isInitialized).toBe(true));
   expect((await mounted.findByRole('button',{name:'Note formatting'})).closest('.next-note-actions')).toBeTruthy();
   expect(changed).not.toHaveBeenCalled();
-  expect(mounted.getByRole('button',{name:'Note formatting'}).closest('.next-note-bar')).toBeTruthy();fireEvent.click(mounted.getByRole('button',{name:'Note formatting'}));await waitFor(()=>expect(mounted.getByLabelText('Insert resource link')).toBeTruthy());fireEvent.click(mounted.getByRole('button',{name:'Block and link actions'}));expect((await mounted.findByRole('menuitem',{name:'Paragraph'})).classList.contains('menu-action')).toBe(true);fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(mounted.queryByRole('menuitem',{name:'Paragraph'})).toBeNull());expect(changed).not.toHaveBeenCalled();fireEvent.click(mounted.getByLabelText('Insert resource link'));act(()=>{editor.commands.insertContent('M9');});expect(resourceLinkPluginKey.getState(editor.state)).toMatchObject({active:true,query:'M9'});act(()=>{editor.commands.setContent(note.content);editor.view.dispatch(editor.state.tr.setMeta(resourceLinkPluginKey,{active:false,range:null,query:''}));});changed.mockClear();
+  expect(mounted.getByRole('button',{name:'Note formatting'}).closest('.next-note-bar')).toBeTruthy();fireEvent.click(mounted.getByRole('button',{name:'Note formatting'}));await waitFor(()=>expect(mounted.getByLabelText('Insert resource link')).toBeTruthy());fireEvent.click(mounted.getByRole('button',{name:'Paragraph style: Paragraph'}));expect((await mounted.findByRole('menuitemradio',{name:'Paragraph'})).getAttribute('aria-checked')).toBe('true');fireEvent.keyDown(document,{key:'Escape'});await waitFor(()=>expect(mounted.queryByRole('menuitemradio',{name:'Paragraph'})).toBeNull());expect(changed).not.toHaveBeenCalled();fireEvent.click(mounted.getByLabelText('Insert resource link'));act(()=>{editor.commands.insertContent('M9');});expect(resourceLinkPluginKey.getState(editor.state)).toMatchObject({active:true,query:'M9'});act(()=>{editor.commands.setContent(note.content);editor.view.dispatch(editor.state.tr.setMeta(resourceLinkPluginKey,{active:false,range:null,query:''}));});changed.mockClear();
   const target=captureImportTarget(editor,editor.state.selection);act(()=>target.insert([{type:'text',text:'mapped anchor'}]));expect(editor.getText()).toContain('mapped anchor');changed.mockClear();
   act(()=>{editor.commands.insertContent('actual edit');});expect(changed).toHaveBeenCalledTimes(1);
   mounted.rerender(view(true));await waitFor(()=>expect(editor.isEditable).toBe(false));
@@ -120,7 +120,7 @@ it('colors selected managed text, remembers both colors, and restores their mark
  act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
  fireEvent.click(await mounted.findByRole('button',{name:'Apply last highlight color'}));
  fireEvent.click(mounted.getByRole('button',{name:'Choose font color'}));
- fireEvent.click(await mounted.findByRole('menuitem',{name:'red'}));
+ fireEvent.click(await mounted.findByRole('menuitemradio',{name:'red'}));
  expect(remember.mock.calls).toEqual([['highlight','green'],['text','red']]);
  const formatted=editor.getJSON();
  expect(formatted.content?.[0]?.content?.[0]?.marks).toEqual([
@@ -137,7 +137,7 @@ it('colors selected managed text, remembers both colors, and restores their mark
  fireEvent.click(await reopened.findByRole('button',{name:'Apply last font color'}));
  expect(editor.getJSON().content?.[0]?.content?.at(-1)?.marks).toEqual([{type:'textStyle',attrs:{color:'purple'}}]);
  fireEvent.click(reopened.getByRole('button',{name:'Choose highlight color'}));
- fireEvent.click(await reopened.findByRole('menuitem',{name:'blue'}));
+ fireEvent.click(await reopened.findByRole('menuitemradio',{name:'blue'}));
  expect([...editor.view.dom.querySelectorAll('mark')].map(mark=>mark.getAttribute('data-color'))).toEqual(['green','blue']);
  expect(remember.mock.calls.at(-1)).toEqual(['highlight','blue']);
  act(()=>{editor.commands.undo();});
@@ -231,4 +231,84 @@ it('offers writing review with live feedback off on a managed note and preserves
   selectWord();
   expect(linked.queryByRole('button',{name:'Review writing'})).toBeNull();
  }finally{linked.unmount();host.remove();}
+});
+
+
+it('switches formatting surfaces without remounting and preserves selection, identity and Undo through recolor',async()=>{
+ const documents=new SharedNoteDocuments();
+ const changed=vi.fn(),remember=vi.fn();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const originalMark={type:'highlight',attrs:{id:'existing-a',color:'green',createdAt:'2026-12-10T00:00:00Z'}};
+ const note={id:'dock',title:'Dock',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[
+  {type:'text',text:'blue green',marks:[originalMark,{type:'bold'}]},{type:'text',text:' plain'},
+ ]}]}};
+ const view=(dockedFormatting:boolean)=><EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false}
+  changed={changed} dockedFormatting={dockedFormatting} rememberColor={remember} highlightAliases={{green:'Evidence'}}/></EscapeManagerProvider>;
+ const mounted=render(view(false));
+ try{
+  await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+  const original=editor;
+  const dom=editor.view.dom;
+  expect(mounted.getByRole('button',{name:'Note formatting'})).toBeTruthy();
+  act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:11});});
+  const before=editor.state.selection;
+  mounted.rerender(view(true));
+  expect(editor).toBe(original);expect(editor.view.dom).toBe(dom);
+  const toolbar=mounted.getByRole('toolbar',{name:'Note formatting'});
+  expect(toolbar.getAttribute('data-selection')).toBe('false');
+  expect(mounted.queryByRole('button',{name:'Note formatting'})).toBeNull();
+  const trigger=mounted.getByRole('button',{name:'Choose highlight color'});
+  fireEvent.click(trigger);
+  const evidence=await mounted.findByRole('menuitemradio',{name:'Evidence'});
+  expect(evidence.getAttribute('aria-checked')).toBe('true');
+  evidence.focus();
+  fireEvent.keyDown(evidence,{key:'ArrowRight'});
+  expect(document.activeElement).not.toBe(evidence);
+  fireEvent.keyDown(document,{key:'Escape'});
+  await waitFor(()=>expect(mounted.queryByRole('menu',{name:'Choose highlight color'})).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+  expect(editor.state.selection.eq(before)).toBe(true);
+  fireEvent.click(trigger);
+  fireEvent.click(await mounted.findByRole('menuitemradio',{name:'blue'}));
+  expect(editor.view.dom.querySelector('mark[data-highlight-id="existing-a"]')?.getAttribute('data-color')).toBe('blue');
+  expect(editor.view.dom.querySelector('mark[data-highlight-id="existing-a"]')?.getAttribute('data-highlight-created-at')).toBe(originalMark.attrs.createdAt);
+  expect(editor.state.selection.eq(before)).toBe(true);
+  expect(remember.mock.calls).toEqual([['highlight','blue']]);
+  act(()=>editor.commands.setTextSelection({from:1,to:5}));
+  fireEvent.click(trigger);
+  fireEvent.click(await mounted.findByRole('menuitemradio',{name:'red'}));
+  expect(editor.view.dom.querySelector('mark[data-color=red]')?.getAttribute('data-highlight-id')).not.toBe('existing-a');
+  expect(editor.view.dom.querySelector('mark[data-highlight-id="existing-a"]')?.textContent).toBe(' green');
+  expect(editor.state.doc.textContent).toBe('blue green plain');
+  const originalBold=editor.state.doc.firstChild!.firstChild!.marks.some(mark=>mark.type.name==='bold');
+  expect(originalBold).toBe(true);
+  fireEvent.click(mounted.getByRole('button',{name:'Undo'}));
+  expect(editor.view.dom.querySelector('mark')?.getAttribute('data-color')).toBe('blue');
+  mounted.rerender(view(false));
+  expect(editor.view.dom).toBe(dom);
+  expect(mounted.getByRole('toolbar',{name:'Note formatting'}).getAttribute('data-selection')).toBe('true');
+ }finally{mounted.unmount();}
+});
+
+it('starts a slash highlight using the same managed color and identity contract',async()=>{
+ const documents=new SharedNoteDocuments();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'slash-color',title:'Color',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'/highlight'}]}]}};
+ const mounted=render(<EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false} changed={()=>{}}/></EscapeManagerProvider>);
+ try{
+  await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+  act(()=>{
+   editor.commands.setTextSelection(11);
+   beginManagedHighlight(editor,{from:1,to:11},{lastHighlightColor:'green'});
+   editor.commands.insertContent('captured');
+  });
+  expect(editor.state.doc.textContent).toBe('captured');
+  expect(editor.getJSON().content?.[0]?.content?.[0]?.marks).toEqual([
+   expect.objectContaining({type:'highlight',attrs:expect.objectContaining({color:'green',id:expect.any(String),createdAt:expect.any(String)})}),
+  ]);
+ }finally{mounted.unmount();}
 });

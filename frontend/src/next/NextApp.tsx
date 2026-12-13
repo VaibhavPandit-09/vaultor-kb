@@ -100,7 +100,18 @@ const getReferences:ReferencesProvider=async(id,direction,page,signal)=>{
   return result;
 };
 
+const formattingKey='vaultor-next.docked-formatting';
+
 export default function NextApp() {
+  const [dockedFormatting,setDockedFormatting]=useState(()=>{
+    try{return localStorage.getItem(formattingKey)==='true';}
+    catch{return false;}
+  });
+  const toggleDockedFormatting=(value:boolean)=>{
+    try{localStorage.setItem(formattingKey,String(value));}
+    catch{/* The current window still honors the setting. */}
+    setDockedFormatting(value);
+  };
   const [screen,setScreen]=useState<Screen>('resources'),[preferences,setPreferences]=useState<Preferences>(defaults),[preferencesReady,setPreferencesReady]=useState(false),[preferencesError,setPreferencesError]=useState(''),[settingsOpen,setSettingsOpen]=useState(false),[filePreview,setFilePreview]=useState<{id:string;title:string;source?:string}>(),[palette,setPalette]=useState(false),[sessionReady,setSessionReady]=useState(false);
   const behaviorWorkspace=useRef('');
   const [paneSizes,setPaneSizes]=useState<Record<string,number>>({});
@@ -896,7 +907,7 @@ export default function NextApp() {
           liveToggleDisabled={savingPreferences}
           toggleLiveWriting={()=>{if(!savingPreferences)savePreferences({...preferences,writingAssistant:{...preferences.writingAssistant,
             mode:liveWritingEnabled(preferences.writingAssistant)?'off':'essential'}});}}
-          writingPreferences={preferences.writingAssistant} colorPreferences={preferences} rememberColor={rememberEditorColor} highlightAliases={snapshot?.settings.highlightAliases} workspace={snapshot?.path} active={index===activePane} initialSelection={navigation.position(journeys.panes[index].history[journeys.panes[index].cursor].visitId).selection} positionChanged={selection=>recordPosition(journeys.panes[index].paneId,journeys.panes[index].history[journeys.panes[index].cursor].visitId,{selection})} retrySave={()=>retryManagedSave(id)} openWeb={href=>void run(async()=>{await linkedCommand({op:'web',url:href});},false)} saveStatus={session.status(id)==='saved'?'saved':['failed','conflict'].includes(session.status(id))?'failed':'saving'} openResource={(next,beside)=>openNote(next,beside,false,index)} note={note} pane={index} documents={documents} locked={busy||!!review||!!organizing||!!linkedReview} focusWhenReady={journeys.focusPaneId?journeys.focusPaneId===journeys.panes[index]?.paneId:focusNote===id&&index===activePane} focusHandled={()=>{navigation.focusHandled(journeys.panes[index].paneId);setFocusNote(null);}} leaveFocus={returnToLibrary} changed={capture=>session.edit(id,{capture})}/>}</></JourneyViewport></section>;})}</WorkspacePaneLayout><WorkspacePaneDividers ids={sizingIds} weights={sizes} change={weights=>setPaneSizes(Object.fromEntries(sizingIds.map((id,i)=>[id,weights[i]])))}/></div>
+          dockedFormatting={dockedFormatting} writingPreferences={preferences.writingAssistant} colorPreferences={preferences} rememberColor={rememberEditorColor} highlightAliases={snapshot?.settings.highlightAliases} workspace={snapshot?.path} active={index===activePane} initialSelection={navigation.position(journeys.panes[index].history[journeys.panes[index].cursor].visitId).selection} positionChanged={selection=>recordPosition(journeys.panes[index].paneId,journeys.panes[index].history[journeys.panes[index].cursor].visitId,{selection})} retrySave={()=>retryManagedSave(id)} openWeb={href=>void run(async()=>{await linkedCommand({op:'web',url:href});},false)} saveStatus={session.status(id)==='saved'?'saved':['failed','conflict'].includes(session.status(id))?'failed':'saving'} openResource={(next,beside)=>openNote(next,beside,false,index)} note={note} pane={index} documents={documents} locked={busy||!!review||!!organizing||!!linkedReview} focusWhenReady={journeys.focusPaneId?journeys.focusPaneId===journeys.panes[index]?.paneId:focusNote===id&&index===activePane} focusHandled={()=>{navigation.focusHandled(journeys.panes[index].paneId);setFocusNote(null);}} leaveFocus={returnToLibrary} changed={capture=>session.edit(id,{capture})}/>}</></JourneyViewport></section>;})}</WorkspacePaneLayout><WorkspacePaneDividers ids={sizingIds} weights={sizes} change={weights=>setPaneSizes(Object.fromEntries(sizingIds.map((id,i)=>[id,weights[i]])))}/></div>
         {inspectorOpen&&inspectorNote&&<WorkspaceInspector title={writingInspector?'Writing':'Note highlights'} context={inspectorNote.title||'Untitled note'}
           panes={panes.length} setHost={setInspectorHost} close={closeInspector}>
           {noteHighlightsInspector&&snapshot&&<HighlightsBrowser key={snapshot.path+':'+inspectorNote.id}
@@ -905,7 +916,19 @@ export default function NextApp() {
             openNote={id=>void openNote(id,false,true,undefined,'note')}/>}
         </WorkspaceInspector>}
       </div>
-    </main></div>{settingsOpen&&<DesktopSettingsDialog onInstallUpdate={version=>run(async()=>{await persistSession();await preferencesQueue.current;await invoke('install_next_update',{version});})} onHelp={()=>{setHelpTopic('settings-and-keyboard-commands');setHelp(true);}} saving={savingPreferences} value={preferences} save={savePreferences} path={snapshot?.path??''} error={preferencesError} close={()=>setSettingsOpen(false)}/>} {help&&<NextHelp topic={helpTopic} preferences={preferences} close={settingsOpen?()=>setHelp(false):toggleHelp}/>} {form&&createPortal(<AppModal open title={form.id?'Manage collection':'Create collection'} onClose={()=>{if(!operating.current)setForm(null);}}><form className="next-collection-form" onSubmit={e=>{e.preventDefault();if(operating.current)return;setForm({...form,error:undefined});void run(async()=>{
+    </main></div>{settingsOpen&&<DesktopSettingsDialog dockedFormatting={dockedFormatting} setDockedFormatting={toggleDockedFormatting}
+          highlightAliases={snapshot?.settings.highlightAliases} saveHighlightAliases={async(value)=>{
+            if(!snapshot)throw Error('Open a workspace to edit highlight names.');
+            const path=snapshot.path;
+            let saved=false;
+            let failure:unknown;
+            await run(async()=>{
+              await command({kind:'setting',key:'highlightAliases',value});
+              setSnapshot(state=>state?.path===path?{...state,settings:{...state.settings,highlightAliases:value}}:state);
+              saved=true;
+            },false,error=>{failure=error;});
+            if(!saved)throw Error(String(failure));
+          }} onInstallUpdate={version=>run(async()=>{await persistSession();await preferencesQueue.current;await invoke('install_next_update',{version});})} onHelp={()=>{setHelpTopic('settings-and-keyboard-commands');setHelp(true);}} saving={savingPreferences} value={preferences} save={savePreferences} path={snapshot?.path??''} error={preferencesError} close={()=>setSettingsOpen(false)}/>} {help&&<NextHelp topic={helpTopic} preferences={preferences} close={settingsOpen?()=>setHelp(false):toggleHelp}/>} {form&&createPortal(<AppModal open title={form.id?'Manage collection':'Create collection'} onClose={()=>{if(!operating.current)setForm(null);}}><form className="next-collection-form" onSubmit={e=>{e.preventDefault();if(operating.current)return;setForm({...form,error:undefined});void run(async()=>{
         const id=form.id;
         try{
           if(id)await command({kind:'updateCollection',id,name:form.name,parentId:form.parentId});

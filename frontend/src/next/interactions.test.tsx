@@ -20,7 +20,7 @@ const invoke=vi.hoisted(()=>vi.fn());
 vi.mock('./client',()=>({command:invoke,org:(request:Record<string,unknown>)=>invoke({kind:'organization',request})}));
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({onCloseRequested:async()=>()=>{},onDragDropEvent:async()=>()=>{},onResized:async()=>()=>{},isMaximized:async()=>false,show:async()=>{},destroy:vi.fn()})}));
 vi.mock('@tauri-apps/plugin-dialog',()=>({open:vi.fn()}));
-vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');return {default:function MockEditor({openResource,focusWhenReady,focusHandled,locked,changed}:{changed?:(capture:()=>{type:string;content:{type:string}[]})=>void;openResource?:(id:string,beside?:boolean)=>void;focusWhenReady?:boolean;focusHandled?:()=>void;locked?:boolean}){const ref=useRef<HTMLDivElement>(null);useEffect(()=>{if(focusWhenReady&&!locked){ref.current?.focus();focusHandled?.();}},[focusWhenReady,focusHandled,locked]);return <div ref={ref} data-locked={!!locked} onInput={()=>changed?.(()=>({type:'doc',content:[{type:'paragraph'}]}))} contentEditable suppressContentEditableWarning role="textbox" aria-label="Editor body">Editor text<button contentEditable={false} onClick={()=>openResource?.('2')}>Follow note 2</button><button contentEditable={false} onClick={()=>openResource?.('2',true)}>Open note 2 beside</button></div>;}};});
+vi.mock('./NextEditor',async()=>{const {useEffect,useRef}=await import('react');return {default:function MockEditor({openResource,focusWhenReady,focusHandled,locked,changed,dockedFormatting}:{changed?:(capture:()=>{type:string;content:{type:string}[]})=>void;openResource?:(id:string,beside?:boolean)=>void;focusWhenReady?:boolean;focusHandled?:()=>void;locked?:boolean;dockedFormatting?:boolean}){const ref=useRef<HTMLDivElement>(null);useEffect(()=>{if(focusWhenReady&&!locked){ref.current?.focus();focusHandled?.();}},[focusWhenReady,focusHandled,locked]);return <div ref={ref} data-locked={!!locked} data-docked={!!dockedFormatting} onInput={()=>changed?.(()=>({type:'doc',content:[{type:'paragraph'}]}))} contentEditable suppressContentEditableWarning role="textbox" aria-label="Editor body">Editor text<button contentEditable={false} onClick={()=>openResource?.('2')}>Follow note 2</button><button contentEditable={false} onClick={()=>openResource?.('2',true)}>Open note 2 beside</button></div>;}};});
 vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockReturnValue(1200);
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 const rows=(start:number)=>Array.from({length:3},(_,i)=>({id:String(start+i),title:'Note '+(start+i),revision:1,updatedAt:''}));
@@ -1463,4 +1463,32 @@ it('opens the writing inspector from the toolbar and keyboard without remounting
  expect(screen.getAllByRole('textbox',{name:'Editor body'})).toEqual(editors);
  expect(nativeInvoke.mock.calls.some(([command,args])=>command==='writing'&&args?.request?.op==='check')).toBe(false);
  localStorage.removeItem('vaultor-next.inspector-width');
+});
+
+
+it('keeps the formatting preference installation-local and renames a workspace highlight through its existing settings command',async()=>{
+ localStorage.removeItem('vaultor-next.docked-formatting');
+ setup();
+ try{
+  fireEvent.click(await screen.findByRole('button',{name:'Note 1'}));
+  const editor=await screen.findByRole('textbox',{name:'Editor body'});
+  fireEvent.click(screen.getByRole('button',{name:'Settings'}));
+  const settings=await screen.findByRole('dialog',{name:'Settings'});
+  fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:'dock formatting'}});
+  const toggle=await within(settings).findByRole('switch',{name:'Dock formatting toolbar'});
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(localStorage.getItem('vaultor-next.docked-formatting')).toBe('true');
+  fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:'highlight color names'}});
+  fireEvent.change(within(settings).getByRole('combobox',{name:'Color'}),{target:{value:'blue'}});
+  fireEvent.change(within(settings).getByRole('textbox',{name:'Name'}),{target:{value:'  Reference  '}});
+  fireEvent.click(within(settings).getByRole('button',{name:'Save name'}));
+  expect(await within(settings).findByText('Highlight name saved.')).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith({kind:'setting',key:'highlightAliases',value:{blue:'Reference'}});
+  expect(invoke.mock.calls.some(([r])=>r.kind==='preferences'&&r.value?.dockedFormatting!==undefined)).toBe(false);
+  fireEvent.click(within(settings).getByRole('button',{name:'Close settings'}));
+  expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);
+  expect(editor.getAttribute('data-docked')).toBe('true');
+ }finally{localStorage.removeItem('vaultor-next.docked-formatting');}
 });

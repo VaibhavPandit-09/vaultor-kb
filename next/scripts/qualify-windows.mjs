@@ -7,6 +7,7 @@ import {get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {verifyInstalledFormatting} from './qualify-installed-formatting.mjs';
 import {verifyInstalledHighlights,verifyWorkspaceHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
 import {verifyInstalledWriting} from './qualify-installed-writing.mjs';
@@ -607,6 +608,12 @@ if (expectedInstallerHash) {
   }
   if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_WORKSPACE_HIGHLIGHTS === 'true') {
     await verifyWorkspaceHighlights({app:()=>app,request,eventually,doc});
+    await verifyInstalledFormatting({app:()=>app,request,eventually,restart:async()=>{
+      await quitNext();
+      app=await attach(exe);
+      await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
+        'reopened formatting fixture workspace');
+    }});
   }
   if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
     assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');

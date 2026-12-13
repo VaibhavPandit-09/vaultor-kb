@@ -38,7 +38,7 @@ interface SlashMenuItem {
 
 const imageItem: SlashMenuItem = { id: 'image', title: 'Image', command: 'image photo picture screenshot', description: 'Upload or choose an image', icon: <FileUp size={18} />, category: 'Rich Blocks', action: (editor, range) => { editor.chain().focus().deleteRange(range).run(); editor.view.dom.dispatchEvent(new CustomEvent('vaultor:image-picker', { detail: { position: editor.state.selection.from } })); } };
 
-const getItems = (onUploadMd: (editor: Editor, range: Range) => void, onUploadCsv: (editor: Editor, range: Range) => void): SlashMenuItem[] => [
+const getItems = (onUploadMd: (editor: Editor, range: Range) => void, onUploadCsv: (editor: Editor, range: Range) => void, onHighlight?: (editor: Editor, range: Range) => void): SlashMenuItem[] => [
   {
     id: 'text',
     title: 'Text',
@@ -156,9 +156,9 @@ const getItems = (onUploadMd: (editor: Editor, range: Range) => void, onUploadCs
     description: 'Highlight text',
     icon: <Highlighter size={18} />,
     category: 'Inline',
-    action: (editor, range) => {
+    action: onHighlight??((editor, range) => {
       editor.chain().focus().deleteRange(range).toggleHighlight().run();
-    },
+    }),
   },
   {
     id: 'insert-symbol',
@@ -224,7 +224,7 @@ const getItems = (onUploadMd: (editor: Editor, range: Range) => void, onUploadCs
 ];
 
 // eslint-disable-next-line react-refresh/only-export-components -- shared command query used by editor plugin.
-export function getFilteredSlashItems(query: string, onUploadMd: (editor: Editor, range: Range) => void, onUploadCsv: (editor: Editor, range: Range) => void): SlashMenuItem[] {
+export function getFilteredSlashItems(query: string, onUploadMd: (editor: Editor, range: Range) => void, onUploadCsv: (editor: Editor, range: Range) => void, onHighlight?: (editor: Editor, range: Range) => void): SlashMenuItem[] {
   if (isSymbolSearchQuery(query)) {
     return searchSymbols(extractSymbolSearchTerm(query), 32).map((item) => ({
       id: `symbol-${item.name}`,
@@ -239,7 +239,7 @@ export function getFilteredSlashItems(query: string, onUploadMd: (editor: Editor
     }));
   }
 
-  const items = [...getItems(onUploadMd, onUploadCsv), imageItem];
+  const items = [...getItems(onUploadMd, onUploadCsv, onHighlight), imageItem];
   const normalizedQuery = query.toLowerCase();
   return items.filter((item) => (
     item.title.toLowerCase().includes(normalizedQuery)
@@ -255,6 +255,7 @@ interface SlashMenuProps {
   query: string;
   selectedIndex: number;
   onClose: () => void;
+  onHighlight?: (editor: Editor, range: Range) => void;
   onUploadMd: (editor: Editor, range: Range) => void;
   onUploadCsv: (editor: Editor, range: Range) => void;
 }
@@ -267,13 +268,14 @@ export default function SlashMenu({
   query,
   selectedIndex,
   onClose,
+  onHighlight,
   onUploadMd,
   onUploadCsv,
 }: SlashMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const filtered = useMemo(
-    () => getFilteredSlashItems(query, onUploadMd, onUploadCsv).filter(item=>!available||available(item.id)),
-    [onUploadCsv, onUploadMd, query,available],
+    () => getFilteredSlashItems(query, onUploadMd, onUploadCsv, onHighlight).filter(item=>!available||available(item.id)),
+    [onHighlight, onUploadCsv, onUploadMd, query,available],
   );
   const symbolMode = isSymbolSearchQuery(query);
 
