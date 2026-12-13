@@ -5,13 +5,13 @@ use std::{
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
+    sync::{Arc, RwLock},
 };
 use tokio::sync::Mutex;
 use tauri::Emitter;
 use vaultor_next::{
-    domain::Request,
-    host::{Host, Listener},
-    worker::Worker,
+    host::{Host, HostCatalog, Listener},
+    worker::OwnerPool,
 };
 
 pub type Running = Option<(Host, Listener)>;
@@ -19,6 +19,9 @@ pub type Running = Option<(Host, Listener)>;
 pub struct DesktopHost {
     pub running: Mutex<Running>,
     access: PathBuf,
+    pool: Arc<OwnerPool>,
+    catalog: Arc<HostCatalog>,
+    active_hint: Arc<RwLock<Option<uuid::Uuid>>>,
     app: tauri::AppHandle,
     startup_error: Mutex<Option<String>>,
     recovery: Mutex<Option<Recovery>>,
@@ -74,15 +77,38 @@ struct Startup {
 }
 
 impl DesktopHost {
-    pub fn new(access: PathBuf, app: tauri::AppHandle) -> Self {
+    pub fn new(
+        access: PathBuf,
+        pool: Arc<OwnerPool>,
+        catalog: Arc<HostCatalog>,
+        app: tauri::AppHandle,
+    ) -> Self {
         Self {
             running: Mutex::new(None),
             access,
+            pool,
+            catalog,
+            active_hint: Arc::new(RwLock::new(None)),
             app,
             startup_error: Mutex::new(None),
             recovery: Mutex::new(None),
             recovery_wakeup: tokio::sync::Notify::new(),
         }
+    }
+
+    pub fn set_active_hint(&self, id: Option<uuid::Uuid>) {
+        if let Ok(mut guard) = self.active_hint.write() {
+            *guard = id;
+        }
+        if let Ok(slot) = self.running.try_lock() {
+            if let Some((host, _)) = slot.as_ref() {
+                host.set_active_hint(id);
+            }
+        }
+    }
+
+    pub fn catalog(&self) -> &Arc<HostCatalog> {
+        &self.catalog
     }
 
     pub async fn stop(slot: &mut Running) -> Result<(), String> {
@@ -132,7 +158,7 @@ impl DesktopHost {
         Ok(())
     }
 
-    pub async fn resume(&self, worker: &Worker) {
+    pub async fn resume(&self, active_id: Option<uuid::Uuid>, active_root: Option<PathBuf>) {
         let mut slot = self.running.lock().await;
         if slot.is_some() {
             return;
@@ -150,7 +176,7 @@ impl DesktopHost {
                 let start = if replacement == Some(None) {
                     Err("The selected network has no unambiguous address. Start hosting on a selected address.".into())
                 } else {
-                    self.start(worker, address, Some(preference.workspace)).await
+                    self.start(active_id, active_root, address, Some(preference.workspace)).await
                 };
                 match start {
                     Ok((host, mut listener)) => {
@@ -171,7 +197,7 @@ impl DesktopHost {
         }
     }
 
-    pub async fn monitor(&self, worker: &Worker, app: &tauri::AppHandle) {
+    pub async fn monitor(&self, app: &tauri::AppHandle) {
         loop {
             if self.recovery.lock().await.is_none() {
                 self.recovery_wakeup.notified().await;
@@ -196,7 +222,8 @@ impl DesktopHost {
                 continue;
             }
             let _ = Self::stop(&mut slot).await;
-            match self.start(worker, address, Some(recovery.workspace)).await {
+            let hint = self.active_hint.read().ok().and_then(|g| *g);
+            match self.start(hint, None, address, Some(recovery.workspace)).await {
                 Ok((host, mut listener)) => {
                     let warning = listener.set_discoverable(recovery.discoverable, host.host_id()).err();
                     recovery.address = listener.address();
@@ -217,16 +244,27 @@ impl DesktopHost {
 
     async fn start(
         &self,
-        worker: &Worker,
+        active_id: Option<uuid::Uuid>,
+        active_root: Option<PathBuf>,
         address: SocketAddr,
         expected: Option<uuid::Uuid>,
     ) -> Result<(Host, Listener), String> {
-        let snapshot = worker.call(Request::Snapshot).await?;
-        let root = PathBuf::from(
-            snapshot["path"]
-                .as_str()
-                .ok_or("Open a workspace to start hosting")?,
-        );
+        if self.catalog.enabled_list().is_empty() {
+            if let (Some(id), Some(root)) = (active_id, active_root) {
+                let _ = self.catalog.register(id, id, root, None, true);
+            }
+        }
+        if let Some(expected_id) = expected {
+            if self.catalog.resolve(expected_id).is_none() {
+                return Err(
+                    "The workspace changed or is no longer shared. Start hosting explicitly to share the current workspace."
+                        .into(),
+                );
+            }
+        }
+        if self.catalog.enabled_list().is_empty() {
+            return Err("Open or share a workspace before starting hosting".into());
+        }
         let access = self.access.clone();
         #[cfg(windows)]
         let (identity, authority) = tauri::async_runtime::spawn_blocking(move || {
@@ -238,18 +276,16 @@ impl DesktopHost {
         let identity = vaultor_next::host::Identity::open(&access, &access.join("ca.pem"))
             .map_err(|error| error.to_string())?;
         let app = self.app.clone();
-        let workspace_path = root.clone();
-        let host = Host::new(worker.storage(), root, identity)
-            .await?
-            .with_workspace_change_handler(move || {
-                let _ = app.emit("next-host-workspace-changed", &workspace_path);
-            });
-        if expected.is_some_and(|expected| expected != host.workspace_id()) {
-            return Err(
-                "The workspace changed. Start hosting explicitly to share the current workspace."
-                    .into(),
-            );
-        }
+        let hint = self.active_hint.read().ok().and_then(|g| *g).or(active_id);
+        let host = Host::new_pooled(
+            self.pool.clone(),
+            self.catalog.clone(),
+            identity,
+            hint,
+        )?
+        .with_workspace_change_handler(move |_, workspace_path| {
+            let _ = app.emit("next-host-workspace-changed", &workspace_path);
+        });
         #[cfg(windows)]
         if let Some(authority) = authority {
             let listener = host
@@ -305,6 +341,27 @@ pub enum Command {
     Grant {
         id: uuid::Uuid,
         allow: bool,
+        workspace: Option<uuid::Uuid>,
+    },
+    GrantPermissions {
+        id: uuid::Uuid,
+        workspace: uuid::Uuid,
+        read: bool,
+        write: bool,
+        manage: bool,
+        #[serde(default)]
+        linked_read: bool,
+        #[serde(default)]
+        linked_write: bool,
+    },
+    Catalog,
+    ShareWorkspace {
+        path: PathBuf,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    UnshareWorkspace {
+        id: uuid::Uuid,
     },
     Revoke {
         id: uuid::Uuid,
@@ -315,11 +372,33 @@ pub enum Command {
 pub async fn hosting(
     command: Command,
     desktop: tauri::State<'_, DesktopHost>,
-    worker: tauri::State<'_, Worker>,
+    owner: tauri::State<'_, crate::DesktopOwner>,
 ) -> Result<Value, String> {
     let mut slot = desktop.running.lock().await;
     match command {
         Command::Status => {}
+        Command::Catalog => {
+            return Ok(json!({
+                "activeHint": desktop.active_hint.read().ok().and_then(|g| *g),
+                "workspaces": desktop.catalog.list(),
+            }));
+        }
+        Command::ShareWorkspace { path, name } => {
+            let pool = desktop.pool.clone();
+            let catalog = desktop.catalog.clone();
+            return tauri::async_runtime::spawn_blocking(move || {
+                let (id, canonical) = pool.register_open(path, false)?;
+                let entry = catalog.register(id, id, canonical, name, true)?;
+                Ok::<_, String>(json!(entry))
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        }
+        Command::UnshareWorkspace { id } => {
+            desktop.catalog.set_enabled(id, false)?;
+            let _ = desktop.pool.evict_if_unpinned(id);
+            return Ok(json!({"id": id, "enabled": false}));
+        }
         Command::OpenOwnerBrowser => {
             let host = slot.as_ref().filter(|(_, listener)| listener.running())
                 .map(|(host, _)| host.clone()).ok_or("Start hosting to open the local owner browser")?;
@@ -397,9 +476,13 @@ pub async fn hosting(
                     .as_ref()
                     .filter(|(_, listener)| listener.running())
                     .ok_or("Start hosting before setting start on launch")?;
+                let workspace = host
+                    .workspace_id()
+                    .or_else(|| desktop.catalog.enabled_list().first().map(|e| e.id))
+                    .ok_or("Share a workspace before setting start on launch")?;
                 Some(Startup {
                     address: listener.address(),
-                    workspace: host.workspace_id(),
+                    workspace,
                     discoverable: listener.discoverable(),
                     network: desktop.recovery.lock().await.as_ref().map(|r| r.network.clone()),
                 })
@@ -425,9 +508,14 @@ pub async fn hosting(
             let network = if recover {
                 Some(Network::selected(address.ip()).ok_or("Select an available private IPv4 network first")?)
             } else { None };
-            let (host, listener) = desktop.start(&worker, address, None).await?;
+            let (active_id, active_root) = owner.active_info();
+            let (host, listener) = desktop.start(active_id, active_root, address, None).await?;
+            let tracked = host
+                .workspace_id()
+                .or_else(|| desktop.catalog.enabled_list().first().map(|e| e.id))
+                .unwrap_or_default();
             *desktop.recovery.lock().await = network.map(|network| Recovery {
-                network, address: listener.address(), workspace: host.workspace_id(), discoverable: false,
+                network, address: listener.address(), workspace: tracked, discoverable: false,
             });
             *slot = Some((host, listener));
             desktop.recovery_wakeup.notify_one();
@@ -444,9 +532,24 @@ pub async fn hosting(
                     }
                     format!("{} {id} {code}", if approve { "approve" } else { "reject" })
                 }
-                Command::Grant { id, allow } => {
-                    format!("{} {id}", if allow { "grant" } else { "withdraw" })
+                Command::Grant { id, allow, workspace } => {
+                    let verb = if allow { "grant" } else { "withdraw" };
+                    match workspace {
+                        Some(ws) => format!("{verb} {id} {ws}"),
+                        None => format!("{verb} {id}"),
+                    }
                 }
+                Command::GrantPermissions {
+                    id,
+                    workspace,
+                    read,
+                    write,
+                    manage,
+                    linked_read,
+                    linked_write,
+                } => format!(
+                    "grant-perms {id} {workspace} {read} {write} {manage} {linked_read} {linked_write}"
+                ),
                 Command::Revoke { id } => format!("revoke {id}"),
                 _ => unreachable!(),
             };

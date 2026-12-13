@@ -61,10 +61,11 @@ async fn receipt(
     headers: HeaderMap,
 ) -> MobileResult<Json<Value>> {
     let workspace = mobile::selected(&host, &headers)?;
-    let device = host.authorize(&headers, workspace).await?.device;
-    let value = host
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
+    let device = grant.device;
+    let value = resolved
         .storage
-        .call_host(&host.root, move |ws| {
+        .call_host(&resolved.root, move |ws| {
             if ws.review_generation()? != workspace.to_string() {
                 return Err("IMPORT_NOT_FOUND".into());
             }
@@ -105,7 +106,7 @@ async fn upload(
     mut form: Multipart,
 ) -> MobileResult<Json<Value>> {
     let workspace = mobile::selected(&host, &headers)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     let _permit = host
         .updates
         .try_acquire()
@@ -141,7 +142,7 @@ async fn upload(
     }
     let stage = tempfile::Builder::new()
         .prefix(".vaultor-companion-")
-        .tempfile_in(&*host.root)
+        .tempfile_in(&*resolved.root)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let (file, staged) = stage.into_parts();
     let mut out = tokio::fs::File::from_std(file);
@@ -210,11 +211,9 @@ async fn upload(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
-            let _guard = gate.lock().map_err(crate::domain::error)?;
+        .call_host(&resolved.root, move |ws| {
             if stop.is_cancelled()
                 || !grant.current_sync(&access, workspace)
                 || ws.review_generation()? != workspace.to_string()

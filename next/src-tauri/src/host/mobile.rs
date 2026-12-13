@@ -94,7 +94,9 @@ pub(super) fn browser_reads() -> Router<Host> {
 
 pub(super) fn selected(host: &Host, headers: &HeaderMap) -> MobileResult<Uuid> {
     match headers.get("x-vaultor-workspace") {
-        None => Ok(host.workspace),
+        None => host
+            .default_or_single_workspace()
+            .ok_or_else(|| StatusCode::BAD_REQUEST.into()),
         Some(id) => id
             .to_str()
             .ok()
@@ -115,11 +117,11 @@ async fn read<T>(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    host.authorize(headers, workspace).await?;
+    let (_, resolved) = host.acquire(headers, workspace, Permission::Read).await?;
     let generation = workspace.to_string();
-    let value = host
+    let value = resolved
         .storage
-        .call_host(&host.root, move |ws| {
+        .call_host(&resolved.root, move |ws| {
             if ws.review_generation()? != generation {
                 return Err("Workspace changed".into());
             }
@@ -131,13 +133,17 @@ async fn read<T>(
     Ok(project(value))
 }
 
-fn workspace_info(host: &Host) -> Value {
-    let name = host
-        .root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("Vaultor workspace");
-    json!({"id":host.workspace,"generation":host.workspace,"name":name})
+fn workspace_info(entry: &CatalogEntry, active_hint: Option<Uuid>, perms: Option<WorkspacePermissions>) -> Value {
+    let mut item = json!({
+        "id": entry.id,
+        "generation": entry.generation,
+        "name": entry.name,
+        "active": active_hint == Some(entry.id),
+    });
+    if let Some(perms) = perms {
+        item["permissions"] = json!(perms);
+    }
+    item
 }
 
 async fn capabilities(State(host): State<Host>, headers: HeaderMap) -> MobileResult<Json<Value>> {
@@ -147,17 +153,27 @@ async fn capabilities(State(host): State<Host>, headers: HeaderMap) -> MobileRes
     }
     Ok(Json(json!({
         "apiProtocolVersion":3,"minimumClientProtocolVersion":3,
-        "multiWorkspace":true,"companionSnapshots":1,"reviews":1,"nextMobile":1
+        "multiWorkspace":true,"hostCatalog":1,"nextApiVersion":2,
+        "companionSnapshots":1,"reviews":1,"nextMobile":1
     })))
 }
 
 async fn workspace_list(State(host): State<Host>, headers: HeaderMap) -> MobileResult<Json<Value>> {
     let grant = host.grant(&headers).await?;
-    Ok(Json(if grant.workspaces.contains(&host.workspace) {
-        json!([workspace_info(&host)])
-    } else {
-        json!([])
-    }))
+    let active_hint = host.active_hint();
+    let items: Vec<Value> = host
+        .catalog()
+        .enabled_list()
+        .into_iter()
+        .filter_map(|entry| {
+            let perms = grant.permissions_for(entry.id)?;
+            if !perms.read {
+                return None;
+            }
+            Some(workspace_info(&entry, active_hint, Some(perms)))
+        })
+        .collect();
+    Ok(Json(json!(items)))
 }
 
 async fn workspace_destination(
@@ -165,14 +181,16 @@ async fn workspace_destination(
     RoutePath(id): RoutePath<Uuid>,
     headers: HeaderMap,
 ) -> MobileResult<Json<Value>> {
-    host.authorize(&headers, id).await?;
-    Ok(Json(workspace_info(&host)))
+    let grant = host.authorize(&headers, id).await?;
+    let entry = host.catalog().resolve(id).ok_or(StatusCode::FORBIDDEN)?;
+    Ok(Json(workspace_info(&entry, host.active_hint(), grant.permissions_for(id))))
 }
 
 async fn identity(State(host): State<Host>, headers: HeaderMap) -> MobileResult<Json<Value>> {
     let workspace = selected(&host, &headers)?;
-    host.authorize(&headers, workspace).await?;
-    Ok(Json(workspace_info(&host)))
+    let grant = host.authorize(&headers, workspace).await?;
+    let entry = host.catalog().resolve(workspace).ok_or(StatusCode::FORBIDDEN)?;
+    Ok(Json(workspace_info(&entry, host.active_hint(), grant.permissions_for(workspace))))
 }
 
 fn mime(name: &str) -> &'static str {

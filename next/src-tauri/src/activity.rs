@@ -1,5 +1,9 @@
 //! Bounded, on-demand task execution. No Tauri types and no idle polling/thread.
-use crate::{domain::error, transfers, worker::Storage};
+use crate::{
+    domain::error,
+    transfers,
+    worker::{OwnerPool, Storage},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -56,6 +60,7 @@ pub struct Activity {
     idle: Condvar,
     path: PathBuf,
     storage: Storage,
+    pool: Option<Arc<OwnerPool>>,
     emit: Box<dyn Fn(Vec<Task>) + Send + Sync>,
     _lock: fs::File,
 }
@@ -118,6 +123,15 @@ impl Activity {
         storage: Storage,
         emit: impl Fn(Vec<Task>) + Send + Sync + 'static,
     ) -> Result<Arc<Self>, String> {
+        Self::new_with_pool(path, storage, None, emit)
+    }
+
+    pub fn new_with_pool(
+        path: PathBuf,
+        storage: Storage,
+        pool: Option<Arc<OwnerPool>>,
+        emit: impl Fn(Vec<Task>) + Send + Sync + 'static,
+    ) -> Result<Arc<Self>, String> {
         use fs2::FileExt;
         let lock = fs::OpenOptions::new()
             .read(true)
@@ -159,9 +173,19 @@ impl Activity {
             idle: Condvar::new(),
             path,
             storage,
+            pool,
             emit: Box::new(emit),
             _lock: lock,
         }))
+    }
+
+    fn storage_for(&self, root: &str) -> Storage {
+        if let Some(pool) = &self.pool {
+            if let Some(worker) = pool.worker_for_root(std::path::Path::new(root)) {
+                return worker.storage();
+            }
+        }
+        self.storage.clone()
     }
     pub fn list(&self) -> Vec<Task> {
         self.state.lock().unwrap().tasks.clone()
@@ -231,8 +255,9 @@ impl Activity {
                 cancellable: true,
             },
         );
+        let active_storage = self.storage_for(&root);
         self.publish(&s, true)?;
-        self.storage.active.fetch_add(1, Ordering::SeqCst);
+        active_storage.active.fetch_add(1, Ordering::SeqCst);
         s.cancels.push((id.clone(), cancel.clone()));
         s.queue.push_back(Pending {
             id: id.clone(),
@@ -275,9 +300,10 @@ impl Activity {
                 cancel: pending.cancel,
                 last: Instant::now() - std::time::Duration::from_secs(1),
             };
+            let active_storage = self.storage_for(&pending.root);
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 context.check().and_then(|_| {
-                    transfers::execute(&self.storage, &pending.root, pending.job, &mut context)
+                    transfers::execute(&active_storage, &pending.root, pending.job, &mut context)
                 })
             }))
             .unwrap_or_else(|_| {
@@ -310,7 +336,7 @@ impl Activity {
             );
             let mut s = self.state.lock().unwrap();
             s.cancels.retain(|(id, _)| id != &pending.id);
-            self.storage.active.fetch_sub(1, Ordering::SeqCst);
+            active_storage.active.fetch_sub(1, Ordering::SeqCst);
         }
     }
     pub fn cancel(&self, id: &str) -> Result<(), String> {

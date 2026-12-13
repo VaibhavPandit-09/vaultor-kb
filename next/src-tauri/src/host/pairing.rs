@@ -113,6 +113,7 @@ impl Pairing {
                     &credential,
                     &access::Record {
                         workspaces: Default::default(),
+                        permissions: Default::default(),
                         device: id,
                         label: pending.label.clone(),
                         browser_expires: (pending.kind == "browser").then(|| OffsetDateTime::now_utc().unix_timestamp() + super::browser::MAX_AGE),

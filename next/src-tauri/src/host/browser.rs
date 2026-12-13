@@ -30,6 +30,12 @@ pub(crate) fn initialize(db: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS browser_collection_creations (
             request TEXT NOT NULL, device TEXT NOT NULL, intent TEXT NOT NULL, collection_id TEXT NOT NULL,
             PRIMARY KEY(request, device)
+        );
+        CREATE TABLE IF NOT EXISTS host_operation_receipts (
+            workspace TEXT NOT NULL, device TEXT NOT NULL, operation_id TEXT NOT NULL,
+            intent_sha256 BLOB NOT NULL, result_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            PRIMARY KEY(workspace, device, operation_id)
         );",
     ).map_err(crate::domain::error)
 }
@@ -256,12 +262,12 @@ async fn preview(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let workspace = mobile::selected(&host, &headers).map_err(|e| e.0)?;
-    host.authorize(&headers, workspace).await?;
+    let (_, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     let id = id.to_string();
     let target = id.clone();
-    let item = host
+    let item = resolved
         .storage
-        .call_host(&host.root, move |ws| mobile::summary(ws, &target, false))
+        .call_host(&resolved.root, move |ws| mobile::summary(ws, &target, false))
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
     let mime = match item["mimeType"].as_str() {
@@ -303,13 +309,69 @@ struct CreateNote {
 
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
-enum OrganizationChange {
+pub(super) enum OrganizationChange {
     Pin { revision: i64, value: bool },
     Membership { revision: i64, collection: Uuid, value: bool },
     Move { revision: i64, from: Uuid, to: Uuid },
     Rename { revision: i64, title: String },
     Tag { revision: i64, tag: Uuid, value: bool },
     Trash { revision: i64, value: bool },
+}
+
+impl OrganizationChange {
+    pub(super) fn expected_revision(&self) -> i64 {
+        match self {
+            Self::Pin { revision, .. }
+            | Self::Membership { revision, .. }
+            | Self::Move { revision, .. }
+            | Self::Rename { revision, .. }
+            | Self::Tag { revision, .. }
+            | Self::Trash { revision, .. } => *revision,
+        }
+    }
+}
+
+pub(super) fn apply_organization_change(
+    ws: &mut crate::domain::Workspace,
+    id: &str,
+    current: &Value,
+    revision: i64,
+    trashed: bool,
+    change: OrganizationChange,
+) -> Result<(), String> {
+    use crate::organization::Request as Org;
+    match change {
+        OrganizationChange::Pin { value, .. } if current["favorite"] != value => {
+            ws.organization(Org::Pin { ids: vec![id.to_string()], value })?;
+        }
+        OrganizationChange::Membership { collection, value, .. } => {
+            let collection = collection.to_string();
+            let (add, remove) = if value { (Some(collection), None) } else { (None, Some(collection)) };
+            ws.membership(id.to_string(), add, remove)?;
+        }
+        OrganizationChange::Move { from, to, .. } if from != to => {
+            let from = from.to_string();
+            let to = to.to_string();
+            let snapshot = ws.memberships(id.to_string())?;
+            let ids = snapshot["members"].as_array().ok_or("Missing memberships")?;
+            if ids.iter().any(|entry| entry.as_str() == Some(&from)) {
+                ws.membership(id.to_string(), Some(to), Some(from))?;
+            } else if !ids.iter().any(|entry| entry.as_str() == Some(&to)) {
+                return Err("Source collection membership changed".into());
+            }
+        }
+        OrganizationChange::Rename { title, .. } => {
+            ws.media(json!({"op":"rename", "id":id, "title":title, "revision":revision}))?;
+        }
+        OrganizationChange::Tag { tag, value, .. } => {
+            ws.organization(Org::Tagging { ids: vec![id.to_string()], tag: tag.to_string(), add: value })?;
+        }
+        OrganizationChange::Trash { value, .. } if value != trashed => {
+            ws.organization(Org::Trash { ids: vec![id.to_string()], restore: !value })?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 async fn organize(
@@ -324,12 +386,18 @@ async fn organize(
         .and_then(|value| value.parse::<Uuid>().ok())
         .ok_or(StatusCode::BAD_REQUEST)?;
     let _permit = host.requests.try_acquire().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let perm = match &change {
+        OrganizationChange::Trash { .. }
+        | OrganizationChange::Rename { .. }
+        | OrganizationChange::Membership { .. }
+        | OrganizationChange::Move { .. }
+        | OrganizationChange::Pin { .. }
+        | OrganizationChange::Tag { .. } => Permission::Manage,
+    };
+    let (grant, resolved) = host.acquire(&headers, workspace, perm).await?;
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host.storage.call_host(&host.root, move |ws| {
-        let _guard = gate.lock().map_err(crate::domain::error)?;
+    let result = resolved.storage.call_host(&resolved.root, move |ws| {
         if stop.is_cancelled()
             || !grant.current_sync(&access, workspace)
             || ws.review_generation()? != workspace.to_string()
@@ -339,14 +407,7 @@ async fn organize(
         let id = id.to_string();
         let current = mobile::summary(ws, &id, true)?;
         let actual = current["revision"].as_str().and_then(|text| text.parse::<i64>().ok());
-        let revision = match &change {
-            OrganizationChange::Pin { revision, .. }
-            | OrganizationChange::Membership { revision, .. }
-            | OrganizationChange::Move { revision, .. }
-            | OrganizationChange::Rename { revision, .. }
-            | OrganizationChange::Tag { revision, .. }
-            | OrganizationChange::Trash { revision, .. } => *revision,
-        };
+        let revision = change.expected_revision();
         if actual != Some(revision) {
             return Err("Resource revision changed".into());
         }
@@ -354,42 +415,11 @@ async fn organize(
         if trashed && !matches!(change, OrganizationChange::Trash { .. }) {
             return Err("Resource is in Trash".into());
         }
-        use crate::organization::Request as Org;
-        match change {
-            OrganizationChange::Pin { value, .. } if current["favorite"] != value => {
-                ws.organization(Org::Pin { ids: vec![id.clone()], value })?;
-            }
-            OrganizationChange::Membership { collection, value, .. } => {
-                let collection = collection.to_string();
-                let (add, remove) = if value { (Some(collection), None) } else { (None, Some(collection)) };
-                ws.membership(id.clone(), add, remove)?;
-            }
-            OrganizationChange::Move { from, to, .. } if from != to => {
-                let from = from.to_string();
-                let to = to.to_string();
-                let snapshot = ws.memberships(id.clone())?;
-                let ids = snapshot["members"].as_array().ok_or("Missing memberships")?;
-                if ids.iter().any(|entry| entry.as_str() == Some(&from)) {
-                    ws.membership(id.clone(), Some(to), Some(from))?;
-                } else if !ids.iter().any(|entry| entry.as_str() == Some(&to)) {
-                    return Err("Source collection membership changed".into());
-                }
-            }
-            OrganizationChange::Rename { title, .. } => {
-                ws.media(json!({"op":"rename", "id":id, "title":title, "revision":revision}))?;
-            }
-            OrganizationChange::Tag { tag, value, .. } => {
-                ws.organization(Org::Tagging {ids: vec![id.clone()], tag:tag.to_string(), add:value})?;
-            }
-            OrganizationChange::Trash { value, .. } if value != trashed => {
-                ws.organization(Org::Trash { ids: vec![id.clone()], restore: !value })?;
-            }
-            _ => {}
-        }
+        apply_organization_change(ws, &id, &current, revision, trashed, change)?;
         mobile::summary(ws, &id, true)
     }).await.map_err(|_| StatusCode::CONFLICT)?;
     if result.is_null() { return Err(StatusCode::FORBIDDEN); }
-    host.workspace_changed();
+    host.workspace_changed(workspace, &resolved.root);
     Ok(Json(result))
 }
 
@@ -405,16 +435,14 @@ async fn create_note(
         .and_then(|value| value.parse::<Uuid>().ok())
         .ok_or(StatusCode::BAD_REQUEST)?;
     let _permit = host.requests.try_acquire().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Write).await?;
     let name = crate::domain::title(&input.title).map_err(|_| StatusCode::BAD_REQUEST)?.to_owned();
     let intent = Sha256::digest(json!([name, input.collection]).to_string());
     let collection = input.collection.map(|id| id.to_string());
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host.storage.call_host(&host.root, move |ws| {
+    let result = resolved.storage.call_host(&resolved.root, move |ws| {
         use crate::domain::{error, insert_note};
-        let _guard = gate.lock().map_err(error)?;
         let generation = workspace.to_string();
         if stop.is_cancelled() || !grant.current_sync(&access, workspace) || ws.review_generation()? != generation {
             return Ok(Value::Null);
@@ -457,7 +485,7 @@ async fn create_note(
     if result["conflict"] == true {
         return Err(StatusCode::CONFLICT);
     }
-    host.workspace_changed();
+    host.workspace_changed(workspace, &resolved.root);
     Ok(Json(result))
 }
 
@@ -476,14 +504,12 @@ async fn save_note(
         .requests
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Write).await?;
     let access = host.access.clone();
     let stop = host.stop.clone();
-    let gate = host.enrollment.clone();
-    let result = host
+    let result = resolved
         .storage
-        .call_host(&host.root, move |ws| {
-            let _guard = gate.lock().map_err(crate::domain::error)?;
+        .call_host(&resolved.root, move |ws| {
             if stop.is_cancelled()
                 || !grant.current_sync(&access, workspace)
                 || ws.review_generation()? != workspace.to_string()
@@ -516,6 +542,6 @@ async fn save_note(
     if result.is_null() {
         return Err(StatusCode::FORBIDDEN);
     }
-    host.workspace_changed();
+    host.workspace_changed(workspace, &resolved.root);
     Ok(Json(result))
 }

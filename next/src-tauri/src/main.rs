@@ -8,14 +8,138 @@ mod windows_drag;
 mod windows_shell;
 #[cfg(windows)]
 mod windows_update;
-use std::sync::Arc;
+use std::sync::{atomic::Ordering, Arc, RwLock};
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use vaultor_next::{
     activity::Activity,
     transfers::{Request as TransferRequest, Transfers},
 };
-use vaultor_next::{domain::Request, worker::Worker};
+use vaultor_next::{
+    domain::Request,
+    worker::{OwnerPool, Storage, Worker},
+};
+
+struct ActiveDesktop {
+    worker: Arc<Worker>,
+    workspace_id: Option<uuid::Uuid>,
+    root: std::path::PathBuf,
+}
+
+pub struct DesktopOwner {
+    pool: Arc<OwnerPool>,
+    active: RwLock<ActiveDesktop>,
+    pointer: Option<std::path::PathBuf>,
+    preferences_path: std::path::PathBuf,
+}
+
+impl DesktopOwner {
+    fn worker(&self) -> Arc<Worker> {
+        self.active.read().unwrap().worker.clone()
+    }
+
+    pub fn storage(&self) -> Storage {
+        self.worker().storage()
+    }
+
+    pub fn active_info(&self) -> (Option<uuid::Uuid>, Option<std::path::PathBuf>) {
+        let guard = self.active.read().unwrap();
+        (guard.workspace_id, Some(guard.root.clone()))
+    }
+
+    async fn call(&self, request: Request) -> Result<serde_json::Value, String> {
+        if let Request::Preferences { value } = request {
+            let pref = self.preferences_path.clone();
+            return tauri::async_runtime::spawn_blocking(move || {
+                vaultor_next::desktop::preferences(Some(&pref), value)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+        let worker = self.worker();
+        worker.call(request).await
+    }
+
+    async fn switch_workspace(
+        &self,
+        path: String,
+        create: bool,
+        catalog: Option<&vaultor_next::host::HostCatalog>,
+    ) -> Result<(serde_json::Value, Option<uuid::Uuid>), String> {
+        let current = self.worker();
+        if current.storage().active.load(Ordering::SeqCst) > 0 {
+            return Err("Finish or cancel Activity tasks before switching workspace".into());
+        }
+        let target_path = std::path::PathBuf::from(&path);
+        if create && target_path.exists() {
+            return Err("New workspace folder already exists".into());
+        }
+        let current_canonical = {
+            let guard = self.active.read().unwrap();
+            guard.root.canonicalize().ok()
+        };
+        if let Some(cur) = &current_canonical {
+            if target_path.canonicalize().ok().as_ref() == Some(cur) {
+                let snap = current.call(Request::Snapshot).await?;
+                let id = self.active.read().unwrap().workspace_id;
+                return Ok((snap, id));
+            }
+        }
+        let next_worker = if !create {
+            if let Some(existing) = self.pool.worker_for_root(&target_path) {
+                existing
+            } else {
+                Arc::new(Worker::start_existing(target_path.clone())?)
+            }
+        } else {
+            Arc::new(Worker::start(target_path.clone(), None)?)
+        };
+        let snapshot = next_worker.call(Request::Snapshot).await?;
+        let canonical = std::path::PathBuf::from(
+            snapshot["path"]
+                .as_str()
+                .ok_or("Workspace snapshot missing path")?,
+        )
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+        let id_str = next_worker
+            .storage()
+            .call(&canonical.to_string_lossy(), |ws| {
+                Ok(serde_json::json!(ws.review_generation()?))
+            })?;
+        let new_id: uuid::Uuid = serde_json::from_value(id_str).map_err(|e| e.to_string())?;
+        self.pool
+            .attach_worker(new_id, canonical.clone(), next_worker.clone(), true)?;
+        if let Some(pointer) = &self.pointer {
+            std::fs::write(pointer, serde_json::to_vec(&snapshot["path"]).unwrap())
+                .map_err(|e| e.to_string())?;
+        }
+        let prev = {
+            let mut guard = self.active.write().unwrap();
+            let old = ActiveDesktop {
+                worker: guard.worker.clone(),
+                workspace_id: guard.workspace_id,
+                root: guard.root.clone(),
+            };
+            guard.worker = next_worker;
+            guard.workspace_id = Some(new_id);
+            guard.root = canonical;
+            old
+        };
+        if let Some(old_id) = prev.workspace_id {
+            if old_id != new_id {
+                self.pool.set_pinned(old_id, false);
+                let still_shared = catalog.is_some_and(|c| c.resolve(old_id).is_some());
+                if !still_shared {
+                    let _ = self.pool.evict_if_unpinned(old_id);
+                }
+            }
+        } else {
+            prev.worker.stop();
+        }
+        Ok((snapshot, Some(new_id)))
+    }
+}
 
 #[cfg(windows)]
 struct TrayAvailable(bool);
@@ -33,7 +157,7 @@ fn close_next(window: tauri::WebviewWindow, quit: bool, tray: tauri::State<'_, T
 #[tauri::command]
 async fn workspace(
     request: Request,
-    state: tauri::State<'_, Worker>,
+    state: tauri::State<'_, DesktopOwner>,
     previews: tauri::State<'_, preview::Previews>,
     writing_svc: tauri::State<'_, Arc<vaultor_next::writing::WritingService>>,
     #[cfg(windows)] monitor: tauri::State<'_, vaultor_next::LinkedMonitor>,
@@ -43,22 +167,33 @@ async fn workspace(
     if switching {
         writing_svc.shutdown_worker();
     }
-    #[cfg(feature = "host")]
-    let _host_gate = if switching {
-        let mut slot = hosting.running.lock().await;
-        if slot.as_ref().is_some_and(|(_, listener)| listener.running()) {
-            return Err("Stop hosting before switching workspaces".into());
-        }
-        desktop_host::DesktopHost::stop(&mut slot).await?;
-        Some(slot)
-    } else {
-        None
-    };
     #[cfg(windows)]
     let reconfigure = matches!(&request, Request::Linked { request:
         vaultor_next::LinkedRequest::Register { .. } | vaultor_next::LinkedRequest::RebindDescriptor { .. } | vaultor_next::LinkedRequest::RebindDescriptors { .. } | vaultor_next::LinkedRequest::Remove { .. }
     });
-    let result = state.call(request).await;
+    let result = match request {
+        Request::Open { path } => {
+            #[cfg(feature = "host")]
+            let catalog = Some(hosting.catalog().as_ref());
+            #[cfg(not(feature = "host"))]
+            let catalog: Option<&vaultor_next::host::HostCatalog> = None;
+            let (snap, new_id) = state.switch_workspace(path, false, catalog).await?;
+            #[cfg(feature = "host")]
+            hosting.set_active_hint(new_id);
+            Ok(snap)
+        }
+        Request::New { path } => {
+            #[cfg(feature = "host")]
+            let catalog = Some(hosting.catalog().as_ref());
+            #[cfg(not(feature = "host"))]
+            let catalog: Option<&vaultor_next::host::HostCatalog> = None;
+            let (snap, new_id) = state.switch_workspace(path, true, catalog).await?;
+            #[cfg(feature = "host")]
+            hosting.set_active_hint(new_id);
+            Ok(snap)
+        }
+        other => state.call(other).await,
+    };
     #[cfg(windows)]
     if let Ok(value) = &result {
         if switching || reconfigure {
@@ -73,7 +208,7 @@ async fn workspace(
 async fn writing(
     request: vaultor_next::writing::CommandRequest,
     writing_svc: tauri::State<'_, Arc<vaultor_next::writing::WritingService>>,
-    worker: tauri::State<'_, Worker>,
+    worker: tauri::State<'_, DesktopOwner>,
 ) -> Result<serde_json::Value, String> {
     use vaultor_next::writing::{
         profile_dictionary_list, profile_dictionary_mutate, CommandRequest, StorageRequest,
@@ -243,7 +378,7 @@ async fn writing(
 async fn transfer(
     request: TransferRequest,
     state: tauri::State<'_, Arc<Transfers>>,
-    worker: tauri::State<'_, Worker>,
+    worker: tauri::State<'_, DesktopOwner>,
 ) -> Result<serde_json::Value, String> {
     let root = if matches!(
         &request,
@@ -266,7 +401,7 @@ async fn transfer(
 async fn resource_bytes(
     id: String,
     workspace: Option<String>,
-    worker: tauri::State<'_, Worker>,
+    worker: tauri::State<'_, DesktopOwner>,
 ) -> Result<tauri::ipc::Response, String> {
     let root = worker.call(Request::Snapshot).await?["path"]
         .as_str()
@@ -303,7 +438,7 @@ async fn resource_bytes(
 #[tauri::command]
 async fn attachment(
     request: tauri::ipc::Request<'_>,
-    worker: tauri::State<'_, Worker>,
+    worker: tauri::State<'_, DesktopOwner>,
 ) -> Result<serde_json::Value, String> {
     let bytes = match request.body() {
         tauri::ipc::InvokeBody::Raw(b) => b.clone(),
@@ -392,7 +527,7 @@ async fn native_resource(
     action: String,
     text: Option<String>,
     receipt: Option<String>,
-    worker: tauri::State<'_, Worker>,
+    worker: tauri::State<'_, DesktopOwner>,
 ) -> Result<String, String> {
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     if matches!(action.as_str(),"clipboardWrite" | "clipboardWriteResource") {
@@ -600,10 +735,24 @@ fn main() {
             let pointer = data.join("last-workspace.json");
             let production = app.config().identifier == "com.vaultor.next";
             let override_root = if production { None } else { std::env::var_os("VAULTOR_NEXT_WORKSPACE") };
+            let access_dir = override_root
+                .as_ref()
+                .and_then(|path| std::path::Path::new(path).parent())
+                .unwrap_or(&data)
+                .join("host-access");
+            let pool = Arc::new(OwnerPool::new());
             #[cfg(feature = "host")]
-            app.manage(desktop_host::DesktopHost::new(override_root.as_ref()
-                .and_then(|path| std::path::Path::new(path).parent()).unwrap_or(&data)
-                .join("host-access"), app.handle().clone()));
+            let catalog = {
+                std::fs::create_dir_all(&access_dir)?;
+                vaultor_next::host::HostCatalog::open(&access_dir)?
+            };
+            #[cfg(feature = "host")]
+            let desktop_host = desktop_host::DesktopHost::new(
+                access_dir.clone(),
+                pool.clone(),
+                catalog,
+                app.handle().clone(),
+            );
             #[cfg(windows)]
             app.manage(windows_drag::NativeDrag::new(override_root.as_ref()
                 .and_then(|path| std::path::Path::new(path).parent()).unwrap_or(&data)
@@ -619,15 +768,32 @@ fn main() {
                     Err(error) => return Err(error.into()),
                 },
             };
-            let worker = Worker::start(
-                root.clone(),
-                if override_root.is_some() {
-                    None
-                } else {
-                    Some(pointer)
-                },
-            )?;
+            let active_pointer = if override_root.is_some() {
+                None
+            } else {
+                Some(pointer)
+            };
+            let preferences_path = active_pointer
+                .as_ref()
+                .and_then(|p| p.parent())
+                .map(|p| p.join("preferences.json"))
+                .unwrap_or_else(|| root.join(".profile-preferences.json"));
+            let worker = Arc::new(Worker::start(root.clone(), active_pointer.clone())?);
             let storage = worker.storage();
+            let canonical_root = root.canonicalize().unwrap_or_else(|_| root.clone());
+            let initial_id = storage
+                .call(&canonical_root.to_string_lossy(), |w| {
+                    Ok(serde_json::json!(w.review_generation()?))
+                })
+                .ok()
+                .and_then(|v| serde_json::from_value::<uuid::Uuid>(v).ok());
+            if let Some(id) = initial_id {
+                let _ = pool.attach_worker(id, canonical_root.clone(), worker.clone(), true);
+                #[cfg(feature = "host")]
+                desktop_host.set_active_hint(Some(id));
+            }
+            #[cfg(feature = "host")]
+            app.manage(desktop_host);
             let handle = app.handle().clone();
             #[cfg(windows)]
             let projection = {
@@ -635,7 +801,7 @@ fn main() {
                 app.manage(TrayAvailable(available));
                 Arc::new(std::sync::Mutex::new(windows_shell::ActivityProjection::default()))
             };
-            let activity = Activity::new(
+            let activity = Activity::new_with_pool(
                 override_root
                     .as_ref()
                     .map(|p| {
@@ -646,6 +812,7 @@ fn main() {
                     })
                     .unwrap_or(data.join("next-activity.json")),
                 storage.clone(),
+                Some(pool.clone()),
                 move |tasks| {
                     let _ = handle.emit("next-activity", &tasks);
                     #[cfg(windows)]
@@ -680,7 +847,7 @@ fn main() {
                 app.manage(vaultor_next::LinkedMonitor::start(root.canonicalize().unwrap_or(root).to_string_lossy().into_owned(),
                     storage.clone(),activity.clone(),move |workspace| { let _=handle.emit("next-linked-change",workspace); })?);
             }
-            app.manage(Arc::new(Transfers::new(storage, activity)));
+            app.manage(Arc::new(Transfers::new_with_pool(storage, Some(pool.clone()), activity)));
             app.manage(Arc::new(vaultor_next::writing::WritingService::new(
                 override_root
                     .as_ref()
@@ -688,16 +855,26 @@ fn main() {
                     .unwrap_or(&data)
                     .join("writing-dictionary.json"),
             )));
-            app.manage(worker);
+            app.manage(DesktopOwner {
+                pool: pool.clone(),
+                active: RwLock::new(ActiveDesktop {
+                    worker,
+                    workspace_id: initial_id,
+                    root: canonical_root,
+                }),
+                pointer: active_pointer,
+                preferences_path,
+            });
             #[cfg(feature = "host")]
             {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let hosting = handle.state::<desktop_host::DesktopHost>();
-                    let worker = handle.state::<Worker>();
-                    hosting.resume(&worker).await;
+                    let owner = handle.state::<DesktopOwner>();
+                    let (active_id, active_root) = owner.active_info();
+                    hosting.resume(active_id, active_root).await;
                     let _ = handle.emit("next-host-status", ());
-                    hosting.monitor(&worker, &handle).await;
+                    hosting.monitor(&handle).await;
                 });
             }
             Ok(())
@@ -758,7 +935,7 @@ fn main() {
             app.state::<vaultor_next::LinkedMonitor>().shutdown();
             app.state::<Arc<vaultor_next::writing::WritingService>>()
                 .shutdown_worker();
-            app.state::<Worker>().stop();
+            app.state::<DesktopOwner>().pool.shutdown_all();
         }
     });
 }

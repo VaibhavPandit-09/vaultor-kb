@@ -1,0 +1,8 @@
+local.properties
+.gradle/
+build/
+app/build/
+app/src/main/jniLibs/
+app/src/main/assets/editor.js
+app/src/main/assets/editor.html
+app/src/main/assets/editor.css

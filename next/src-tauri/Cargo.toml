@@ -9,8 +9,9 @@ name = "vaultor_next"
 
 [features]
 default = ["desktop", "host"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-updater", "dep:reqwest", "dep:tauri-build", "dep:if-addrs", "dep:rcgen", "dep:x509-parser", "dep:zeroize", "dep:mdns-sd", "dep:qrcode"]
+desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-updater", "dep:reqwest", "dep:tauri-build", "dep:if-addrs", "tls-ca", "dep:mdns-sd", "dep:qrcode"]
 host = ["dep:axum", "dep:axum-server", "dep:futures-util", "dep:getrandom", "dep:hex", "dep:hyper-util", "dep:rustls", "dep:subtle", "dep:time", "tokio/fs", "tokio/io-util", "tokio/macros", "tokio/signal", "dep:tokio-util"]
+tls-ca = ["dep:rcgen", "dep:x509-parser", "dep:zeroize"]
 qualification-feed = ["desktop"]
 
 [[bin]]
@@ -54,6 +55,9 @@ subtle = { version = "2", optional = true }
 tempfile = "3"
 time = { version = "0.3", features = ["formatting"], optional = true }
 tokio-util = { version = "0.7", features = ["rt"], optional = true }
+rcgen = { version = "0.14", features = ["x509-parser", "zeroize"], optional = true }
+x509-parser = { version = "0.18", optional = true }
+zeroize = { version = "1", optional = true }
 mdns-sd = { version = "0.22.0", optional = true }
 qrcode = { version = "0.14", default-features = false, optional = true }
 typst-as-lib = "=0.15.5"
@@ -73,9 +77,6 @@ strip = true
 [target."cfg(windows)".dependencies]
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"], optional = true }
-rcgen = { version = "0.14", features = ["x509-parser", "zeroize"], optional = true }
-x509-parser = { version = "0.18", optional = true }
-zeroize = { version = "1", optional = true }
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_Common"] }
 notify = { git = "https://github.com/notify-rs/notify.git", rev = "d01dc40", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

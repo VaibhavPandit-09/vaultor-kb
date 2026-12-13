@@ -111,6 +111,8 @@ The [Windows Next 0.28.0 candidate](desktop/releases/v0.28.0.md) records the pla
 ## Android behavior and delivery
 
 - [ANDROID](android/ANDROID.md): Android onboarding, platform/storage authority, build/signing/upgrade/release and test boundaries.
+- [Android Next UI-R2 focused visual evidence](android/UI-R2-FOCUSED-EVIDENCE.md)
+- [Android Next test distribution](android/ANDROID-NEXT-TEST-DISTRIBUTION.md)
 - [SHELL-NAVIGATION](android/SHELL-NAVIGATION.md): Home/Library/Review, Sources/management, contextual settings, retained resource motion.
 - [READER](android/READER.md): Safe immutable renderer, reading controls, journeys and legacy recovery.
 - [READER-CONTEXT](android/READER-CONTEXT.md): Reading anchors, contextual Find/media, Back and interaction states.
@@ -122,6 +124,8 @@ The [Windows Next 0.28.0 candidate](desktop/releases/v0.28.0.md) records the pla
 - [EXPORTS-AND-CONNECTIONS](android/EXPORTS-AND-CONNECTIONS.md): Full/partial exports, discovery, pinned recovery and verified APK updates.
 - [INTERACTION-FOUNDATIONS](android/INTERACTION-FOUNDATIONS.md): Current hybrid motion/theme/haptic engine and physical acceptance limits.
 - [HAPTIC-CAPTURE-TRACE](android/HAPTIC-CAPTURE-TRACE.md): Build-gated genuine capture diagnostics and user-owned hardware procedure.
+- [ADR-001-ANDROID-NEXT](android/ADR-001-ANDROID-NEXT.md): Android Next shell, shared Tiptap engine, Rust core portability, and hosting ADR (proposed, pending A0 benchmarks).
+- [A0-PLAN](android/A0-PLAN.md): Android Next repository audit, A0 spikes, A0–A9 milestone breakdown, and dependency graph; paired with [parity-ledger.json](android/parity-ledger.json) and [AN-BE-001](handoffs/vaultor-android-next/LATEST.md).
 
 ## Remaining work
 

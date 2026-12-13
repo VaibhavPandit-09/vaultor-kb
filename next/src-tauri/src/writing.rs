@@ -833,6 +833,12 @@ impl WritingEngine {
         json!({ "rules": rules, "mode": mode })
     }
 
+    pub fn rules_catalog_for(&mut self, mode: &str, dialect: &str) -> Result<Value, String> {
+        let mode = validate_mode(mode)?;
+        let parsed = parse_dialect(dialect)?;
+        Ok(self.rules_catalog(mode, parsed))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn check_document(
         &mut self,

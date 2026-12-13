@@ -463,7 +463,7 @@ impl Host {
         let gate = self.enrollment.lock().map_err(error)?;
         if action == "list" {
             let mut rows = queue.list()?;
-            rows.retain(|row| row.input.workspace_id == self.workspace);
+            rows.retain(|row| self.catalog.resolve(row.input.workspace_id).is_some());
             for row in &mut rows {
                 queue.reconcile(row)?;
             }
@@ -477,7 +477,7 @@ impl Host {
         }
         let mut row = queue
             .read(id.ok_or("Choose a ZIP request")?)?
-            .filter(|row| row.input.workspace_id == self.workspace)
+            .filter(|row| self.catalog.resolve(row.input.workspace_id).is_some())
             .ok_or("ZIP request unavailable")?;
         queue.reconcile(&mut row)?;
         if row.state == "SUCCEEDED" {
@@ -494,7 +494,7 @@ impl Host {
             return Ok(row.view(true));
         }
         if self.stop.is_cancelled()
-            || !access::device_allowed(&self.access, row.device_id, self.workspace)
+            || !access::device_allowed(&self.access, row.device_id, row.input.workspace_id)
         {
             return Err("The submitting device no longer has access to this workspace".into());
         }
@@ -504,7 +504,7 @@ impl Host {
             let _gate = self.enrollment.lock().map_err(error)?;
             let current = queue.read(row.id)?.ok_or("ZIP request unavailable")?;
             if current.state != row.state
-                || !access::device_allowed(&self.access, row.device_id, self.workspace)
+                || !access::device_allowed(&self.access, row.device_id, row.input.workspace_id)
             {
                 return Err("ZIP request or device access changed during verification".into());
             }
@@ -522,7 +522,12 @@ impl Host {
         if action != "approve" || !matches!(row.state.as_str(), "PREVIEWED" | "APPROVED") {
             return Err("Review the exact ZIP before authorizing a new workspace".into());
         }
-        let activity = Activity::new(queue.0.join("activity.json"), self.storage.clone(), |_| {})
+        let entry = self
+            .catalog
+            .resolve(row.input.workspace_id)
+            .ok_or("Workspace is unavailable in host catalog")?;
+        let storage = self.pool.acquire(entry.id, &entry.root)?;
+        let activity = Activity::new(queue.0.join("activity.json"), storage, |_| {})
             .map_err(|_| "A workspace ZIP restore is already running")?;
         if row.state == "PREVIEWED" {
             let destination = destination.ok_or("Choose a new workspace path")?;
@@ -536,7 +541,7 @@ impl Host {
                 .map_err(error)?;
             let destination = parent.join(name);
             if destination.exists()
-                || destination.starts_with(&*self.root)
+                || self.catalog.list().iter().any(|c| destination.starts_with(&c.root))
                 || destination.starts_with(&*self.access)
             {
                 return Err("Choose a nonexistent folder outside the current workspace and private host data".into());
@@ -546,7 +551,7 @@ impl Host {
             queue.save(&row)?;
         }
         let task = activity.submit(
-            self.root.to_string_lossy().into_owned(),
+            entry.root.to_string_lossy().into_owned(),
             transfers::Job::CollectedRestore(CollectedRestore {
                 host: self.clone(),
                 queue,
@@ -593,7 +598,7 @@ impl CollectedRestore {
                     || !access::device_allowed(
                         &self.host.access,
                         self.row.device_id,
-                        self.host.workspace,
+                        self.row.input.workspace_id,
                     )
                 {
                     return Err("The submitting device no longer has access".into());

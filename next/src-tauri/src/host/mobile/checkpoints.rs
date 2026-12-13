@@ -120,7 +120,7 @@ async fn capture(
     mut selection: Selection,
 ) -> MobileResult<Value> {
     let workspace = selected(&host, &headers)?;
-    let grant = host.authorize(&headers, workspace).await?;
+    let (grant, resolved) = host.acquire(&headers, workspace, Permission::Read).await?;
     if selection.generation != workspace {
         return Err(Problem(
             StatusCode::CONFLICT,
@@ -173,8 +173,8 @@ async fn capture(
     let stop = host.stop.clone();
     let access = host.access.clone();
     let owner = grant.device;
-    let storage = host.storage.clone();
-    let root = host.root.clone();
+    let storage = resolved.storage.clone();
+    let root = resolved.root.clone();
     // Keep the preparation lease in the owner job even if the HTTP caller disconnects.
     let value = storage
         .call_host(&root, move |ws| {
