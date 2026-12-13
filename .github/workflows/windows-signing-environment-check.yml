@@ -1,0 +1,94 @@
+name: Verify Windows signing environment policy
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/windows-signing-environment-check.yml]
+permissions: {}
+jobs:
+  read-policy:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'e9343c2cddf1ff01f7519bd1cd885a0bd0549b2e' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    steps:
+      - name: Read exact environment and all allowed refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from urllib.error import HTTPError
+          from urllib.request import build_opener, HTTPRedirectHandler, Request
+
+          BASE = 'https://api.github.com/repos/VaibhavPandit-09/vaultor-kb'
+          NAME = 'Vaultor_windows_release'
+          BRANCH = 'codex/vaultor-next-m1'
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          def read(path, token):
+              headers = {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+              if token:
+                  headers['Authorization'] = 'Bearer ' + token
+              try:
+                  with build_opener(NoRedirect()).open(Request(BASE + path, headers=headers), timeout=15) as response:
+                      return response.status, json.load(response), bool(response.headers.get('Link'))
+              except HTTPError as error:
+                  return error.code, None, False
+
+          def check(environment, policies, paginated):
+              if not isinstance(environment, dict) or not isinstance(policies, dict):
+                  raise SystemExit('Missing policy response')
+              rules = environment.get('protection_rules')
+              branches = policies.get('branch_policies')
+              if not isinstance(rules, list) or not isinstance(branches, list):
+                  raise SystemExit('Unexpected environment API response')
+              print(json.dumps({
+                  'expectedEnvironmentName': environment.get('name') == NAME,
+                  'environmentId': environment['id'] if type(environment.get('id')) is int else None,
+                  'ruleTypes': [r['type'] if r.get('type') in ('branch_policy', 'wait_timer', 'required_reviewers')
+                                else 'other' for r in rules],
+                  'waitTimersMinutes': [r['wait_timer'] for r in rules
+                                        if r.get('type') == 'wait_timer' and type(r.get('wait_timer')) is int],
+                  'requiredReviewerCounts': [len(r.get('reviewers', [])) for r in rules
+                                             if r.get('type') == 'required_reviewers'],
+                  'selfReviewPrevention': [r.get('prevent_self_review') is True for r in rules
+                                           if r.get('type') == 'required_reviewers'],
+                  'policyCount': policies['total_count'] if type(policies.get('total_count')) is int else None,
+                  'paginated': paginated,
+                  'onlyApprovedBranch': len(branches) == 1 and branches[0].get('name') == BRANCH
+                                        and branches[0].get('type') == 'branch',
+              }))
+              if not (
+                  environment.get('name') == NAME and type(environment.get('id')) is int and environment['id'] > 0
+                  and environment.get('deployment_branch_policy') ==
+                      {'custom_branch_policies': True, 'protected_branches': False}
+                  and [r.get('type') for r in rules] == ['branch_policy']
+                  and not paginated and policies.get('total_count') == len(branches) == 1
+                  and branches[0].get('name') == BRANCH and branches[0].get('type') == 'branch'
+              ):
+                  raise SystemExit('Signing environment differs from the previously verified branch-only policy')
+
+          def main():
+              endpoint = '/environments/' + NAME
+              for label, token in [('anonymous', None), ('actions-read', os.environ['GH_TOKEN'])]:
+                  env_status, environment, _ = read(endpoint, token)
+                  refs_status, policies, paginated = read(endpoint + '/deployment-branch-policies?per_page=100', token)
+                  print(json.dumps({'route': label, 'environmentHTTP': env_status, 'deploymentPoliciesHTTP': refs_status}))
+                  if (env_status, refs_status) == (200, 200):
+                      check(environment, policies, paginated)
+                      print('Signing environment policy verified')
+                      return
+              raise SystemExit('No complete policy read on the authorized routes')
+
+          if __name__ == '__main__':
+              main()
+          PY
