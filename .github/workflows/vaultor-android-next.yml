@@ -98,7 +98,7 @@ jobs:
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee qualification/gradle-build.txt
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
       - name: Run focused Android tests on an ephemeral emulator
-        timeout-minutes: 12
+        timeout-minutes: 16
         run: |
           if [[ ! -c /dev/kvm ]]; then
             echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
@@ -124,6 +124,34 @@ jobs:
           classes+=,com.vaultor.next.UiRedesignR0R4Test#r0_03_writing_typed_suggestions_and_single_undo
           classes+=,com.vaultor.next.UiRedesignR0R4Test#r4_saf_linked_md_explicit_save_backup_restore_and_6color_highlights
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 "-Pandroid.testInstrumentationRunnerArguments.class=$classes" :app:connectedDebugAndroidTest 2>&1 | tee qualification/instrumentation.txt
+          mkdir -p qualification/visual
+          command -v ffprobe
+          command -v ffmpeg
+          adb install -r android-next/app/build/outputs/apk/debug/app-debug.apk
+          adb install -r android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell pm clear com.vaultor.app.next.dev
+          set +e
+          adb shell am instrument -w -r -e class com.vaultor.next.UiR2VisualEvidenceTest -e vaultorVisualFixture disposable com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee qualification/visual/instrumentation.txt
+          visual_exit=${PIPESTATUS[0]}
+          set -e
+          adb exec-out run-as com.vaultor.app.next.dev tar -c -f - -C files ui-r2-evidence | tar -xf - -C qualification/visual
+          for journey in highlights-to-library library-to-new-note; do
+            if adb pull "/data/local/tmp/R2-07-$journey.mp4" "qualification/visual/"; then
+              clip="qualification/visual/R2-07-$journey.mp4"
+              ffprobe -v error -show_entries stream=width,height,nb_frames,avg_frame_rate -show_entries format=duration -of json "$clip" > "${clip%.mp4}-stream.json"
+              ffmpeg -v error -i "$clip" -map 0:v:0 -f framehash -hash sha256 "${clip%.mp4}-framehash.txt"
+              python3 -c 'import sys; rows=[line.strip().split(",") for line in open(sys.argv[1]) if not line.startswith("#")]; print(f"decoded={len(rows)}, distinct={len({row[-1] for row in rows})}"); assert len({row[-1] for row in rows}) > 2' "${clip%.mp4}-framehash.txt" | tee "${clip%.mp4}-summary.txt"
+            else
+              echo "Missing capture for $journey" | tee -a qualification/visual/missing.txt
+            fi
+          done
+          adb shell wm size > qualification/visual/window.txt
+          adb shell wm density >> qualification/visual/window.txt
+          adb shell settings get global animator_duration_scale >> qualification/visual/window.txt
+          git rev-parse HEAD > qualification/visual/source-sha.txt
+          test "$visual_exit" -eq 0
+          grep -F 'OK (1 test)' qualification/visual/instrumentation.txt
+          test ! -s qualification/visual/missing.txt
       - name: Preserve raw qualification output
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
