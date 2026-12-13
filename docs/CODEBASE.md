@@ -1594,3 +1594,6 @@ Android Next reserves package `com.vaultor.app.next` and versionCode 41 for the 
 
 
 The Android-only protected signing workflow uses the `Vaultor_Android_Release` environment. It builds an unsigned ARM64 APK, verifies the provisioned certificate against the public pin, signs the APK, and records package, ABI, version, source and digest. It retains only public provenance. [Android Next test distribution](android/ANDROID-NEXT-TEST-DISTRIBUTION.md) records the secret names and recovery gate. Bash/YAML syntax and the branch and artifact guards were checked locally. A protected signing run requires the owner's recovery verification and environment provision.
+
+
+The hosted run for `89d5910` passed the 11 regressions and the visual instrumentation case, then ADB went offline while extracting the display recordings. The disposable signing proof had not started. Android commits explicitly marked `[android-signing-proof]` now run the proof immediately after the focused regression tests, without depending on the evidence-capture path. Normal visual checkpoints keep their existing entry point.

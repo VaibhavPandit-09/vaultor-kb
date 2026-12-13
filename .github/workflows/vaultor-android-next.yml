@@ -99,6 +99,8 @@ jobs:
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
       - name: Run focused Android tests on an ephemeral emulator
         timeout-minutes: 27
+        env:
+          VAULTOR_DISPOSABLE_SIGNING_PROOF: ${{ contains(github.event.head_commit.message, '[android-signing-proof]') }}
         run: |
           if [[ ! -c /dev/kvm ]]; then
             echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
@@ -124,6 +126,11 @@ jobs:
           classes+=,com.vaultor.next.UiRedesignR0R4Test#r0_03_writing_typed_suggestions_and_single_undo
           classes+=,com.vaultor.next.UiRedesignR0R4Test#r4_saf_linked_md_explicit_save_backup_restore_and_6color_highlights
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 "-Pandroid.testInstrumentationRunnerArguments.class=$classes" :app:connectedDebugAndroidTest 2>&1 | tee qualification/instrumentation.txt
+          if [[ "$VAULTOR_DISPOSABLE_SIGNING_PROOF" == true ]]; then
+            timeout 45 adb wait-for-device
+            bash android-next/scripts/qualify-test-signing.sh 2>&1 | tee qualification/upgrade-proof.txt
+            exit
+          fi
           mkdir -p qualification/visual
           adb install -r android-next/app/build/outputs/apk/debug/app-debug.apk
           adb install -r -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -145,12 +152,11 @@ jobs:
           test "$visual_exit" -eq 0
           grep -F 'OK (1 test)' qualification/visual/instrumentation.txt
           test ! -s qualification/visual/missing.txt
-          bash android-next/scripts/qualify-test-signing.sh 2>&1 | tee qualification/upgrade-proof.txt
       - name: Preserve raw qualification output
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: android-next-qualification-${{ github.sha }}
+          name: android-next-qualification-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             qualification/
             android-next/app/build/outputs/androidTest-results/
