@@ -1,7 +1,13 @@
 pluginManagement {
     repositories {
-        google()
+        // Kotlin's Gradle plugin markers are published to Maven Central.
         mavenCentral()
+        google {
+            content {
+                includeGroupByRegex('com[.]android([.].*)?')
+                includeGroupByRegex('androidx([.].*)?')
+            }
+        }
         gradlePluginPortal()
     }
 }

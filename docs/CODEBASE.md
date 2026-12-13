@@ -1628,3 +1628,6 @@ The hosted Android qualification suite includes a disposable loopback Rust works
 
 
 The first hosted conflict-copy run reached the genuine save refusal and retained the queue. Its original-note assertion queried the editing gateway, which intentionally overlays queued local edits. The fixture now asserts that overlay separately and checks the saved host state through an authenticated observer without an offline store.
+
+
+Two hosted attempts for the corrected fixture failed before compiling because Gradle could not resolve the Kotlin plugin marker. Maven Central served the exact pinned marker during diagnosis. Android Next now queries Maven Central first for plugin resolution and limits Google's plugin repository to Android groups. The plugin versions and app dependency repository configuration are unchanged.
