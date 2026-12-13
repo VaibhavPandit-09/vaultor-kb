@@ -23,8 +23,9 @@ android {
         applicationId = "com.vaultor.app.next"
         minSdk = 36
         targetSdk = 37
-        versionCode = 40
-        versionName = "0.2.0-ui-r1"
+        def disposableBaseline = findProperty("vaultorDisposableBaseline") == "true"
+        versionCode = disposableBaseline ? 40 : 41
+        versionName = disposableBaseline ? "0.2.0-upgrade-fixture" : "0.2.0-ui-r2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         def requestedAbis = findProperty("abiFilters")?.toString()?.split(",")?.collect { it.trim() }?.findAll { !it.isEmpty() }
         ndk {
@@ -55,7 +56,6 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig signingConfigs.debug
             minifyEnabled false
         }
     }

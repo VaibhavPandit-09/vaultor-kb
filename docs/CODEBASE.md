@@ -1586,3 +1586,8 @@ The hosted API 36 job installs a fresh debug app for a separate UI-R2 capture us
 
 
 The first successful visual batch at `00d85e4` reproduced a narrow-screen Highlights grouping label splitting across lines and sampled the OLED Library during the platform launch overlay. Highlights now uses one grouping menu. The focused test verifies a grouping change and waits for the OLED canvas before the Library capture. This changes no user Help workflow or shared contract.
+
+
+### 2026-12-13 — Android Next test distribution proof
+
+Android Next reserves package `com.vaultor.app.next` and versionCode 41 for the next candidate. Ordinary release assembly produces unsigned output. The disposable workflow signs two x86_64 proof builds with one temporary key, exercises an install-over with a Library note present, and checks a separately built ARM64 APK with the Android SDK tools. The older proof build uses versionCode 40 and the same source with the explicit qualification flag. The workflow records only source, public certificates, APK hashes and test evidence. APKs signed with the disposable key are discarded. This checks update compatibility through Android package management. The Next app still needs a verified HTTPS testing feed and an in-app discovery, verification and normal installer-consent path. It uses a separate package from the retired Android companion. User Help and release feeds are unaffected by the proof.

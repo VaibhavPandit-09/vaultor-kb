@@ -98,7 +98,7 @@ jobs:
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee qualification/gradle-build.txt
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
       - name: Run focused Android tests on an ephemeral emulator
-        timeout-minutes: 16
+        timeout-minutes: 27
         run: |
           if [[ ! -c /dev/kvm ]]; then
             echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
@@ -145,6 +145,7 @@ jobs:
           test "$visual_exit" -eq 0
           grep -F 'OK (1 test)' qualification/visual/instrumentation.txt
           test ! -s qualification/visual/missing.txt
+          bash android-next/scripts/qualify-test-signing.sh 2>&1 | tee qualification/upgrade-proof.txt
       - name: Preserve raw qualification output
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
