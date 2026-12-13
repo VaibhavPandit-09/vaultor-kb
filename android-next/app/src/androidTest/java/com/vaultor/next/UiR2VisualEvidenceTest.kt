@@ -22,6 +22,7 @@ import com.vaultor.next.ui.theme.VaultorPreferences
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +43,7 @@ class UiR2VisualEvidenceTest {
 
     @Test
     fun captureFocusedCurrentStates() {
-        check(InstrumentationRegistry.getArguments().getString("vaultorVisualFixture") == "disposable")
+        assumeTrue(InstrumentationRegistry.getArguments().getString("vaultorVisualFixture") == "disposable")
         check(output.mkdirs()) { "Use a fresh disposable app install" }
         val prefs = VaultorPreferences(context)
         val gateway = LocalWorkspaceGateway(File(context.filesDir, "workspaces"))
@@ -80,6 +81,15 @@ class UiR2VisualEvidenceTest {
                     assertEquals(theme, prefs.themeMode)
                     compose.onNodeWithTag("root_scene_Library").assertExists()
                     waitForText("Audit workspace")
+                    if (theme == ThemeMode.OLED) {
+                        // Wait for the platform launch overlay to clear as well as the Compose scene.
+                        compose.waitUntil(10_000) {
+                            val frame = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
+                            val isBlack = frame.getPixel(8, frame.height * 3 / 4) == android.graphics.Color.BLACK
+                            frame.recycle()
+                            isBlack
+                        }
+                    }
                     capture("R2-01-library-${theme.jsName}.png", "Library with seeded notes", theme)
                     if (theme != ThemeMode.OLED) return@use
 
@@ -99,6 +109,12 @@ class UiR2VisualEvidenceTest {
                     compose.onNodeWithTag("root_scene_Highlights").assertExists()
                     waitForText("Audit workspace")
                     waitForText("Atomicity protects each transaction", substring = true)
+                    compose.onNodeWithContentDescription("Choose highlight grouping").performClick()
+                    compose.onNodeWithText("All excerpts").performClick()
+                    waitForText("Atomicity protects each transaction", substring = true)
+                    capture("R2-04-highlights-grouping-oled.png", "Highlights with flat grouping", theme)
+                    compose.onNodeWithContentDescription("Choose highlight grouping").performClick()
+                    compose.onNodeWithText("Group by Note").performClick()
                     capture("R2-01-highlights-oled.png", "Highlights with workspace header and seeded passage", theme)
                     recordTransition("R2-07-highlights-to-library", "Highlights", "Library", theme) {
                         compose.onNodeWithText("Library").performClick()

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
@@ -200,23 +201,26 @@ fun HighlightsScreen(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HighlightGrouping.entries.forEach { mode ->
-                FilterChip(
-                    selected = grouping == mode,
-                    onClick = { grouping = mode },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = c.subtleSurface,
-                        selectedLabelColor = c.primaryText,
-                    ),
-                    label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
-                )
+        var groupingMenuOpen by remember(workspaceKey) { mutableStateOf(false) }
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            TextButton(onClick = { groupingMenuOpen = true }) {
+                Text(grouping.label, style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose highlight grouping")
+            }
+            DropdownMenu(
+                expanded = groupingMenuOpen,
+                onDismissRequest = { groupingMenuOpen = false },
+                containerColor = c.overlaySurface,
+            ) {
+                HighlightGrouping.entries.forEach { mode ->
+                    DropdownMenuItem(
+                        text = { Text(mode.label) },
+                        onClick = {
+                            grouping = mode
+                            groupingMenuOpen = false
+                        },
+                    )
+                }
             }
         }
 

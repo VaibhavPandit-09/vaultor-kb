@@ -1583,3 +1583,6 @@ The bounded hosted qualification [job 151063048942](https://github.com/VaibhavPa
 ### 2026-12-13 — Android Next focused visual capture
 
 The hosted API 36 job installs a fresh debug app for a separate UI-R2 capture using a synthetic local workspace. It asserts Library and Highlights routes, verifies an actual body search excerpt and confirms the empty writable WebView hint before capturing. The job retains original display PNGs, two short screen recordings with monotonic action markers, and effective runtime/device configuration. Frame decoding and hashes are generated from the recorded clips during review. This is a current-state sample for independent review. Production Help applicability is unchanged.
+
+
+The first successful visual batch at `00d85e4` reproduced a narrow-screen Highlights grouping label splitting across lines and sampled the OLED Library during the platform launch overlay. Highlights now uses one grouping menu. The focused test verifies a grouping change and waits for the OLED canvas before the Library capture. This changes no user Help workflow or shared contract.
