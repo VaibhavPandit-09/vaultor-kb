@@ -120,7 +120,10 @@ export async function verifyInstalledFormatting({app,request,eventually,restart}
     return row?.getClientRects().length && row.scrollWidth<=row.clientWidth+2 && window.__w4Editor.isConnected && !document.querySelector('.next-editor-tools[data-selection=true]');
   })()`),'narrow formatting stays contained without duplicate tools or editor remount');
   await app().send('Emulation.clearDeviceMetricsOverride');
+  assert.equal(await evaluate("localStorage.getItem('vaultor-next.docked-formatting')"),'true','dock choice is stored before shutdown');
+  console.log('Installed W4 before reopen: mode toggle, alias, keyboard focus, exact colors and history, wide split and narrow layout passed.');
   await restart();
+  assert.equal(await evaluate("localStorage.getItem('vaultor-next.docked-formatting')"),'true','dock choice survives the same WebView profile');
   await openNote();
   await eventually(()=>visible(toolbar),'docked preference persists across restart');
   assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(body+' mark[data-color=blue]')})&&document.querySelector(${JSON.stringify(body+' .next-font-color[data-color=purple]')}))`),true);

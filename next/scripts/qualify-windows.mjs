@@ -186,11 +186,15 @@ function debuggerClient(number, socket) {
   return {number, socket, send, evaluate, invoke:(command,args={}) => evaluate('window.__TAURI_INTERNALS__.invoke('+JSON.stringify(command)+','+JSON.stringify(args)+')')};
 }
 
-async function attach(executable, electron = false) {
+async function attach(executable, electron = false, webviewProfile) {
   const requestedPort = electron ? await port() : 0;
   const flags = '--remote-debugging-port=' + requestedPort + ' --remote-debugging-address=127.0.0.1';
-  const debugDirectory = electron ? null : join(dir,'webview-debug-'+crypto.randomUUID());
-  if (debugDirectory) await mkdir(debugDirectory);
+  const debugDirectory = electron ? null : webviewProfile??join(dir,'webview-debug-'+crypto.randomUUID());
+  const portFile = debugDirectory && join(debugDirectory,'EBWebView','DevToolsActivePort');
+  if (debugDirectory) await mkdir(debugDirectory,{recursive:Boolean(webviewProfile)});
+  if (webviewProfile) {
+    await unlink(portFile).catch(error=>{if(error.code!=='ENOENT')throw error;});
+  }
   const child = spawn(executable, electron ? flags.split(' ') : [], {
     windowsHide:true, stdio:['ignore','ignore','pipe'], env:{...process.env, ...(electron ? {} : {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:flags,
@@ -202,7 +206,7 @@ async function attach(executable, electron = false) {
   child.stderr.on('data',chunk=>{stderr=(stderr+chunk).slice(-2000)});
   try {
     const number = electron ? requestedPort : await eventually(async () => {
-      const marker = await readFile(join(debugDirectory,'EBWebView','DevToolsActivePort'),'utf8');
+      const marker = await readFile(portFile,'utf8');
       return Number(marker.split(/\r?\n/)[0]);
     }, 'WebView2 debugger port file');
     return {...await connect(number, electron), child};
@@ -608,9 +612,15 @@ if (expectedInstallerHash) {
   }
   if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_WORKSPACE_HIGHLIGHTS === 'true') {
     await verifyWorkspaceHighlights({app:()=>app,request,eventually,doc});
+    const formattingProfile=join(dir,'w4-webview-'+crypto.randomUUID());
     await verifyInstalledFormatting({app:()=>app,request,eventually,restart:async()=>{
+      const oldPort=app.number;
       await quitNext();
-      app=await attach(exe);
+      // Closing the app can leave its WebView browser alive briefly. Read the new
+      // debugger marker only after the previous loopback endpoint has stopped.
+      await eventually(()=>fetch('http://127.0.0.1:'+oldPort+'/json/version',{signal:AbortSignal.timeout(1000)})
+        .then(()=>false,()=>true),'previous W4 WebView shut down');
+      app=await attach(exe,false,formattingProfile);
       await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
         'reopened formatting fixture workspace');
     }});
