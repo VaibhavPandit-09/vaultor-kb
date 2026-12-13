@@ -679,10 +679,12 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
 
     override fun listDrafts(): List<DraftSummary> = emptyList()
 
-    override fun createNote(title: String, collectionId: String?): OpenNoteState {
-        val opId = UUID.randomUUID().toString()
+    override fun createNote(title: String, collectionId: String?): OpenNoteState =
+        createNote(title, collectionId, UUID.randomUUID().toString())
+
+    internal fun createNote(title: String, collectionId: String?, operationId: String): OpenNoteState {
         val body = JSONObject()
-            .put("operationId", opId)
+            .put("operationId", operationId)
             .put("title", title.ifBlank { "Untitled note" })
             .put("collection", collectionId ?: JSONObject.NULL)
             .toString()

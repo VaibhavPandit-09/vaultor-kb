@@ -44,12 +44,27 @@ jobs:
             uname -sm
             java -version
             node --version
-            if [[ -r /dev/kvm && -w /dev/kvm ]]; then
-              echo 'KVM is accessible'
+            if [[ -c /dev/kvm ]]; then
+              stat -c 'KVM device permissions: %A %U:%G' /dev/kvm
+              if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+                echo 'KVM device is already accessible'
+              else
+                echo 'KVM device exists and requires runner permission setup'
+              fi
             else
-              echo 'KVM is unavailable to this runner user'
+              echo 'KVM character device is absent'
             fi
           } 2>&1 | tee qualification/environment.txt
+      - name: Apply GitHub-hosted KVM setup when needed
+        run: |
+          if [[ -c /dev/kvm && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
+            # GitHub's documented udev setup for the ephemeral hosted runner.
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=15
+            stat -c 'KVM device permissions after setup: %A %U:%G' /dev/kvm | tee -a qualification/environment.txt
+          fi
       - name: Bootstrap official Android command-line tools
         run: |
           sdk="$RUNNER_TEMP/vaultor-android-sdk"
@@ -83,12 +98,18 @@ jobs:
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee qualification/gradle-build.txt
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
       - name: Run focused Android tests on an ephemeral emulator
+        timeout-minutes: 12
         run: |
+          if [[ ! -c /dev/kvm ]]; then
+            echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
+            exit 1
+          fi
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
             echo 'Instrumentation blocked: hosted runner does not expose accessible KVM.' | tee qualification/instrumentation.txt
             exit 1
           fi
           sdkmanager emulator "$ANDROID_IMAGE"
+          emulator -accel-check | tee qualification/emulator-acceleration.txt
           avdmanager create avd --name vaultor-ci --package "$ANDROID_IMAGE" <<< no
           emulator -avd vaultor-ci -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > qualification/emulator.txt 2>&1 &
           emulator_pid=$!

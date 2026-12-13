@@ -490,13 +490,16 @@ fun ConflictReviewScreen(
                                             hostFingerprint = p.fingerprint,
                                         ),
                                     )
-                                    val copy = copyGateway.createNote("${op.title} (Offline Copy)", null)
+                                    // Different receipt IDs keep create and save independently replayable.
+                                    val createId = UUID.nameUUIDFromBytes("conflict-copy:create:${op.operationId}".toByteArray()).toString()
+                                    val saveId = UUID.nameUUIDFromBytes("conflict-copy:save:${op.operationId}".toByteArray()).toString()
+                                    val copy = copyGateway.createNote("${op.title} (Offline Copy)", null, createId)
                                     val saved = copyGateway.saveNote(
                                         copy.id,
                                         copy.revision,
                                         UUID.randomUUID().toString(),
                                         1L,
-                                        UUID.randomUUID().toString(),
+                                        saveId,
                                         copy.title,
                                         op.content,
                                     )

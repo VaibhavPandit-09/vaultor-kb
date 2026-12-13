@@ -1099,7 +1099,7 @@
         "OfflineSyncStore.kt (Keystore AES-GCM offline-sync-v1.enc) + HostedWorkspaceGateway strict TLS + OfflineSyncScreen conflict resolution",
         "HostedSecurityTest & OfflineMediaHighlightsTest::a4_keystore_offline_queue_and_conflict_resolution PASSED"
       ],
-      "gap": "Historical emulator evidence precedes UI-R2. The phone comparison now offers both versions above the document and copy keeps offline edits until the host acknowledges the save. Requalify the updated review UI, copy failure and retry behavior, and physical cross-LAN sync."
+      "gap": "Historical emulator evidence precedes UI-R2. The phone comparison now offers both versions above the document and copy keeps offline edits until the host acknowledges the save. Stable, separate v2 receipt IDs let the same conflict retry resume its existing copy. Android runtime qualification for the new review and retry behavior, atomic copy creation, and physical cross-LAN sync remain open."
     },
     {
       "id": "remote-linked-markdown",

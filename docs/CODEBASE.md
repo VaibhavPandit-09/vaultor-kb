@@ -1570,3 +1570,9 @@ Pushes to `codex/vaultor-android-next` run a branch-scoped GitHub-hosted job. It
 ### 2026-12-13 — UI-R2 phone conflict comparison
 
 Phone users can select either version above the document and keep their place in each. Expanded layouts retain side-by-side comparison. The save-copy action names the host destination, uses its own scoped gateway, and retains offline edits until the host reports a successful save. A failed save after host copy creation can leave an incomplete host copy. No shared API or release changes. The bundled conflict help describes the comparison and safe copy. Kotlin syntax checked in Cloud. Native UI and host retry behavior remain pending.
+
+### 2026-12-13 — Hosted KVM qualification and conflict-copy retry receipts
+
+Hosted job [151056733221](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49106656566/job/151056733221) compiled the app and test APKs at `8eb4209`. Its access predicate combined device presence and permissions, so its KVM failure did not establish which condition failed. The workflow now records the device and mode separately, applies GitHub’s documented hosted udev setup if the device exists and requires it, and checks acceleration before boot. Native tests are tracked separately from build success.
+
+Android now derives separate create and save receipt IDs from the queued conflict operation when saving a copy. On the same paired device and workspace, retrying the same conflict reuses the original destination and allows the host to replay a successful save whose response was lost. This uses the existing v2 receipts without changing the shared backend. Create and save remain separate writes. An interrupted attempt can leave an empty host copy until retry succeeds. Experimental Help applicability is unchanged.
