@@ -182,7 +182,11 @@ export async function verifyWorkspaceHighlights({app,request,eventually,doc}) {
     button.click();return true;
   })()`),name);
   const field=(value)=>app().send('Input.insertText',{text:value});
-  const key=(key,code,windowsVirtualKeyCode)=>app().send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
+  const key=async(key,windowsVirtualKeyCode,text)=>{
+    const event={key,code:key,windowsVirtualKeyCode};
+    await app().send('Input.dispatchKeyEvent',text?{...event,type:'keyDown',text,unmodifiedText:text}:{...event,type:'rawKeyDown'});
+    await app().send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
+  };
   const workspace="document.querySelector('#next-workspace-highlights')";
   const inspector="document.querySelector('aside[aria-label=\"Note highlights inspector\"]')";
   const search='input[aria-label="Search highlights"]';
@@ -238,22 +242,34 @@ export async function verifyWorkspaceHighlights({app,request,eventually,doc}) {
   await findRows(workspace,2);
   // The candidate's note-title order uses ascending document positions within a note.
   await evaluate(`${workspace}.querySelectorAll(${JSON.stringify(rowSelector)})[0].focus()`);
-  await key('ArrowDown','ArrowDown',40);
+  await key('ArrowDown',40);
   assert.equal(await evaluate(`document.activeElement===${workspace}.querySelectorAll(${JSON.stringify(rowSelector)})[1]`),true);
-  await key('Enter','Enter',13);
-  await eventually(()=>evaluate(`(() => {
-    const selection=getSelection();
-    const anchor=selection.anchorNode;
-    const paragraph=(anchor?.nodeType===1?anchor:anchor?.parentElement)?.closest('p');
-    if(!paragraph?.contains(selection.focusNode)||selection.toString()!==${JSON.stringify(duplicate)})return false;
-    const prefix=document.createRange();
-    prefix.selectNodeContents(paragraph);
-    prefix.setEnd(selection.anchorNode,selection.anchorOffset);
-    const start=prefix.toString().length;
-    prefix.setEnd(selection.focusNode,selection.focusOffset);
-    const end=prefix.toString().length;
-    return ${workspace}.hidden&&start===${duplicate.length+3}&&end===${2*duplicate.length+3};
-  })()`),'exact second identical non-BMP occurrence in one paragraph');
+  await key('Enter',13,'\r');
+  let jump;
+  try {
+    await eventually(async()=>{
+      jump=await evaluate(`(() => {
+        const selection=getSelection();
+        const anchor=selection.anchorNode;
+        const paragraph=(anchor?.nodeType===1?anchor:anchor?.parentElement)?.closest('p');
+        const selected=selection.toString();
+        const outcome={opened:${workspace}.hidden,selected,start:null,end:null,
+          status:[...${workspace}.querySelectorAll('[role=status], [role=alert]')].map(node=>node.textContent)};
+        if(!paragraph?.contains(selection.focusNode))return outcome;
+        const prefix=document.createRange();
+        prefix.selectNodeContents(paragraph);
+        prefix.setEnd(selection.anchorNode,selection.anchorOffset);
+        outcome.start=prefix.toString().length;
+        prefix.setEnd(selection.focusNode,selection.focusOffset);
+        outcome.end=prefix.toString().length;
+        return outcome;
+      })()`);
+      return jump.opened&&jump.selected===duplicate&&jump.start===duplicate.length+3&&jump.end===2*duplicate.length+3;
+    },'exact second identical non-BMP occurrence in one paragraph');
+  } catch(error) {
+    throw new Error('Exact keyboard jump did not reach the second occurrence: '+JSON.stringify(jump),{cause:error});
+  }
+  console.log(JSON.stringify({workspaceHighlightsPhase:'second-occurrence',start:jump.start,end:jump.end}));
 
   await exactButton('Note highlights');
   await findRows(inspector,2);
