@@ -274,7 +274,8 @@ class A0QualificationTest {
     fun a0_s6_saf_probe_checks_revision_and_atomic_write() {
         val file = File(context.cacheDir, "a0-s6-linked.md")
         file.writeText("# Linked Note\n\nOriginal line\n")
-        val providerCacheDir = File(context.cacheDir, "test-saf-provider")
+        val providerCacheDir = File(InstrumentationRegistry.getInstrumentation().context.cacheDir, "test-saf-provider")
+        providerCacheDir.deleteRecursively()
         try {
             val fileUri = Uri.fromFile(file)
             val fileInfo = SafProbe.inspect(context, fileUri)
@@ -287,7 +288,7 @@ class A0QualificationTest {
             assertTrue("SAF rw doc must support write", rwInfo.supportsWrite)
             assertTrue("SAF rw doc must support explicit Save", rwInfo.supportsSafeExplicitSave)
 
-            val updated = SafProbe.writeChecked(context, rwUri, rwInfo.sha256, "# Linked Note\n\nEdited safely via SAF\n".toByteArray())
+            val updated = SafProbe.writeChecked(context, rwUri, rwInfo.sha256, "# Linked Note\n\nEdited safely via SAF ${UUID.randomUUID()}\n".toByteArray())
             assertNotEquals(rwInfo.sha256, updated.sha256)
 
             // Stale revision must fail

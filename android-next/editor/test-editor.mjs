@@ -72,6 +72,20 @@ assert.equal(dom.window.VaultorEditor.command('undo'), true);
 const afterUndo = dom.window.VaultorEditor.getJSON();
 assert.ok(!afterUndo.content[0].content.some(n => n.marks?.some(m => m.type === 'textStyle')));
 
+// 2b. Verify pooled WebView load() resets History + table + resourceLink + slashReplace
+dom.window.VaultorEditor.load('note-b', {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: '/h2' }] }],
+}, true);
+assert.equal(dom.window.VaultorEditor.command('undo'), false); // Must NOT undo back into 'edit-test'
+dom.window.VaultorEditor.setTextSelection(4, 4);
+assert.equal(dom.window.VaultorEditor.command('slashReplace', { cmd: 'heading', cmdArg: '2' }), true);
+assert.equal(dom.window.VaultorEditor.getJSON().content[0].type, 'heading');
+assert.equal(dom.window.VaultorEditor.command('insertTable'), true);
+assert.ok(dom.window.VaultorEditor.getJSON().content.some(n => n.type === 'table' && n.attrs.tableId));
+assert.equal(dom.window.VaultorEditor.command('insertResourceLink', { resourceId: '11111111-1111-4111-8111-111111111111', title: 'Linked Target', resourceType: 'note' }), true);
+assert.ok(JSON.stringify(dom.window.VaultorEditor.getJSON()).includes('"type":"resourceLink"'));
+
 // 3. Unknown future node refusal (never strip silently)
 const unknownNote = corpus.notes[1];
 dom.window.VaultorEditor.load(unknownNote.id, unknownNote.content, true);

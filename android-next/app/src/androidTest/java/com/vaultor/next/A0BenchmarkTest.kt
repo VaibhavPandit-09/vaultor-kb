@@ -11,6 +11,7 @@ import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -135,6 +136,37 @@ class A0BenchmarkTest {
                 assertTrue("Editor WebView did not appear (sawWebView=$sawWebView)", webReady)
                 val warmOpenMs = SystemClock.elapsedRealtime() - tOpen0
 
+                // Navigate Back to Library and measure second pooled WebView warm open
+                composeRule.onNodeWithContentDescription("Back").performClick()
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    composeRule.onAllNodesWithText("Bench Note 0999").fetchSemanticsNodes().isNotEmpty()
+                }
+                val tOpen2 = SystemClock.elapsedRealtime()
+                composeRule.onNodeWithText("Bench Note 0999").performClick()
+                composeRule.waitUntil(timeoutMillis = 5_000) {
+                    composeRule.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty()
+                }
+                var secondLoaded = false
+                val dl2 = SystemClock.elapsedRealtime() + 5_000
+                while (SystemClock.elapsedRealtime() < dl2) {
+                    var wv: WebView? = null
+                    scenario.onActivity { act -> wv = findWebView(act.window.decorView) }
+                    if (wv != null) {
+                        val latch = CountDownLatch(1)
+                        wv!!.post {
+                            wv!!.evaluateJavascript("Boolean(window.VaultorEditor)") { res ->
+                                secondLoaded = res == "true"
+                                latch.countDown()
+                            }
+                        }
+                        latch.await(1, TimeUnit.SECONDS)
+                        if (secondLoaded) break
+                    }
+                    Thread.sleep(20)
+                }
+                assertTrue("Pooled warm open #2 failed", secondLoaded)
+                val warmOpen2Ms = SystemClock.elapsedRealtime() - tOpen2
+
                 val mem = Debug.MemoryInfo()
                 Debug.getMemoryInfo(mem)
                 val frames = totalFrames.get().coerceAtLeast(1)
@@ -144,7 +176,7 @@ class A0BenchmarkTest {
                     "VaultorA0",
                     "A0-BENCH PASS seedMs=$seedMs cold1000Ms=$coldLaunchWith1000Ms scrollMs=$scrollMs " +
                         "frames=$frames jankFrames=$jank jankPct=${"%.1f".format(jankPct)} " +
-                        "warmOpenMs=$warmOpenMs totalPssKb=${mem.totalPss} nativePssKb=${mem.nativePss} dalvikPssKb=${mem.dalvikPss} otherPssKb=${mem.otherPss}",
+                        "warmOpenMs=$warmOpenMs warmOpen2Ms=$warmOpen2Ms totalPssKb=${mem.totalPss} nativePssKb=${mem.nativePss} dalvikPssKb=${mem.dalvikPss} otherPssKb=${mem.otherPss}",
                 )
             } finally {
                 scenario.close()

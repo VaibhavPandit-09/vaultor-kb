@@ -48,7 +48,7 @@
         "next/src-tauri/src/domain.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "integrated-a2-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -56,8 +56,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "No nested collection create/rename/delete/membership UI or offline queue."
+      "evidence": [
+        "LocalWorkspaceGateway + HostedWorkspaceGateway collection create, filter, and note membership",
+        "A1A2FunctionalTest::a2_local_gateway_collections_tags_pins_trash_search_and_haptics PASSED"
+      ],
+      "gap": "Flat collections create/assign/filter implemented; nested hierarchy rename/move/safe-delete plan UI and offline queue land next."
     },
     {
       "id": "tags",
@@ -70,7 +73,7 @@
         "next/src-tauri/src/organization.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "integrated-a2-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -78,8 +81,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "No tag creation, coloring, or resource tag assignment on Android."
+      "evidence": [
+        "LocalWorkspaceGateway + HostedWorkspaceGateway tag create, filter, and assignment",
+        "A1A2FunctionalTest::a2_local_gateway_collections_tags_pins_trash_search_and_haptics PASSED"
+      ],
+      "gap": "Tag creation, filtering, and assignment implemented; multi-tag AND/OR logic, tag rename/color edit, and offline queue follow."
     },
     {
       "id": "pins",
@@ -92,7 +98,7 @@
         "next/src-tauri/src/organization.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "integrated-a2-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -100,8 +106,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "No collection/resource pins or persisted Recents parity."
+      "evidence": [
+        "VaultorNextApp Home/Library Pinned + Recent views and NoteEditorScreen Pin toggle",
+        "A1A2FunctionalTest PASSED"
+      ],
+      "gap": "Pin/Unpin and Pinned/Recent filter views implemented; manual drag reorder (`arrangePin`) and collection pinning UI follow."
     },
     {
       "id": "note-edit",
@@ -138,7 +147,7 @@
         "frontend/src/components/editor/SymbolSystemExtension.ts"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "integrated-a2",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -146,8 +155,12 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "Slash menu and symbol replacements missing in mobile editor."
+      "evidence": [
+        "android-next/editor/index.js slashQuery detector + slashReplace + SymbolSystemExtension + insertSymbol",
+        "node android-next/editor/test-editor.mjs PASSED",
+        "NoteEditorScreen anchored `/` chip bar + Symbol bottom sheet"
+      ],
+      "gap": "Slash trigger + core commands and symbol sheet implemented; full custom symbol catalog follows."
     },
     {
       "id": "resource-links",
@@ -159,7 +172,7 @@
         "next/src-tauri/src/references.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "partial-readonly",
+      "androidNextStatus": "integrated-a2-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -167,8 +180,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "Reader opens resourceLink nodes; insertion, [[ autocomplete, and backlinks UI missing."
+      "evidence": [
+        "android-next/editor/index.js insertResourceLink + openResourceLink click handler",
+        "node android-next/editor/test-editor.mjs PASSED"
+      ],
+      "gap": "In-editor Link picker insertion and tap navigation implemented; `[[` inline autocomplete and backlinks drawer follow."
     },
     {
       "id": "images",
@@ -202,7 +218,7 @@
         "frontend/src/components/editor/TableWorkspace.ts"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "partial-readonly",
+      "androidNextStatus": "integrated-a2-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -210,8 +226,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "Reader renders static tables; table editing, column IDs, filters, and CSV paste/export missing."
+      "evidence": [
+        "android-next/editor/index.js WorkspaceTable + insertTable/addRowAfter/addColumnAfter/deleteTable",
+        "node android-next/editor/test-editor.mjs PASSED"
+      ],
+      "gap": "Table insert, row/column editing, and schema attributes preserved; expanded full-screen table filters and CSV paste/export follow in A2/A8."
     },
     {
       "id": "panes",
@@ -640,7 +659,7 @@
         "next/src-tauri/src/organization.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "integrated-a2-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -648,8 +667,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A2",
-      "evidence": [],
-      "gap": "No Trash browse, move to Trash, Restore, or safe Purge on Android."
+      "evidence": [
+        "LocalWorkspaceGateway + HostedWorkspaceGateway setTrashed + LibraryView.Trash",
+        "A1A2FunctionalTest PASSED"
+      ],
+      "gap": "Trash view, Move to Trash, and Restore implemented; confirmed permanent purge dialog follows."
     },
     {
       "id": "draft-recovery",
@@ -703,7 +725,7 @@
         "docs/design/ANDROID_UI_PHILOSOPHY.md"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "partial-reader",
+      "androidNextStatus": "integrated-a1-partial",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -711,8 +733,10 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A1",
-      "evidence": [],
-      "gap": "Light/Dark/OLED/reduced-motion/haptics exist in RN; carry forward cleanly to Next shell."
+      "evidence": [
+        "VaultorTheme.kt Light/Dark(#101114)/OLED(#000000) + system bar controller + VaultorNextHaptics.kt"
+      ],
+      "gap": "Light/Dark/OLED, editor theme sync, and semantic haptics implemented; system OS auto-follow and TalkBack/reduced-motion sweep complete in A8."
     },
     {
       "id": "shortcuts",
@@ -952,10 +976,11 @@
       "capability": "Saved Highlights browser, workspace color aliases, search, filters, and exact occurrence jumps",
       "desktopSource": [
         "frontend/src/next/HighlightsBrowser.tsx",
-        "next/src-tauri/src/highlights.rs"
+        "next/src-tauri/src/highlights.rs",
+        "next/src-tauri/src/host/direct_highlights.rs"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "backend-implemented",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -963,8 +988,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A5",
-      "evidence": [],
-      "gap": "No Highlights destination, facets, occurrenceId target resolution, or hosted highlights API route."
+      "evidence": [
+        "AN-BE-004 host/direct_highlights.rs highlights/{query,facets,resolve,mutate,aliases}",
+        "cargo test --no-default-features --features host --lib host::tests (8/8 passed)"
+      ],
+      "gap": "Hosted highlights query/facets/resolve/mutate/aliases backend implemented & tested; native Android Highlights Browser UI & occurrence scroll-jump land in A5."
     },
     {
       "id": "writing-assistant",
@@ -973,12 +1001,13 @@
       "capability": "Offline Harper Writing Assistant (live paragraph opt-in, manual full-note review, dialects, dictionaries, ignores)",
       "desktopSource": [
         "next/src-tauri/src/writing.rs",
+        "next/src-tauri/src/host/direct_highlights.rs",
         "frontend/src/next/LiveWriting.tsx",
         "frontend/src/next/WritingReview.tsx",
         "frontend/src/next/WritingSettings.tsx"
       ],
       "legacyAndroidBaseline": "unsupported",
-      "androidNextStatus": "a0-spike",
+      "androidNextStatus": "backend-implemented",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -987,9 +1016,10 @@
       },
       "targetMilestone": "A5",
       "evidence": [
-        "A0QualificationTest::a0_s4 PASSED on Vaultor_API36 (VaultorWritingService :writing process checkMs=4669, 233809KiB->0 reclaimed on shutdown)"
+        "A0QualificationTest::a0_s4 PASSED on Vaultor_API36 (VaultorWritingService :writing process 233567KiB->0 reclaimed)",
+        "AN-BE-004 host/direct_highlights.rs writing/{config,dictionary,ignores} endpoints & host::tests (8/8 passed)"
       ],
-      "gap": "Service lifecycle proved; needs live paragraph decorations, manual full-note review UI, personal/workspace dictionaries, and ignores (A5)."
+      "gap": "Service lifecycle + hosted writing config/dictionary/ignore contracts implemented & tested; live editor decorations & full-note review UI land in A5."
     },
     {
       "id": "host-multi-workspace",
@@ -1094,10 +1124,11 @@
       "domain": "Updates",
       "capability": "Consented one-time alpha.29 fresh start with optional recovery export and full preservation of Next data",
       "desktopSource": [
-        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorModule.kt"
+        "mobile/android/app/src/main/java/com/vaultorandroid/VaultorModule.kt",
+        "android-next/app/src/main/java/com/vaultor/next/legacy/LegacyResetManager.kt"
       ],
       "legacyAndroidBaseline": "n/a",
-      "androidNextStatus": "missing",
+      "androidNextStatus": "integrated-a1",
       "applicability": {
         "local": "required",
         "hosted": "required",
@@ -1105,8 +1136,11 @@
         "androidHost": "n/a"
       },
       "targetMilestone": "A1",
-      "evidence": [],
-      "gap": "Need explicit consent dialog, optional recovery ZIP export, idempotent completion marker, and zero touch to external/SAF originals."
+      "evidence": [
+        "LegacyResetManager.kt explicit consent gate + SAF ZIP export + next_migration_v1.json marker",
+        "A1A2FunctionalTest::a1_legacy_reset_consent_exports_and_preserves_next_workspaces PASSED"
+      ],
+      "gap": "Consented reset & SAF backup ZIP implemented and tested against simulated alpha.29 artifacts; real signed alpha.29 -> Next install-over test remains A9 gate."
     }
   ]
 }

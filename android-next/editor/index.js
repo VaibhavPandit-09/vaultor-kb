@@ -6,7 +6,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { createLowlight, common } from 'lowlight';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { EditorState, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 
 const PRESETS = {
   yellow: ['#fde68a', '#854d0e'],
@@ -193,6 +193,43 @@ export function createVaultorEditor(element, options = {}) {
   let editable = true;
   const emit = options.onMessage || sendNative;
 
+  const emitState = ed => {
+    const sel = ed.state.selection;
+    let slashQuery = null;
+    if (ed.isEditable && !ed.view?.composing && sel instanceof TextSelection && sel.empty && !ed.isActive('codeBlock')) {
+      const { $from } = sel;
+      const before = $from.parent.textBetween(0, $from.parentOffset, '\n', '\uFFFC');
+      const m = /(?:^|\s)\/([^\s/]*)$/.exec(before);
+      if (m) slashQuery = m[1];
+    }
+    emit({
+      type: 'selection',
+      noteId: currentNoteId,
+      empty: sel.empty,
+      canColor: ed.isEditable && !ed.view?.composing && sel instanceof TextSelection && !sel.empty && !ed.isActive('codeBlock'),
+      slashQuery,
+      blocks: {
+        heading: [1, 2, 3].find(l => ed.isActive('heading', { level: l })) || 0,
+        bulletList: ed.isActive('bulletList'),
+        orderedList: ed.isActive('orderedList'),
+        taskList: ed.isActive('taskList'),
+        blockquote: ed.isActive('blockquote'),
+        codeBlock: ed.isActive('codeBlock'),
+        inTable: ed.isActive('table'),
+      },
+      marks: {
+        bold: ed.isActive('bold'),
+        italic: ed.isActive('italic'),
+        underline: ed.isActive('underline'),
+        strike: ed.isActive('strike'),
+        code: ed.isActive('code'),
+        highlight: ed.getAttributes('highlight')?.color || null,
+        textColor: ed.getAttributes('textStyle')?.color || null,
+      },
+      composing: Boolean(ed.view?.composing),
+    });
+  };
+
   const editor = new Editor({
     element,
     enableContentCheck: true,
@@ -230,25 +267,10 @@ export function createVaultorEditor(element, options = {}) {
           composing: Boolean(ed.view?.composing),
         });
       }
+      emitState(ed);
     },
     onSelectionUpdate: ({ editor: ed }) => {
-      const sel = ed.state.selection;
-      emit({
-        type: 'selection',
-        noteId: currentNoteId,
-        empty: sel.empty,
-        canColor: ed.isEditable && !ed.view?.composing && sel instanceof TextSelection && !sel.empty && !ed.isActive('codeBlock'),
-        marks: {
-          bold: ed.isActive('bold'),
-          italic: ed.isActive('italic'),
-          underline: ed.isActive('underline'),
-          strike: ed.isActive('strike'),
-          code: ed.isActive('code'),
-          highlight: ed.getAttributes('highlight')?.color || null,
-          textColor: ed.getAttributes('textStyle')?.color || null,
-        },
-        composing: Boolean(ed.view?.composing),
-      });
+      emitState(ed);
     },
   });
 
@@ -261,6 +283,17 @@ export function createVaultorEditor(element, options = {}) {
       editor.view.dom.classList.remove('writing-composing');
       emit({ type: 'composition', active: false });
     });
+    editor.view.dom.addEventListener('click', ev => {
+      const chip = ev.target && ev.target.closest ? ev.target.closest('span[data-resource-id]') : null;
+      if (chip) {
+        emit({
+          type: 'openResourceLink',
+          resourceId: chip.getAttribute('data-resource-id') || '',
+          resourceType: chip.getAttribute('data-resource-type') || 'note',
+          title: chip.textContent || '',
+        });
+      }
+    });
   }
 
   const controller = {
@@ -271,6 +304,12 @@ export function createVaultorEditor(element, options = {}) {
       try {
         editor.commands.setContent(content, { emitUpdate: false });
         if (!contentError) {
+          // Reset ProseMirror plugin state (including Undo history) when reusing pooled WebView
+          const clean = EditorState.create({
+            doc: editor.state.doc,
+            plugins: editor.state.plugins,
+          });
+          editor.view.updateState(clean);
           editor.setEditable(editable, false);
         }
         emit({ type: 'loaded', noteId: currentNoteId, valid: !contentError });
@@ -317,6 +356,60 @@ export function createVaultorEditor(element, options = {}) {
         case 'heading': return chain.toggleHeading({ level: Number(arg) || 1 }).run();
         case 'paragraph': return chain.setParagraph().run();
         case 'horizontalRule': return chain.setHorizontalRule().run();
+        case 'insertTable': {
+          const tableId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'tbl-' + Date.now();
+          const colIds = [0, 1, 2].map(i => (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `${tableId}-c${i}`);
+          return chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).updateAttributes('table', { tableId, columnIds: colIds }).run();
+        }
+        case 'addRowAfter': return chain.addRowAfter().run();
+        case 'addColumnAfter': return chain.addColumnAfter().run();
+        case 'deleteRow': return chain.deleteRow().run();
+        case 'deleteColumn': return chain.deleteColumn().run();
+        case 'deleteTable': return chain.deleteTable().run();
+        case 'insertResourceLink': {
+          const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
+          if (!payload?.resourceId) return false;
+          return chain.insertContent({
+            type: 'resourceLink',
+            attrs: {
+              resourceId: payload.resourceId,
+              title: payload.title || 'Note',
+              resourceType: payload.resourceType || 'note',
+            },
+          }).insertContent(' ').run();
+        }
+        case 'insertImage': {
+          const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
+          if (!payload?.resourceId) return false;
+          return chain.insertContent({
+            type: 'image',
+            attrs: {
+              resourceId: payload.resourceId,
+              alt: payload.alt || '',
+              caption: payload.caption || '',
+              width: Number(payload.width) || 100,
+              alignment: payload.alignment || 'center',
+            },
+          }).run();
+        }
+        case 'insertSymbol': {
+          if (!arg) return false;
+          return chain.insertContent(String(arg)).run();
+        }
+        case 'slashReplace': {
+          const payload = typeof arg === 'string' ? JSON.parse(arg) : arg;
+          const sel = editor.state.selection;
+          if (sel instanceof TextSelection && sel.empty) {
+            const { $from } = sel;
+            const before = $from.parent.textBetween(0, $from.parentOffset, '\n', '\uFFFC');
+            const m = /(?:^|\s)(\/[^\s/]*)$/.exec(before);
+            if (m) {
+              const delFrom = sel.from - m[1].length;
+              editor.chain().focus().deleteRange({ from: delFrom, to: sel.from }).run();
+            }
+          }
+          return controller.command(payload.cmd, payload.cmdArg ?? null);
+        }
         case 'highlight': {
           if (!arg) return chain.unsetMark('highlight').run();
           if (!colorValue(arg, 'highlight')) return false;
