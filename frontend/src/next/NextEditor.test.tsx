@@ -407,6 +407,7 @@ it('converts only touched list items and protects multiline content, nesting and
  fireEvent.click((await menu()).getByRole('menuitem',{name:'Numbered list'}));
  confirm=await view.findByRole('dialog',{name:'Confirm conversion'});
  fireEvent.click(within(confirm).getByRole('button',{name:'Convert'}));
+ await waitFor(()=>expect(document.activeElement).toBe(editor.view.dom));
  const doc=editor.state.doc;
  expect([doc.child(0).type.name,doc.child(1).type.name,doc.child(2).type.name]).toEqual(['taskList','orderedList','taskList']);
  expect(doc.child(0).firstChild?.textContent).toBe('before');

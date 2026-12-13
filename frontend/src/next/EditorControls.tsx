@@ -157,6 +157,10 @@ export default function EditorControls({active,editor,container,noteId,openResou
    else apply();
  },[editor,conversionEditable]);
  const closeConversionMenu=useCallback(()=>setConversionMenu(undefined),[]);
+ const closeConversionWarning=()=>{
+   flushSync(()=>setConversionWarning(undefined));
+   if(!editor.isDestroyed)editor.view.focus();
+ };
  useEffect(()=>{
    if(!conversionEditable)return;
    const owner=editor.view.dom;
@@ -284,9 +288,9 @@ export default function EditorControls({active,editor,container,noteId,openResou
   {docked||format?controls():toolbarHost?createPortal(disclosure,toolbarHost):disclosure}
  </div>
  {conversionEditable&&conversionMenu&&<ContextMenu request={conversionMenu} dismiss={closeConversionMenu}/>}
- {conversionEditable&&conversionWarning&&createPortal(<AppModal open title="Confirm conversion" onClose={()=>setConversionWarning(undefined)}
-   footer={<><button type="button" onClick={()=>setConversionWarning(undefined)}>Cancel</button>
-     <button type="button" onClick={()=>{const {apply}=conversionWarning;setConversionWarning(undefined);apply();}}>Convert</button></>}>
+ {conversionEditable&&conversionWarning&&createPortal(<AppModal open title="Confirm conversion" onClose={closeConversionWarning}
+   footer={<><button type="button" onClick={closeConversionWarning}>Cancel</button>
+     <button type="button" onClick={()=>{const {apply}=conversionWarning;closeConversionWarning();apply();}}>Convert</button></>}>
    <p>{conversionWarning.message} You can undo this conversion in the editor.</p>
  </AppModal>,document.body)}
  {readingFile&&<p role="status">Reading editor file…</p>}

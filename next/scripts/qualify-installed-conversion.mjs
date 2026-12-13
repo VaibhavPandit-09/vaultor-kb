@@ -109,5 +109,26 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
   await eventually(()=>evaluate(`[...document.querySelector(${JSON.stringify(selector)}).querySelectorAll(':scope > p')]
     .some(p=>p.textContent==='Join first to second'&&p.querySelector('strong')&&p.querySelector('em'))`),
     'joining just the boundary preserves text and both marks');
-  console.log('Installed editor conversion: explicit and visually wrapped lines, marks and surrounding prose, Undo/Redo, pointer conversion, durable reopen and boundary-only join.');
+  const check=selector+' > ul[data-type=taskList] input[type=checkbox]';
+  await click(check,'check the first task');
+  await evaluate(`(() => {
+    const editor=document.querySelector(${JSON.stringify(selector)});
+    const line=editor.querySelector(':scope > ul[data-type=taskList] li p');
+    const range=document.createRange();
+    range.selectNodeContents(line);
+    editor.focus();getSelection().removeAllRanges();getSelection().addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+  })()`);
+  await click('.next-editor-tools[data-selection=true] button[aria-label="Convert to"]','open Convert to on the checked item');
+  await convert('Bulleted list');
+  await eventually(()=>evaluate("document.querySelector('[role=dialog]')?.textContent.includes('Checked states')"),
+    'changing a checked item requests confirmation');
+  await eventually(()=>evaluate(`(() => {
+    const confirm=[...document.querySelectorAll('[role=dialog] button')].find(button=>button.textContent.trim()==='Convert');
+    if(!confirm)return false;confirm.click();return true;
+  })()`),'confirm removal of the checked state');
+  await eventually(()=>evaluate(`document.activeElement===document.querySelector(${JSON.stringify(selector)}) &&
+    Boolean(document.querySelector(${JSON.stringify(selector+' > ul:not([data-type])')}))`),
+    'the confirmed list conversion returned focus to the editor');
+  console.log('Installed editor conversion: explicit and visually wrapped lines, preserved marks and prose, Undo/Redo, pointer conversion, durable reopen, boundary join and checked-state confirmation focus.');
 }
