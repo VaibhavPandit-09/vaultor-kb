@@ -50,6 +50,17 @@ jobs:
               echo 'KVM is unavailable to this runner user'
             fi
           } 2>&1 | tee qualification/environment.txt
+      - name: Bootstrap official Android command-line tools
+        run: |
+          sdk="$RUNNER_TEMP/vaultor-android-sdk"
+          archive="$RUNNER_TEMP/vaultor-commandlinetools.zip"
+          curl --fail --show-error --silent --location --retry 2             https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$archive"
+          echo "004febf4fc1c08a429c3a8bb9811ce5b48c69652  $archive" | sha1sum --check
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/24.0"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/24.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
       - name: Install official build packages
         run: |
           set +o pipefail
