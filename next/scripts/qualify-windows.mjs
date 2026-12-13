@@ -12,6 +12,7 @@ import {verifyInstalledFormatting} from './qualify-installed-formatting.mjs';
 import {verifyInstalledHighlights,verifyWorkspaceHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
 import {verifyInstalledWriting} from './qualify-installed-writing.mjs';
+import {qualifyInstalledConversion} from './qualify-installed-conversion.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 
@@ -627,6 +628,17 @@ if (expectedInstallerHash) {
     }});
     if(process.env.VAULTOR_W5_SCREENSHOTS)await captureInstalledConsistency({app:()=>app,eventually,
       directory:process.env.VAULTOR_W5_SCREENSHOTS});
+  }
+  if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_INSTALLED_CONVERSION === 'true') {
+    await qualifyInstalledConversion({app:()=>app,request,eventually,restart:async()=>{
+      const oldPort=app.number;
+      await quitNext();
+      await eventually(()=>fetch('http://127.0.0.1:'+oldPort+'/json/version',{signal:AbortSignal.timeout(1000)})
+        .then(()=>false,()=>true),'previous conversion WebView shut down');
+      app=await attach(exe);
+      await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
+        'reopened conversion workspace');
+    }});
   }
   if (expectedVersion === '0.29.2' && predecessor === 'fresh') {
     assert(verifyOfflineNotes, 'The 0.29.2 Highlights fixture also requires offline notes verification');
