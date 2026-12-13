@@ -1600,3 +1600,5 @@ The hosted run for `89d5910` passed the 11 regressions and the visual instrument
 
 
 Job [151088405988](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49116195507/job/151088405988) built and verified disposable signed x86_64 versions 40 and 41. The install-over harness stopped while checking the baseline installer response because it assumed the ADB command emitted only Success. The harness now requests full streamed installation and checks the final status line, the installed version code, and the retained note independently. No update-preservation result was recorded by the earlier run.
+
+[Disposable install-over job 151098014254](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49118185483/job/151098014254) passed at `7504cce`. Android accepted the x86_64 version 40 to 41 upgrade under the same disposable certificate and retained the note created through Library. The workflow also verified a separately built ARM64 version 41 APK with the Android SDK signature and alignment checks. [Test distribution evidence](android/ANDROID-NEXT-TEST-DISTRIBUTION.md#disposable-proof-result) records exact hashes and remaining qualification gates.
