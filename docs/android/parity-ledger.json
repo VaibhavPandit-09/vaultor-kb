@@ -340,7 +340,7 @@
       },
       "targetMilestone": "A2",
       "evidence": ["Local JNI FTS returned readable repeated Atomicity excerpts with UTF-16 emphasis ranges on API 36 at 893e3c2 (GitHub Actions 49107951786)."],
-      "gap": "Need local Rust FTS5 search, kind/tag/collection filters, and UTF-16 snippet offsets."
+      "gap": "Local Android FTS5 and UTF-16 excerpt projection passed the focused emulator check. Hosted and offline search parity, combined filters, and rendered result accessibility still require qualification."
     },
     {
       "id": "palette",
