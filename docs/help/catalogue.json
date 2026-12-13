@@ -930,7 +930,8 @@
         "Library"
       ],
       "tasks": [
-        "Drag and drop note into another note resource link collection tag pinned trash"
+        "Drag and drop note into another note resource link collection tag pinned trash",
+        "Drop managed notes onto Trash and confirm the move"
       ],
       "keywords": [
         "Drag",

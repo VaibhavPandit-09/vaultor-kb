@@ -92,7 +92,7 @@ import {nextReviewSource} from './reviews';
 import ExplorerDrag from './ExplorerDrag';
 import ArchivedSources from './ArchivedSources';
 
-type InternalDrag={ids:string[];source:string|null;collectionId?:string;title:string;workspace:string};
+type InternalDrag={ids:string[];source:string|null;collectionId?:string;canTrash?:boolean;title:string;workspace:string};
 const getReferences:ReferencesProvider=async(id,direction,page,signal)=>{
   signal?.throwIfAborted();
   const result=await media<Awaited<ReturnType<ReferencesProvider>>>({op:'references',id,direction,page});
@@ -657,7 +657,7 @@ export default function NextApp() {
     }
     const actions:ContextAction[]=[];
     const hasLinked=next.ids.some(resource=>resource.startsWith('linked:'));
-    if(!inEditor&&!forced&&criteria.view==='trash'){showMenu(`${next.ids.length} trashed resources`,event,[{label:'Restore resources',run:()=>lifecycleChange(next.ids,'restore')},{label:'Permanently delete…',run:()=>lifecycleChange(next.ids,'purge')},{label:'Select this page',run:selection.all}],source);return;}
+    if(!inEditor&&!forced&&criteria.view==='trash'){showMenu(`${next.ids.length} trashed resources`,event,[{label:'Restore resources',run:()=>lifecycleChange(next.ids,'restore')},{label:'Permanently delete…',icon:Trash2,destructive:true,run:()=>lifecycleChange(next.ids,'purge')},{label:'Select this page',run:selection.all}],source);return;}
     if(next.ids.length===1&&(forced?.file||page.items.find(item=>item.id===id)?.kind==='file'))actions.push({label:'Open external copy',run:()=>void run(async()=>{setNotice(await native('open',id));},false)},{label:'Reveal prepared copy',run:()=>void run(async()=>{setNotice(await native('reveal',id));},false)});
     const workspace=snapshot?.path;
     if(workspace&&next.ids.length<=16&&!hasLinked&&(forced?.file&&next.ids.length===1||next.ids.every(id=>page.items.some(row=>row.id===id&&row.kind==='file')))){
@@ -675,7 +675,7 @@ export default function NextApp() {
     const ownsMembership=collection&&(!inEditor||noteDetails.get(id)?.collections.some(member=>member.id===collection));
     if(ownsMembership)actions.push({label:'Cut memberships',hint:inEditor?undefined:'Ctrl+X',run:()=>void run(async()=>{await copyResources(next.ids,'cut',collection,snapshot?.path);setNotice('Memberships marked for move');},false)});
     actions.push({label:'Assign tags…',run:()=>setTagging([...next.ids])},{label:next.ids.every(id=>forced?.pinned??resourceDetails.get(id)?.pinned)?'Unpin resources':'Pin resources',run:()=>metadata({op:'pin',ids:next.ids,value:!next.ids.every(id=>forced?.pinned??resourceDetails.get(id)?.pinned)})});
-    if(!hasLinked)actions.push({label:'Move to Trash…',run:()=>lifecycleChange(next.ids,'trash')},{label:'Export selected resources…',run:()=>showTransfer({op:'export',ids:next.ids})},{label:'Export selected archive…',run:()=>showTransfer({op:'archiveSelection',ids:next.ids})});
+    if(!hasLinked)actions.push({label:'Move to Trash…',icon:Trash2,destructive:true,run:()=>lifecycleChange(next.ids,'trash')},{label:'Export selected resources…',run:()=>showTransfer({op:'export',ids:next.ids})},{label:'Export selected archive…',run:()=>showTransfer({op:'archiveSelection',ids:next.ids})});
     if(hasLinked)actions.push({label:'Export relationship data…',run:()=>showTransfer({op:'export',ids:next.ids,format:'graph'})});
     if(next.ids.every(id=>id.startsWith('linked:')))actions.push({label:'Export current Markdown files…',run:()=>showTransfer({op:'export',ids:next.ids,format:'original'})});
     actions.push({label:`Add ${next.ids.length===1?(hasLinked?'resource':'note'):next.ids.length+(hasLinked?' resources':' notes')} to collection…`,icon:FolderPlus,separator:true,run:()=>organize(next.ids,'add')});
@@ -692,7 +692,7 @@ export default function NextApp() {
   const clearDragHighlight=()=>{const node=dragHighlight.current;if(node){delete node.dataset.drop;delete node.dataset.dropState;delete node.dataset.dropIntent;}dragHighlight.current=undefined;};
   const dragTarget=(data:InternalDrag,point:DragPoint,under:Element|null)=>{
     const editorTarget=data.collectionId?undefined:editorDropTarget(under);
-    const node=(editorTarget?.editor.view.dom??under?.closest<HTMLElement>(data.collectionId?'[data-collection-id],[data-collection-root]':'[data-collection-id],[data-pin-drop],[data-tag-drop],[data-pane-drop],[data-session-pane]'))??undefined;
+    const node=(editorTarget?.editor.view.dom??under?.closest<HTMLElement>(data.collectionId?'[data-collection-id],[data-collection-root]':'[data-collection-id],[data-pin-drop],[data-tag-drop],[data-pane-drop],[data-session-pane],[data-trash-drop]'))??undefined;
     let reason='',label='Choose a collection, tag, Pins or pane';
     if(data.workspace!==snapshot?.path)reason='Workspace changed. Start the drag again.';
     else if(!node)reason='This area cannot accept this drag';
@@ -701,6 +701,10 @@ export default function NextApp() {
       const item=snapshot?.collections.find(c=>c.id===data.collectionId);let parent:string|null|undefined=node.dataset.collectionId;const seen=new Set<string>();
       while(parent&&!seen.has(parent)){if(parent===data.collectionId){reason='A collection cannot move into itself or its descendants';break;}seen.add(parent);parent=snapshot?.collections.find(c=>c.id===parent)?.parentId;}
       if(!reason&&item?.parentId===(node.dataset.collectionId??null))reason='This collection is already under that parent';
+    }else if(node.hasAttribute('data-trash-drop')){
+      label='Move '+data.title+' to Trash · confirmation required';
+      if(!data.canTrash||criteria.view==='trash')reason='Only managed Library notes can be dropped in Trash.';
+      else if(busy||queryBusy)reason='Wait for the Library to finish updating.';
     }else if(editorTarget){
       label='Insert resource links here';
       if(!canInsertDrop(editorTarget))reason='Resource links require an editable managed note';
@@ -742,6 +746,7 @@ export default function NextApp() {
         }catch(error){setDropError(String(error));}
         return;
       }
+      if(target.hasAttribute('data-trash-drop')){lifecycleChange(data.ids,'trash');return;}
       if(target.dataset.pinDrop){metadata({op:'pin',ids:data.ids,value:true});return;}
       if(target.dataset.tagDrop){metadata({op:'tagging',ids:data.ids,tag:target.dataset.tagDrop,add:true});return;}
       if(target.dataset.sessionPane){const index=journeys.panes.findIndex(p=>p.paneId===target.dataset.sessionPane);if(index>=0)openNote(data.ids[0],false,true,index);return;}
@@ -755,7 +760,9 @@ export default function NextApp() {
     if(busy||queryBusy||criteria.view==='trash')return;
     const ids=selection.state.ids.includes(id)?[...selection.state.ids]:[id];
     const title=ids.length===1?(page.items.find(item=>item.id===id)?.title??noteMetadataRef.current.get(id)?.title??event.currentTarget.textContent?.trim()??'Resource'):ids.length+' resources';
-    internalDrag.begin(event,{ids,source:event.currentTarget.closest('.next-resource')?collection:null,title,workspace:snapshot?.path??''});
+    const fromLibrary=!!event.currentTarget.closest('.next-resource');
+    const canTrash=fromLibrary&&ids.every(id=>page.items.some(item=>item.id===id&&!id.startsWith('linked:')&&(!item.kind||item.kind==='note')));
+    internalDrag.begin(event,{ids,source:fromLibrary?collection:null,canTrash,title,workspace:snapshot?.path??''});
   });
   const startCollectionDrag=useStableEvent((id:string,event:React.PointerEvent<HTMLElement>)=>{if(!busy)internalDrag.begin(event,{ids:[],source:null,collectionId:id,title:snapshot?.collections.find(c=>c.id===id)?.name??'Collection',workspace:snapshot?.path??''});});
   const [renaming,setRenaming]=useState<Note|null>(null);
@@ -868,9 +875,21 @@ export default function NextApp() {
   useEffect(()=>{if(!sessionReady)return;const timer=setTimeout(()=>void persistSession().catch(e=>setError(String(e))),700);return()=>clearTimeout(timer);},[sessionKey,sessionReady,persistSession]);
   const saveFailure=session.saveFailure();
   const surfaceError=(error&&panes.some(id=>external.error(id)===error)?'':error)||journeys.issue?.message||'';
-  return <div data-pointer-drag-owner className="next-shell" data-notes={panes.length>0} data-sidebar={sidebarOpen&&!preferences.focusMode} data-focus-mode={preferences.focusMode} style={{'--next-sidebar-width':preferences.sidebarWidth+'px'} as CSSProperties} data-ready={!!snapshot} data-session-ready={sessionReady} data-total={page.total}>
-    {dropError&&<div className="organization-drop-status" role="alert"><span>{dropError}</span><button aria-label="Dismiss drop message" onClick={()=>setDropError('')}>×</button></div>}{explorerDrag&&<div className="next-explorer-drop" role="status">Drop files or folders to review managed import · originals stay untouched</div>}{dragLabel&&<div className="next-drag-status" role="status">{dragDiscovery||dragLabel}</div>}    <div className="next-desktop-body">{dragLabel&&<div className="next-drop-destinations" aria-label="Drop destinations">{dragging?.collectionId?<div data-collection-root>Top level</div>:Array.from({length:Math.min(preferences.maxVisiblePanes,panes.length+1)},(_,i)=><div key={i} data-pane-drop={i}>Open in pane {i+1}{i>=panes.length?" · available":" · replace selected view"}</div>)}</div>}<SidebarFrame externalToggle floating={preferences.sidebarMode==='floating'} open={sidebarOpen&&!preferences.focusMode} focusMode={preferences.focusMode} pinned={preferences.sidebarMode!=='floating'} onReveal={()=>setSidebarOpen(true)} onHide={()=>setSidebarOpen(false)} onToggle={()=>setSidebarOpen(v=>!v)}><div className="next-sidebar">
-      <div className="sidebar-primary"><button className="sidebar-nav" onClick={focusSearch}><Search size={16}/>Search workspace<span className="next-key-hint">{binding('search',preferences)}</span></button><button className="sidebar-nav" onClick={()=>{changeCriteria(defaultCriteria);selectCollection(null);}} aria-current={!panes.length&&screen==='resources'&&collection===null&&!criteria.tag&&(!criteria.view||criteria.view==='library')?'page':undefined}><Library size={17}/>Library</button><button className="sidebar-nav" onClick={()=>browseOrganization('recent')} aria-current={!panes.length&&screen==='resources'&&criteria.view==='recent'?'page':undefined}><Clock size={16}/>Recent</button><button className="sidebar-nav" onClick={()=>navigateBrowser('collections')} aria-current={!panes.length&&(screen==='collections'||screen==='resources'&&!!collection)?'page':undefined}><FolderOpen size={16}/>Collections</button><button data-pin-drop="true" className="sidebar-nav" onClick={()=>browseOrganization('pinned')} aria-current={!panes.length&&screen==='resources'&&criteria.view==='pinned'?'page':undefined}><Pin size={16}/>Pinned</button><button className="sidebar-nav" onClick={()=>navigateBrowser('tags')} aria-current={!panes.length&&(screen==='tags'||screen==='resources'&&!!criteria.tag)?'page':undefined}><Tags size={16}/>Tags</button><button className="sidebar-nav" onClick={()=>navigateBrowser('sources')} aria-current={!panes.length&&screen==='sources'?'page':undefined}><FolderInput size={16}/>Linked sources</button><button className="sidebar-nav" onClick={()=>browseOrganization('trash')} aria-current={!panes.length&&screen==='resources'&&criteria.view==='trash'?'page':undefined}><Trash2 size={16}/>Trash</button>{snapshot&&<ReviewButton sidebar resource={null} workspace={snapshot.path} source={nextReviewSource} onOpen={()=>setInbox(null)}/>}<div className="next-primary-actions"><button className="next-sidebar-create" disabled={busy} onClick={()=>createNote()}><Plus size={16}/>New note</button><TransferControls collection={collection} collections={snapshot?.collections??[]} barrier={(action,onFailure)=>run(action,true,onFailure)} switchWorkspace={switchWorkspace} committed={()=>void refresh(false).catch(e=>setError(String(e)))}/></div>
+  return <div data-pointer-drag-owner className="next-shell" data-notes={panes.length>0} data-sidebar={sidebarOpen&&!preferences.focusMode} data-focus-mode={preferences.focusMode} data-trash-drag={dragging?.canTrash||undefined} style={{'--next-sidebar-width':preferences.sidebarWidth+'px'} as CSSProperties} data-ready={!!snapshot} data-session-ready={sessionReady} data-total={page.total}>
+    {dropError&&<div className="organization-drop-status" role="alert"><span>{dropError}</span><button aria-label="Dismiss drop message" onClick={()=>setDropError('')}>×</button></div>}
+    {explorerDrag&&<div className="next-explorer-drop" role="status">Drop files or folders to review managed import · originals stay untouched</div>}
+    {dragLabel&&<div className="next-drag-status" role="status">{dragDiscovery||dragLabel}</div>}
+    <div className="next-desktop-body">
+      {dragLabel&&<div className="next-drop-destinations" aria-label="Drop destinations">
+        {dragging?.collectionId?<div data-collection-root>Top level</div>:<>
+          {Array.from({length:Math.min(preferences.maxVisiblePanes,panes.length+1)},(_,i)=>
+            <div key={i} data-pane-drop={i}>Open in pane {i+1}{i>=panes.length?' · available':' · replace selected view'}</div>)}
+          {dragging?.canTrash&&(!sidebarOpen||preferences.focusMode)&&
+            <div data-trash-drop><Trash2 size={16} aria-hidden="true"/> Move to Trash</div>}
+        </>}
+      </div>}
+      <SidebarFrame externalToggle floating={preferences.sidebarMode==='floating'} open={sidebarOpen&&!preferences.focusMode} focusMode={preferences.focusMode} pinned={preferences.sidebarMode!=='floating'} onReveal={()=>setSidebarOpen(true)} onHide={()=>setSidebarOpen(false)} onToggle={()=>setSidebarOpen(v=>!v)}><div className="next-sidebar">
+      <div className="sidebar-primary"><button className="sidebar-nav" onClick={focusSearch}><Search size={16}/>Search workspace<span className="next-key-hint">{binding('search',preferences)}</span></button><button className="sidebar-nav" onClick={()=>{changeCriteria(defaultCriteria);selectCollection(null);}} aria-current={!panes.length&&screen==='resources'&&collection===null&&!criteria.tag&&(!criteria.view||criteria.view==='library')?'page':undefined}><Library size={17}/>Library</button><button className="sidebar-nav" onClick={()=>browseOrganization('recent')} aria-current={!panes.length&&screen==='resources'&&criteria.view==='recent'?'page':undefined}><Clock size={16}/>Recent</button><button className="sidebar-nav" onClick={()=>navigateBrowser('collections')} aria-current={!panes.length&&(screen==='collections'||screen==='resources'&&!!collection)?'page':undefined}><FolderOpen size={16}/>Collections</button><button data-pin-drop="true" className="sidebar-nav" onClick={()=>browseOrganization('pinned')} aria-current={!panes.length&&screen==='resources'&&criteria.view==='pinned'?'page':undefined}><Pin size={16}/>Pinned</button><button className="sidebar-nav" onClick={()=>navigateBrowser('tags')} aria-current={!panes.length&&(screen==='tags'||screen==='resources'&&!!criteria.tag)?'page':undefined}><Tags size={16}/>Tags</button><button className="sidebar-nav" onClick={()=>navigateBrowser('sources')} aria-current={!panes.length&&screen==='sources'?'page':undefined}><FolderInput size={16}/>Linked sources</button><button data-trash-drop className="sidebar-nav" onClick={()=>browseOrganization('trash')} aria-current={!panes.length&&screen==='resources'&&criteria.view==='trash'?'page':undefined}><Trash2 size={16}/>Trash</button>{snapshot&&<ReviewButton sidebar resource={null} workspace={snapshot.path} source={nextReviewSource} onOpen={()=>setInbox(null)}/>}<div className="next-primary-actions"><button className="next-sidebar-create" disabled={busy} onClick={()=>createNote()}><Plus size={16}/>New note</button><TransferControls collection={collection} collections={snapshot?.collections??[]} barrier={(action,onFailure)=>run(action,true,onFailure)} switchWorkspace={switchWorkspace} committed={()=>void refresh(false).catch(e=>setError(String(e)))}/></div>
       <button className="next-sidebar-collapse" aria-label="Collapse sidebar" onClick={()=>setSidebarOpen(false)}><PanelRight size={15}/></button></div><CompanionNavigator scroll={companionScroll} onScroll={(view,top)=>setCompanionScroll(old=>({...old,[view]:top}))} auto={preferences.autoCompanion} toggleAuto={()=>savePreferences({...preferences,autoCompanion:!preferences.autoCompanion})} view={companion} choose={view=>{setCompanion(view);savePreferences({...preferences,autoCompanion:false});}}><section id="next-category-panel-collections" role="tabpanel" aria-labelledby="next-category-collections" hidden={companion!=='collections'} className="next-sidebar-navigation"><div className="next-section"><span>Collections</span><button aria-label="New collection" disabled={busy} onClick={()=>setForm({name:'',parentId:collection})}><Plus size={16}/></button></div>
       {companion==='collections'&&<CollectionTree drag={startCollectionDrag} limit={12} collections={snapshot?.collections??[]} selected={collection} select={selectCollection} menu={collectionMenu}/>}<button onClick={()=>navigateBrowser('collections')}>Browse all collections</button>
 

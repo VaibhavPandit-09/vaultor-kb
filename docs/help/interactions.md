@@ -24,7 +24,7 @@ Use the visible intent label to understand the destination before releasing:
 | Resources | Tag | Apply tag |
 | Tag | Resource | Apply that tag |
 | Resources | Pinned | Pin |
-| Resources | Trash | Review Trash; confirmation still required |
+| Managed Library notes | Trash | Review Move to Trash before confirming. Escape cancels the drag. |
 | Collection | Valid parent collection | Move hierarchy; cycles refused |
 | One resource | Pane target | Open in that pane |
 | Resources | Editable managed-note body | Insert resource links at drop position |

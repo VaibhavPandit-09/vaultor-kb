@@ -43,7 +43,7 @@ function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=
   if(r.kind==='bulkMembership')return {requested:2,added:2,removed:0,unchanged:0};
   return {};
  });
- render(<EscapeManagerProvider><NextApp/></EscapeManagerProvider>);
+ return render(<EscapeManagerProvider><NextApp/></EscapeManagerProvider>);
 }
 afterEach(cleanup);
 it('does not intercept Save while composing or using AltGraph',async()=>{
@@ -1502,4 +1502,94 @@ it('keeps the formatting preference installation-local and renames a workspace h
   expect(screen.getByRole('textbox',{name:'Editor body'})).toBe(editor);
   expect(editor.getAttribute('data-docked')).toBe('true');
  }finally{localStorage.removeItem('vaultor-next.docked-formatting');}
+});
+
+it('reviews Library note drops with the same recoverable Trash action as the row menus', async () => {
+ const previousPointer=window.PointerEvent, previousHit=document.elementFromPoint;
+ window.PointerEvent=MouseEvent as typeof PointerEvent;
+ try {
+  const app=()=> <EscapeManagerProvider><NextApp/></EscapeManagerProvider>;
+  const view=setup();
+  const original=invoke.getMockImplementation()!;
+  const note=rows(1)[0], linked={...rows(1)[1],id:'linked:2',kind:'linked',title:'Linked original'};
+  const file={...rows(1)[2],kind:'file',title:'Managed file'};
+  let trashed=false;
+  invoke.mockImplementation(async r=>{
+   if(r.kind==='organization'&&r.request?.op==='trash'){
+    expect(r.request.ids).toEqual([note.id]);
+    trashed=!r.request.restore;
+    return [];
+   }
+   if(r.kind==='list'||r.kind==='search'){
+    const items=r.options?.view==='trash'?(trashed?[note]:[]):(trashed?[linked,file]:[note,linked,file]);
+    return {items,total:items.length,next:null};
+   }
+   return original(r);
+  });
+  const mutations=()=>invoke.mock.calls.filter(([r])=>r.kind==='organization'&&r.request?.op==='trash');
+  const row=await screen.findByRole('button',{name:note.title});
+  const trash=screen.getByRole('button',{name:'Trash'});
+  await waitFor(()=>expect(row.closest('.next-shell')?.getAttribute('data-session-ready')).toBe('true'));
+  for(const open of [
+   ()=>fireEvent.click(screen.getByRole('button',{name:'Actions for Note 1'})),
+   ()=>fireEvent.contextMenu(row),
+   ()=>{row.focus();fireEvent.keyDown(row,{key:'F10',shiftKey:true});},
+  ]){
+   open();
+   const action=await screen.findByRole('menuitem',{name:'Move to Trash…'});
+   expect(action.classList.contains('menu-destructive')).toBe(true);
+   expect(action.querySelector('.lucide-trash-2')).toBeTruthy();
+   fireEvent.keyDown(document,{key:'Escape'});
+  }
+  const begin=(source:HTMLElement)=>{
+   document.elementFromPoint=()=>trash;
+   fireEvent.pointerDown(source,{button:0,clientX:400,clientY:240});
+   fireEvent.pointerMove(source,{buttons:1,clientX:220,clientY:260});
+  };
+  const end=(source:HTMLElement)=>fireEvent.pointerUp(source,{clientX:220,clientY:260});
+  const review=()=>screen.findByRole('dialog',{name:'Move resources to Trash'});
+  const linkedCheckbox=await screen.findByRole('checkbox',{name:'Select Linked original'});
+  const noteCheckbox=screen.getByRole<HTMLInputElement>('checkbox',{name:'Select Note 1'});
+  if(!noteCheckbox.checked)fireEvent.click(noteCheckbox);
+  fireEvent.click(linkedCheckbox);
+  expect(screen.getByText('2 selected · this page only')).toBeTruthy();
+  begin(row);expect(trash.dataset.dropState).toBe('invalid');end(row);
+  expect(mutations()).toHaveLength(0);
+  fireEvent.click(linkedCheckbox);
+  const fileRow=screen.getByRole('button',{name:'Managed file'});
+  begin(fileRow);expect(trash.dataset.dropState).toBe('invalid');end(fileRow);
+  begin(row);expect(trash.dataset.dropState).toBe('valid');
+  expect(screen.getByText('Move Note 1 to Trash · confirmation required',{selector:'[role=status]'})).toBeTruthy();
+  fireEvent.keyDown(document,{key:'Escape'});end(row);
+  expect(trash.dataset.dropState).toBeUndefined();
+  expect(screen.queryByRole('dialog',{name:'Move resources to Trash'})).toBeNull();
+  begin(row);end(row);
+  fireEvent.click(within(await review()).getByRole('button',{name:'Cancel'}));
+  expect(mutations()).toHaveLength(0);
+  fireEvent.keyDown(row,{key:'Delete'});
+  fireEvent.click(within(await review()).getByRole('button',{name:'Cancel'}));
+  begin(row);end(row);
+  fireEvent.click(within(await review()).getByRole('button',{name:'Confirm'}));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:note.title})).toBeNull());
+  expect(mutations()).toHaveLength(1);
+  view.unmount();
+  render(app());
+  fireEvent.click(await screen.findByRole('button',{name:'Trash'}));
+  const restored=await screen.findByRole('button',{name:note.title});
+  restored.focus();
+  fireEvent.keyDown(restored,{key:'F10',shiftKey:true});
+  const permanent=await screen.findByRole('menuitem',{name:'Permanently delete…'});
+  expect(permanent.classList.contains('menu-destructive')).toBe(true);
+  expect(permanent.querySelector('.lucide-trash-2')).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem',{name:'Restore resources'}));
+  fireEvent.click(within(await screen.findByRole('dialog',{name:'Restore resources'})).getByRole('button',{name:'Confirm'}));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:note.title})).toBeNull());
+  fireEvent.click(screen.getByRole('button',{name:'Library'}));
+  await screen.findByRole('button',{name:note.title});
+  expect(mutations().map(([r])=>r.request.restore)).toEqual([false,true]);
+  expect(invoke.mock.calls.some(([r])=>r.kind==='linked'&&r.request?.op==='save')).toBe(false);
+ } finally {
+  window.PointerEvent=previousPointer;
+  document.elementFromPoint=previousHit;
+ }
 });
