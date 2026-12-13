@@ -1,0 +1,75 @@
+name: Attach verified Windows 0.31.0 feed to private draft
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-attach-0310-feed.yml]
+permissions:
+  contents: read
+jobs:
+  attach:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'd2f8455578a6b2be0c6be1a5923febe8fa1067e8' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: Vaultor_windows_release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: docs/desktop/attach-qualified-draft.py
+          sparse-checkout-cone-mode: false
+      - name: Attach the verified feed to the exact draft after stock update proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib, runpy, subprocess
+          helper = runpy.run_path('docs/desktop/attach-qualified-draft.py')
+          repo = helper['REPO']
+          require = helper['require']
+          draft = 480343688
+          name = helper['INSTALLER']
+          filename = 'vaultor-next-windows-update.json'
+          expected = json.loads('{"SHA256SUMS":["ad4b4eb3bcad1b1a92d307cd03a32bad506b262be5b6b2c7e05050c30edbd380",316],"Vaultor-Next-0.31.0-windows-x64-setup.exe":["a33055644480a44715b6bf388aaa26fdc4fe10344dcb7855fd0474d6d0fde944",22150623],"Vaultor-Next-0.31.0-windows-x64-setup.exe.sig":["7af1504c39bd25cf256bd37975261ea32193d0574c02fdcd259cad03d8fd58b1",444],"verification-manifest.json":["a73d3a3e71e0003dc80e9a1b615ba88e77d5c4571b882d68ec792b58a4242b76",1630]}')
+
+          def read_api(path, binary=False):
+              headers = ['-H','Accept: application/octet-stream'] if binary else []
+              return subprocess.check_output(['gh','api',*headers,f'repos/{repo}/'+path])
+
+          def checked(expectations):
+              state = helper['read_draft'](draft)
+              helper['validate_draft'](draft, state)
+              actual = {asset['name']: [asset['digest'].removeprefix('sha256:'),asset['size']] for asset in state['assets']}
+              require(len(state['assets']) == len(expectations) and actual == expectations, 'Unexpected draft asset set')
+
+          checked(expected)
+          run = json.loads(read_api('actions/runs/49106397080'))
+          job = json.loads(read_api('actions/jobs/151055898087'))
+          require(run['head_sha'] == 'd2f8455578a6b2be0c6be1a5923febe8fa1067e8' and run['head_branch'] == 'codex/vaultor-next-m1'
+                  and run['run_attempt'] == 1 and run['conclusion'] == 'success' and job['run_id'] == run['id']
+                  and job['head_sha'] == run['head_sha'] and job['conclusion'] == 'success',
+                  'Exact stock updater qualification is required')
+          raw = read_api('releases/assets/874405827',binary=True)
+          require(hashlib.sha256(raw).hexdigest() == expected[name+'.sig'][0] and len(raw) == expected[name+'.sig'][1],
+                  'Qualified detached signature changed')
+          body = dict(version='0.31.0',platforms={'windows-x86_64':dict(signature=raw.decode('ascii').strip(),
+                      url=f'https://github.com/{repo}/releases/download/v0.31.0/{name}')})
+          payload = (json.dumps(body,separators=(',',':'))+'\n').encode()
+          digest = hashlib.sha256(payload).hexdigest()
+          require(digest == '0469103cc29b125fe812e044e2477658ac8816afd515c61186df480f5a11217f', 'Feed bytes differ from the exact stock updater proof')
+          path = pathlib.Path(os.environ['RUNNER_TEMP'])/filename
+          path.write_bytes(payload)
+          response = helper['send_asset'](draft,filename,path)
+          require(response['name'] == filename and response['digest'] == 'sha256:'+digest
+                  and response['size'] == len(payload), 'Feed upload differs from verified bytes')
+          expected[filename] = [digest,len(payload)]
+          checked(expected)
+          print(json.dumps({'privateDraftFeedSHA256':digest,'bytes':len(payload),'draft':draft}))
+          PYTHON
