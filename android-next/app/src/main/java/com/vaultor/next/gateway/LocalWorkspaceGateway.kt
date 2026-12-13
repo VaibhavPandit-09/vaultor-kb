@@ -105,7 +105,7 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
                         updatedAt = row.optString("updatedAt", ""),
                         revision = row.optLong("revision", 1L),
                         kind = row.optString("kind", "note"),
-                        snippet = if (row.isNull("searchSnippet")) null else row.optString("searchSnippet"),
+                        snippet = SearchSnippet.fromRow(row),
                     )
                 )
             }

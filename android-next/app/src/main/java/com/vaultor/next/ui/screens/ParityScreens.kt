@@ -776,7 +776,8 @@ fun HelpAboutScreen(
 
     val topics = remember {
         listOf(
-            "Local vs Hosted Workspaces" to "Local workspaces store SQLite data privately inside this device with instant offline autosave and crash-safe drafts. Hosted workspaces connect to a paired device over TLS pinned to the host CA fingerprint.",
+            "Local vs Hosted Workspaces" to "Local workspaces store notes privately on this device with instant offline autosave and crash-safe drafts. Hosted workspaces connect to a paired device over TLS pinned to the host CA fingerprint.",
+            "Finding notes" to "Search Library by title or body. When a passage is available, the result shows an excerpt with matching words emphasized.",
             "Editing, Formats & Slash Commands" to "Tap anywhere in a note to start writing. Use the docked toolbar above your keyboard for formatting, 8 canonical highlight/text colors, checklists, tables, resource links (type / or use Insert), and photos.",
             "Highlights & Color Meanings" to "Every highlighted passage is indexed in the Highlights tab, grouped by note or color. Use Color meanings in the Highlights menu to give each preset swatch a workspace label such as Important or Definition.",
             "Writing Assistant (Offline Harper)" to "Live underlines are off by default so typing remains distraction-free. Tap the checkmark icon in a note header at any time to run a full offline review, jump to passages, apply corrections in a single Undo, or add custom words.",

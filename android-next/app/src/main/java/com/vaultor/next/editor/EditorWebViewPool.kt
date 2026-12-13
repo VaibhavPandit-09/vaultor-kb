@@ -114,10 +114,10 @@ class EditorWebViewPool(private val context: Context) {
                 fun postMessage(raw: String) {
                     val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return
                     post {
+                        if (msg.optString("type") == "ready") isReady = true
                         val cb = listener ?: return@post
                         when (msg.optString("type")) {
                             "ready" -> {
-                                isReady = true
                                 cb.onReady()
                             }
                             "loaded" -> cb.onLoaded(msg.optString("noteId"), msg.optBoolean("valid", true))

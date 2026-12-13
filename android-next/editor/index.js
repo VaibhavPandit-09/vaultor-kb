@@ -325,6 +325,13 @@ export function createVaultorEditor(element, options = {}) {
   const editor = new Editor({
     element,
     enableContentCheck: true,
+    editorProps: {
+      decorations: ({ doc }) => {
+        const first = doc.firstChild;
+        if (doc.childCount !== 1 || first.type.name !== 'paragraph' || first.content.size !== 0) return null;
+        return DecorationSet.create(doc, [Decoration.node(0, first.nodeSize, { class: 'is-editor-empty' })]);
+      },
+    },
     onContentError: ({ editor: ed }) => {
       contentError = true;
       ed.setEditable(false, false);
@@ -404,6 +411,7 @@ export function createVaultorEditor(element, options = {}) {
 
   const controller = {
     load(noteId, content, isEditable = true) {
+      delete editor.view.dom.dataset.noteLoaded;
       currentNoteId = noteId || '';
       contentError = false;
       editable = Boolean(isEditable);
@@ -417,6 +425,8 @@ export function createVaultorEditor(element, options = {}) {
           });
           editor.view.updateState(clean);
           editor.setEditable(editable, false);
+          editor.view.dom.dataset.noteLoaded = "true";
+          editor.view.dom.setAttribute("aria-placeholder", "Start writing…");
         }
         emit({ type: 'loaded', noteId: currentNoteId, valid: !contentError });
       } catch (err) {

@@ -27,9 +27,32 @@ data class NoteSummary(
     val updatedAt: String,
     val revision: Long,
     val kind: String = "note",
-    val snippet: String? = null,
+    val snippet: SearchSnippet? = null,
     val pinned: Boolean = false,
 )
+
+/** Search offsets from Rust are half-open UTF-16 indices, as used by Compose. */
+data class SearchSnippet(val text: String, val matches: List<IntRange>) {
+    companion object {
+        fun fromRow(row: JSONObject): SearchSnippet? {
+            val wire = row.optJSONObject("searchSnippet") ?: return null
+            val text = (wire.opt("text") as? String)?.takeIf { it.isNotBlank() } ?: return null
+            val ranges = wire.optJSONArray("highlights")
+            fun boundary(index: Int) = index in 0..text.length &&
+                (index == 0 || index == text.length ||
+                    !Character.isSurrogatePair(text[index - 1], text[index]))
+            val matches = buildList {
+                for (i in 0 until (ranges?.length() ?: 0)) {
+                    val range = ranges?.optJSONObject(i) ?: continue
+                    val start = range.opt("start") as? Int ?: continue
+                    val end = range.opt("end") as? Int ?: continue
+                    if (start < end && boundary(start) && boundary(end)) add(start until end)
+                }
+            }
+            return SearchSnippet(text, matches)
+        }
+    }
+}
 
 data class CollectionSummary(
     val id: String,

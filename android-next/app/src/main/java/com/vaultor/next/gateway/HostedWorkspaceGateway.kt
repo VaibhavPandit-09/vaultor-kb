@@ -641,6 +641,7 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
                 title = r.getString("title"),
                 updatedAt = r.optString("updatedAt", ""),
                 revision = r.optLong("revision", 1L),
+                snippet = SearchSnippet.fromRow(r),
                 kind = r.optString("kind", "note"),
             )
         }

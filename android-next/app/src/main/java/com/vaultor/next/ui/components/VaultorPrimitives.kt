@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -117,9 +118,7 @@ fun formatVaultorRelativeTime(rawIso: String?): String {
                 zdt.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
             }
         }
-    }.getOrElse {
-        rawIso.take(10)
-    }
+    }.getOrDefault("")
 }
 
 @Composable
@@ -343,6 +342,7 @@ fun VaultorResourceRow(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     overflowMenu: (@Composable () -> Unit)? = null,
+    excerpt: AnnotatedString? = null,
 ) {
     val c = LocalVaultorColors.current
     val rowBg by animateColorAsState(
@@ -382,12 +382,12 @@ fun VaultorResourceRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (subtitle.isNotBlank()) {
+                if (excerpt != null || subtitle.isNotBlank()) {
                     Text(
-                        text = subtitle,
+                        text = excerpt ?: AnnotatedString(subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = c.secondaryText,
-                        maxLines = 1,
+                        maxLines = if (excerpt == null) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

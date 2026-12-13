@@ -26,6 +26,20 @@ dom.window.eval(bundle);
 
 assert.equal(messages[0]?.type, 'ready');
 
+const editorDom = dom.window.document.querySelector('.ProseMirror');
+const placeholder = '.ProseMirror[data-note-loaded][contenteditable="true"] > p.is-editor-empty';
+assert.equal(dom.window.document.querySelector(placeholder), null);
+const blankDoc = { type: 'doc', content: [{ type: 'paragraph' }] };
+dom.window.VaultorEditor.load('empty-fixture', blankDoc, true);
+assert.ok(dom.window.document.querySelector(placeholder));
+assert.equal(editorDom.getAttribute('aria-placeholder'), 'Start writing…');
+assert.deepEqual(JSON.parse(JSON.stringify(dom.window.VaultorEditor.getJSON())), blankDoc);
+assert.equal(messages.filter(m => m.type === 'changed').length, 0);
+dom.window.VaultorEditor.setEditable(false);
+assert.equal(dom.window.document.querySelector(placeholder), null);
+dom.window.VaultorEditor.setEditable(true);
+assert.ok(dom.window.document.querySelector(placeholder));
+
 const corpus = JSON.parse(
   await readFile(path.join(here, '../../docs/handoffs/vaultor-android-next/fixtures/canonical-note-corpus-v1.json'), 'utf8'),
 );
@@ -35,6 +49,7 @@ const canonical = corpus.notes[0];
 dom.window.VaultorEditor.load(canonical.id, canonical.content, true);
 const loadedMsg = messages.filter(m => m.type === 'loaded').at(-1);
 assert.equal(loadedMsg.valid, true);
+assert.equal(dom.window.document.querySelector(placeholder), null);
 
 const roundTripped = JSON.parse(JSON.stringify(dom.window.VaultorEditor.getJSON()));
 assert.equal(roundTripped.type, 'doc');
@@ -105,5 +120,6 @@ dom.window.VaultorEditor.load(unknownNote.id, unknownNote.content, true);
 const errMsg = messages.at(-1);
 assert.equal(errMsg.type, 'contentError');
 assert.equal(errMsg.noteId, unknownNote.id);
+assert.equal(editorDom.dataset.noteLoaded, undefined);
 
 console.log('PASSED android-next editor bundle: canonical round-trip, color marks, undo, and unknown-node safety');

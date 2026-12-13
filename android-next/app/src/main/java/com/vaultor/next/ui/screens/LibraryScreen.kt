@@ -58,6 +58,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -384,16 +387,21 @@ fun LibraryScreen(
                     if (item.pinned) add("Pinned")
                 }
                 val timeStr = formatVaultorRelativeTime(item.updatedAt)
-                val sub = when {
-                    !item.snippet.isNullOrBlank() -> item.snippet
-                    timeStr.isNotBlank() -> timeStr
-                    else -> if (item.kind == "note") "Note" else item.kind
+                val excerpt = item.snippet?.takeIf { filter.query.isNotBlank() }?.let { snippet ->
+                    buildAnnotatedString {
+                        append(snippet.text)
+                        snippet.matches.forEach { range ->
+                            addStyle(SpanStyle(fontWeight = FontWeight.Bold), range.first, range.last + 1)
+                        }
+                    }
                 }
+                val sub = timeStr.ifBlank { if (item.kind == "note") "Note" else item.kind }
                 var menuOpen by remember(item.id) { mutableStateOf(false) }
 
                 VaultorResourceRow(
                     title = item.title,
                     subtitle = sub,
+                    excerpt = excerpt,
                     leadingIcon = if (item.kind == "note") Icons.Default.Article else Icons.Default.Description,
                     badges = badges,
                     selected = isSelected,

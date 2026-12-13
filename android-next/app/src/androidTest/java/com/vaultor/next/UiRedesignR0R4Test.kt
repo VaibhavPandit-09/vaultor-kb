@@ -223,6 +223,14 @@ class UiRedesignR0R4Test {
                 return out
             }
 
+            composeRule.waitUntil(10_000) {
+                evalSync("Boolean(document.querySelector('.ProseMirror[data-note-loaded] > p.is-editor-empty'))") == "true"
+            }
+            assertEquals(
+                "true",
+                evalSync("getComputedStyle(document.querySelector('.is-editor-empty'), '::before').content.includes('Start writing…')"),
+            )
+
             val seedDoc = JSONObject().put("type", "doc").put(
                 "content",
                 JSONArray().put(

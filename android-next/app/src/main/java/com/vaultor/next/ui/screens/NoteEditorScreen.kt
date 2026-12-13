@@ -232,7 +232,9 @@ fun NoteEditorScreen(
     val saveState by coordinator.state.collectAsState()
 
     val writingClient = remember { VaultorWritingClient(context) }
-    var editable by remember(note.id) { mutableStateOf(note.editable) }
+    var editable by remember(workspaceId, note.id) { mutableStateOf(note.editable) }
+    var documentLoaded by remember(workspaceId, note.id) { mutableStateOf(false) }
+    var documentFailed by remember(workspaceId, note.id) { mutableStateOf(false) }
     var webReady by remember { mutableStateOf(pool.isReady) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var selectionState by remember { mutableStateOf(EditorSelectionState()) }
@@ -366,16 +368,19 @@ fun NoteEditorScreen(
         }
     }
 
-    DisposableEffect(pool, note.id) {
+    DisposableEffect(pool, workspaceId, note.id) {
         val listener = object : EditorBridgeListener {
             override fun onReady() {
                 webReady = true
             }
 
             override fun onLoaded(noteId: String, valid: Boolean) {
-                if (noteId == note.id && !valid) {
+                if (noteId != note.id) return
+                documentLoaded = valid
+                documentFailed = !valid
+                if (!valid) {
                     editable = false
-                } else if (noteId == note.id && (initialHighlightId != null || initialBlockPath != null)) {
+                } else if (initialHighlightId != null || initialBlockPath != null) {
                     val jumpArg = JSONObject()
                         .put("highlightId", initialHighlightId ?: JSONObject.NULL)
                         .put("blockPath", initialBlockPath ?: "0")
@@ -403,6 +408,9 @@ fun NoteEditorScreen(
             }
 
             override fun onContentError(noteId: String) {
+                if (noteId != note.id) return
+                documentLoaded = false
+                documentFailed = true
                 editable = false
             }
 
@@ -437,7 +445,7 @@ fun NoteEditorScreen(
         }
     }
 
-    LaunchedEffect(webReady, note.id) {
+    LaunchedEffect(webReady, webViewRef, workspaceId, note.id) {
         if (webReady) {
             val payload = JSONObject.quote(note.content.toString())
             val idLit = JSONObject.quote(note.id)
@@ -826,15 +834,15 @@ fun NoteEditorScreen(
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (saveState.title.isEmpty()) {
                         Text(
-                            text = "Note title",
+                            text = "Untitled note",
                             style = MaterialTheme.typography.headlineSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(25f, androidx.compose.ui.unit.TextUnitType.Sp)),
                             color = c.secondaryText,
                         )
                     }
                     BasicTextField(
                         value = saveState.title,
-                        onValueChange = { if (editable) coordinator.updateDraft(title = it) },
-                        readOnly = !editable,
+                        onValueChange = { if (editable && documentLoaded) coordinator.updateDraft(title = it) },
+                        readOnly = !editable || !documentLoaded,
                         maxLines = 3,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(
                             color = c.primaryText,
@@ -913,26 +921,27 @@ fun NoteEditorScreen(
                 ThemeMode.Dark -> android.graphics.Color.parseColor("#16181D")
                 ThemeMode.OLED -> android.graphics.Color.BLACK
             }
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .testTag("editor_webview_host"),
-                factory = {
-                    pool.acquire(webBgArgb).also { wv ->
-                        webViewRef = wv
-                        if (pool.isReady) {
-                            webReady = true
-                            val payload = JSONObject.quote(note.content.toString())
-                            val idLit = JSONObject.quote(note.id)
-                            wv.evaluateJavascript(
-                                "window.VaultorEditor && (window.VaultorEditor.setTheme('${theme.jsName}'), window.VaultorEditor.load($idLit, JSON.parse($payload), $editable));",
-                                null,
-                            )
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize().testTag("editor_webview_host"),
+                    factory = {
+                        pool.acquire(webBgArgb).also { wv ->
+                            webViewRef = wv
+                            webReady = pool.isReady
                         }
-                    }
-                },
-            )
+                    },
+                    update = { view ->
+                        view.visibility = if (documentLoaded) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                    },
+                )
+                if (!documentLoaded) {
+                    Text(
+                        text = if (documentFailed) "This note could not be opened." else "Opening note…",
+                        color = c.secondaryText,
+                        modifier = Modifier.align(Alignment.Center).testTag("editor_load_status"),
+                    )
+                }
+            }
         }
     }
 

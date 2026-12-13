@@ -54,7 +54,7 @@ html, body {
   word-wrap: break-word;
   overflow-wrap: break-word;
 }
-.ProseMirror p.is-editor-empty:first-child::before {
+.ProseMirror[data-note-loaded][contenteditable="true"] > p.is-editor-empty::before {
   content: "Start writing…";
   color: var(--muted);
   float: left;
