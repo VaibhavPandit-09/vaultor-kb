@@ -108,6 +108,7 @@ The [Windows Next 0.28.0 candidate](desktop/releases/v0.28.0.md) records the pla
 ## Android behavior and delivery
 
 - [ANDROID](android/ANDROID.md): Android onboarding, platform/storage authority, build/signing/upgrade/release and test boundaries.
+- [Android Next UI-R2 focused visual evidence](android/UI-R2-FOCUSED-EVIDENCE.md)
 - [SHELL-NAVIGATION](android/SHELL-NAVIGATION.md): Home/Library/Review, Sources/management, contextual settings, retained resource motion.
 - [READER](android/READER.md): Safe immutable renderer, reading controls, journeys and legacy recovery.
 - [READER-CONTEXT](android/READER-CONTEXT.md): Reading anchors, contextual Find/media, Back and interaction states.
