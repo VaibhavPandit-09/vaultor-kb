@@ -9,6 +9,8 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
     paragraph([text('Keep '),text('alpha',[{type:'bold'}]),{type:'hardBreak'},
       text('bravo',[{type:'link',attrs:{href:'https://example.invalid'}}]),text(' end')]),
     paragraph([text(wrapped)]),
+    paragraph([text('Join first',[{type:'bold'}])]),
+    paragraph([text('to second',[{type:'italic'}])]),
   ]};
   const note=await request({kind:'createNote',title,collection:null});
   await request({kind:'save',id:note.id,title,revision:note.revision,content:original});
@@ -94,5 +96,18 @@ export async function qualifyInstalledConversion({app,request,eventually,restart
       editor.querySelector(':scope > ul[data-type=taskList]')?.children.length===1;
   })()`),'converted note rendered after process restart');
   assert.deepEqual((await read()).content,persisted,'Exact converted JSON survives restart');
-  console.log('Installed editor conversion: existing hard breaks, marked items and surrounding prose, one Undo/Redo, pointer conversion, visual wrap and durable reopen.');
+  await evaluate(`(() => {
+    const editor=document.querySelector(${JSON.stringify(selector)});
+    const first=[...editor.querySelectorAll(':scope > p > strong')].find(mark=>mark.textContent==='Join first').firstChild;
+    const second=[...editor.querySelectorAll(':scope > p > em')].find(mark=>mark.textContent==='to second').firstChild;
+    editor.focus();
+    getSelection().setBaseAndExtent(first,first.length,second,0);
+    document.dispatchEvent(new Event('selectionchange'));
+  })()`);
+  await click('.next-editor-tools[data-selection=true] button[aria-label="Convert to"]','open Convert to for the selected paragraph boundary');
+  await convert('Join selected lines');
+  await eventually(()=>evaluate(`[...document.querySelector(${JSON.stringify(selector)}).querySelectorAll(':scope > p')]
+    .some(p=>p.textContent==='Join first to second'&&p.querySelector('strong')&&p.querySelector('em'))`),
+    'joining just the boundary preserves text and both marks');
+  console.log('Installed editor conversion: explicit and visually wrapped lines, marks and surrounding prose, Undo/Redo, pointer conversion, durable reopen and boundary-only join.');
 }

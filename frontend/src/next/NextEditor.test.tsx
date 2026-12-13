@@ -494,3 +494,23 @@ it('converts literal line endings in a prose text node without folding its marks
  expect(items.every(item=>item.firstChild!.firstChild!.marks[0].type.name==='italic')).toBe(true);
  view.unmount();
 });
+
+it('joins an explicitly selected paragraph boundary without merging words or changing outside marks',async()=>{
+ const content={type:'doc',content:[
+   {type:'paragraph',content:[{type:'text',text:'First',marks:[{type:'bold'}]}]},
+   {type:'paragraph',content:[{type:'text',text:'second',marks:[{type:'italic'}]}]},
+ ]};
+ const {view,editor,select,menu}=await mountConversionFixture(content);
+ select(6,8);
+ const join=(await menu()).getByRole('menuitem',{name:'Join selected lines'});
+ expect(join).toHaveProperty('disabled',false);
+ fireEvent.click(join);
+ const paragraph=editor.state.doc.firstChild!;
+ expect(paragraph.textContent).toBe('First second');
+ expect(paragraph.firstChild?.marks[0].type.name).toBe('bold');
+ expect(paragraph.lastChild?.marks[0].type.name).toBe('italic');
+ expect(editor.state.doc.textBetween(editor.state.selection.from,editor.state.selection.to)).toBe(' ');
+ act(()=>editor.commands.undo());
+ expect(editor.state.doc.child(1).textContent).toBe('second');
+ view.unmount();
+});

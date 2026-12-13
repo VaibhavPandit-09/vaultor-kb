@@ -109,7 +109,8 @@ export function planConversion(state:EditorState,kind:Conversion):Plan|null {
   if($from.start(parentDepth)!==$to.start(parentDepth)||$from.node(parentDepth)!==$to.node(parentDepth))return null;
   const parent=$from.node(parentDepth),start=$from.start(parentDepth);
   const first=$from.index(parentDepth);
-  const last=$to.index(parentDepth)-(first!==$to.index(parentDepth)&&$to.parentOffset===0?1:0);
+  const endIndex=$to.index(parentDepth);
+  const last=kind!=='join'&&first!==endIndex&&$to.parentOffset===0?endIndex-1:endIndex;
   const blocks=parent.content.content.slice(first,last+1);
   if(!blocks.every(isProse))return null;
   const paragraph=state.schema.nodes.paragraph;
@@ -129,21 +130,21 @@ export function planConversion(state:EditorState,kind:Conversion):Plan|null {
   }
 
   const pieces=blocks.flatMap((block,index)=>explicitLines(block.content.cut(
-    index===0?$from.parentOffset:0,index===blocks.length-1&&last===$to.index(parentDepth)?$to.parentOffset:block.content.size,
+    index===0?$from.parentOffset:0,index===blocks.length-1&&last===endIndex?$to.parentOffset:block.content.size,
   )));
   const retainedBefore=blocks[0].content.cut(0,$from.parentOffset);
-  const retainedAfter=last===$to.index(parentDepth)?blocks[blocks.length-1].content.cut($to.parentOffset):Fragment.empty;
+  const retainedAfter=last===endIndex?blocks[blocks.length-1].content.cut($to.parentOffset):Fragment.empty;
   if(kind==='join'){
     if(pieces.length<2||blocks.some(block=>!block.sameMarkup(blocks[0])))return null;
-    const joined=pieces.reduce((value,piece,index)=>{
-      if(!index)return piece;
-      const gap=value.size&&piece.size&&!/\s$/.test(value.lastChild?.text??'')&&!/^\s/.test(piece.firstChild?.text??'');
-      return value.append(gap?Fragment.from(state.schema.text(' ')):Fragment.empty).append(piece);
+    const content=pieces.reduce((value,piece,index)=>{
+      if(!index)return retainedBefore.append(piece);
+      const line=index===pieces.length-1?piece.append(retainedAfter):piece;
+      const gap=value.size&&line.size&&!/\s$/.test(value.lastChild?.text??'')&&!/^\s/.test(line.firstChild?.text??'');
+      return value.append(gap?Fragment.from(state.schema.text(' ')):Fragment.empty).append(line);
     },Fragment.empty);
-    const content=retainedBefore.append(joined).append(retainedAfter);
     if(!blocks[0].type.validContent(content))return null;
     return section(parent,start,first,last,[blocks[0].copy(content)],[],[],
-      [1+retainedBefore.size,1+retainedBefore.size+joined.size]);
+      [1+retainedBefore.size,1+content.size-retainedAfter.size]);
   }
   if(kind==='split'){
     if(pieces.length<2||blocks.length!==1)return null;
