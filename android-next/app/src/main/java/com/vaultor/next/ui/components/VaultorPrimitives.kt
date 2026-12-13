@@ -199,7 +199,7 @@ fun VaultorDestinationHeader(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 color = c.primaryText,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -220,7 +220,8 @@ fun VaultorDestinationHeader(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
+                            .weight(1f, fill = false)
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .then(
                                 if (onWorkspaceClick != null) {
@@ -234,9 +235,10 @@ fun VaultorDestinationHeader(
                     ) {
                         Text(
                             text = workspaceName,
+                            modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.labelLarge,
                             color = c.accent,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (onWorkspaceClick != null) {

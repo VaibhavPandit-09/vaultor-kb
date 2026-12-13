@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -241,8 +242,8 @@ fun VaultorNextApp(
     var hostedRefreshError by remember { mutableStateOf<String?>(null) }
     var showOnboardingCard by remember { mutableStateOf(!prefs.onboardingCompleted) }
 
-    var newCollectionNonce by remember { mutableIntStateOf(0) }
-    var newTagNonce by remember { mutableIntStateOf(0) }
+    var showNewCollection by remember(activeWorkspace.id, tab) { mutableStateOf(false) }
+    var showNewTag by remember(activeWorkspace.id, tab) { mutableStateOf(false) }
     var highlightsRefreshNonce by remember { mutableIntStateOf(0) }
     var activityEntries by remember { mutableStateOf(activityStore.list()) }
     var linkedSourcesCount by remember { mutableIntStateOf(linkedStore.listSources().size) }
@@ -953,97 +954,101 @@ fun VaultorNextApp(
                             VerticalDivider(color = c.divider, thickness = 0.75.dp)
                         }
 
+                        val scopedOps = pendingOps.filter { op ->
+                            activeWorkspace.id == "hosted:${op.hostId}:${op.workspaceId}"
+                        }
+                        val destinationHeader: @Composable (AppTab) -> Unit = { destination ->
+                            if (destination != AppTab.More) {
+                                var libOverflowOpen by remember { mutableStateOf(false) }
+                                val badgeLabel = when {
+                                    !workspaceReady -> "Opening…"
+                                    scopedOps.any { it.status != PendingSyncOp.STATUS_PENDING } -> "Conflict"
+                                    scopedOps.isNotEmpty() -> "${scopedOps.size} pending"
+                                    activeWorkspace.isHosted -> "Hosted"
+                                    else -> "On device"
+                                }
+                                val badgeTone = when {
+                                    !workspaceReady -> StatusTone.Neutral
+                                    scopedOps.any { it.status != PendingSyncOp.STATUS_PENDING } -> StatusTone.Error
+                                    scopedOps.isNotEmpty() -> StatusTone.Warning
+                                    activeWorkspace.isHosted -> StatusTone.Accent
+                                    else -> StatusTone.Success
+                                }
+                                VaultorDestinationHeader(
+                                    title = destination.label,
+                                    workspaceName = activeWorkspace.name,
+                                    statusLabel = badgeLabel,
+                                    statusTone = badgeTone,
+                                    onWorkspaceClick = { pushRoute(AppRoute.Workspaces) },
+                                    onStatusClick = {
+                                        if (scopedOps.isNotEmpty()) pushRoute(AppRoute.OfflineSync)
+                                        else pushRoute(AppRoute.Workspaces)
+                                    },
+                                    actions = {
+                                        if (destination != AppTab.Highlights && workspaceReady && activeWorkspace.canWrite) {
+                                            IconButton(
+                                                onClick = {
+                                                    createNewNoteIn(if (destination == AppTab.Library) filter.collectionId else null)
+                                                },
+                                                modifier = Modifier.testTag("btn_new_note"),
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = "New note", tint = c.accent)
+                                            }
+                                        }
+                                        if (destination == AppTab.Library) {
+                                            Box {
+                                                IconButton(onClick = { libOverflowOpen = true }) {
+                                                    Icon(Icons.Default.MoreVert, contentDescription = "Library options", tint = c.primaryText)
+                                                }
+                                                DropdownMenu(
+                                                    expanded = libOverflowOpen,
+                                                    onDismissRequest = { libOverflowOpen = false },
+                                                    modifier = Modifier.background(c.overlaySurface),
+                                                ) {
+                                                    if (activeWorkspace.canWrite) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("New collection") },
+                                                            leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
+                                                            onClick = { libOverflowOpen = false; showNewCollection = true },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("New tag") },
+                                                            leadingIcon = { Icon(Icons.Default.Label, null) },
+                                                            onClick = { libOverflowOpen = false; showNewTag = true },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Import Markdown") },
+                                                            leadingIcon = { Icon(Icons.Default.UploadFile, null) },
+                                                            onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
+                                                        )
+                                                    }
+                                                    DropdownMenuItem(
+                                                        text = { Text("Linked Markdown files") },
+                                                        leadingIcon = { Icon(Icons.Default.Description, null) },
+                                                        onClick = { libOverflowOpen = false; pushRoute(AppRoute.LinkedMarkdown) },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(if (filter.view == LibraryView.Trash) "Exit Trash" else "View Trash") },
+                                                        leadingIcon = { Icon(Icons.Default.Delete, null) },
+                                                        onClick = {
+                                                            libOverflowOpen = false
+                                                            filter = filter.copy(
+                                                                view = if (filter.view == LibraryView.Trash) LibraryView.All else LibraryView.Trash,
+                                                                collectionId = null,
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
                         Scaffold(
                             containerColor = c.canvas,
                             modifier = if (isWideTwoPane && activeOpen != null) Modifier.weight(0.45f) else Modifier.weight(1f),
-                            topBar = {
-                                if (tab == AppTab.Home || tab == AppTab.Library) {
-                                    var libOverflowOpen by remember { mutableStateOf(false) }
-                                    val badgeLabel = when {
-                                        !workspaceReady -> "Opening…"
-                                        pendingOps.any { it.status != PendingSyncOp.STATUS_PENDING } -> "Conflict"
-                                        pendingOps.isNotEmpty() -> "${pendingOps.size} pending"
-                                        activeWorkspace.isHosted -> "Hosted"
-                                        else -> "On device"
-                                    }
-                                    val badgeTone = when {
-                                        !workspaceReady -> StatusTone.Neutral
-                                        pendingOps.any { it.status != PendingSyncOp.STATUS_PENDING } -> StatusTone.Error
-                                        pendingOps.isNotEmpty() -> StatusTone.Warning
-                                        activeWorkspace.isHosted -> StatusTone.Accent
-                                        else -> StatusTone.Success
-                                    }
-                                    VaultorDestinationHeader(
-                                        title = tab.label,
-                                        workspaceName = activeWorkspace.name,
-                                        statusLabel = badgeLabel,
-                                        statusTone = badgeTone,
-                                        onWorkspaceClick = { pushRoute(AppRoute.Workspaces) },
-                                        onStatusClick = {
-                                            if (pendingOps.isNotEmpty()) pushRoute(AppRoute.OfflineSync)
-                                            else pushRoute(AppRoute.Workspaces)
-                                        },
-                                        actions = {
-                                            if (workspaceReady && activeWorkspace.canWrite) {
-                                                IconButton(
-                                                    onClick = {
-                                                        createNewNoteIn(if (tab == AppTab.Library) filter.collectionId else null)
-                                                    },
-                                                    modifier = Modifier.testTag("btn_new_note"),
-                                                ) {
-                                                    Icon(Icons.Default.Add, contentDescription = "New note", tint = c.accent)
-                                                }
-                                            }
-                                            if (tab == AppTab.Library) {
-                                                Box {
-                                                    IconButton(onClick = { libOverflowOpen = true }) {
-                                                        Icon(Icons.Default.MoreVert, contentDescription = "Library options", tint = c.primaryText)
-                                                    }
-                                                    DropdownMenu(
-                                                        expanded = libOverflowOpen,
-                                                        onDismissRequest = { libOverflowOpen = false },
-                                                        modifier = Modifier.background(c.overlaySurface),
-                                                    ) {
-                                                        if (activeWorkspace.canWrite) {
-                                                            DropdownMenuItem(
-                                                                text = { Text("New collection") },
-                                                                leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
-                                                                onClick = { libOverflowOpen = false; newCollectionNonce++ },
-                                                            )
-                                                            DropdownMenuItem(
-                                                                text = { Text("New tag") },
-                                                                leadingIcon = { Icon(Icons.Default.Label, null) },
-                                                                onClick = { libOverflowOpen = false; newTagNonce++ },
-                                                            )
-                                                            DropdownMenuItem(
-                                                                text = { Text("Import Markdown") },
-                                                                leadingIcon = { Icon(Icons.Default.UploadFile, null) },
-                                                                onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
-                                                            )
-                                                        }
-                                                        DropdownMenuItem(
-                                                            text = { Text("Linked Markdown files") },
-                                                            leadingIcon = { Icon(Icons.Default.Description, null) },
-                                                            onClick = { libOverflowOpen = false; pushRoute(AppRoute.LinkedMarkdown) },
-                                                        )
-                                                        DropdownMenuItem(
-                                                            text = { Text(if (filter.view == LibraryView.Trash) "Exit Trash" else "View Trash") },
-                                                            leadingIcon = { Icon(Icons.Default.Delete, null) },
-                                                            onClick = {
-                                                                libOverflowOpen = false
-                                                                filter = filter.copy(
-                                                                    view = if (filter.view == LibraryView.Trash) LibraryView.All else LibraryView.Trash,
-                                                                    collectionId = null,
-                                                                )
-                                                            },
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                            },
                             bottomBar = {
                                 if (!useNavRail) {
                                     Column {
@@ -1076,7 +1081,8 @@ fun VaultorNextApp(
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(padding),
+                                    .padding(padding)
+                                    .consumeWindowInsets(padding),
                             ) {
                                 if (workspaceReady) {
                                     Box(Modifier.testTag("workspace_ready"))
@@ -1108,225 +1114,230 @@ fun VaultorNextApp(
                                     transitionSpec = { motionConfig.tabContentTransform() },
                                     label = "root_tab_content",
                                 ) { currentTab ->
-                                    when (currentTab) {
-                                        AppTab.Home -> HomeScreen(
-                                            workspace = activeWorkspace,
-                                            notes = notes,
-                                            collections = collections,
-                                            drafts = drafts,
-                                            pendingOfflineCount = pendingOps.size,
-                                            onCreateNote = { createNewNoteIn(null) },
-                                            onOpenNote = { nid -> openNoteById(nid, originLabel = "Home") },
-                                            onBrowseLibrary = { viewMode ->
-                                                filter = ResourceFilter(view = viewMode)
-                                                tab = AppTab.Library
-                                            },
-                                            onSelectCollection = { colId ->
-                                                filter = ResourceFilter(collectionId = colId)
-                                                tab = AppTab.Library
-                                            },
-                                            onOpenOfflineSync = { pushRoute(AppRoute.OfflineSync) },
-                                        )
+                                    Column(Modifier.fillMaxSize().testTag("root_scene_${currentTab.name}")) {
+                                        destinationHeader(currentTab)
+                                        when (currentTab) {
+                                            AppTab.Home -> HomeScreen(
+                                                workspace = activeWorkspace,
+                                                notes = notes,
+                                                collections = collections,
+                                                drafts = drafts,
+                                                pendingOfflineCount = scopedOps.size,
+                                                onCreateNote = { createNewNoteIn(null) },
+                                                onOpenNote = { nid -> openNoteById(nid, originLabel = "Home") },
+                                                onBrowseLibrary = { viewMode ->
+                                                    filter = ResourceFilter(view = viewMode)
+                                                    tab = AppTab.Library
+                                                },
+                                                onSelectCollection = { colId ->
+                                                    filter = ResourceFilter(collectionId = colId)
+                                                    tab = AppTab.Library
+                                                },
+                                                onOpenOfflineSync = { pushRoute(AppRoute.OfflineSync) },
+                                            )
 
-                                        AppTab.Library -> LibraryScreen(
-                                            workspace = activeWorkspace,
-                                            filter = filter,
-                                            notes = notes,
-                                            collections = collections,
-                                            tags = tags,
-                                            drafts = drafts,
-                                            selectedIds = selectedLibraryIds,
-                                            onFilterChange = { filter = it },
-                                            onToggleSelect = { id ->
-                                                selectedLibraryIds = if (id in selectedLibraryIds) selectedLibraryIds - id else selectedLibraryIds + id
-                                            },
-                                            onClearSelection = { selectedLibraryIds = emptySet() },
-                                            onBulkPin = { ids, pin ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            val noteMap = notes.associateBy { it.id }
-                                                            ids.forEach { nid ->
-                                                                val rev = noteMap[nid]?.revision ?: return@forEach
-                                                                activeGateway().setPinned(nid, rev, pin)
+                                            AppTab.Library -> LibraryScreen(
+                                                workspace = activeWorkspace,
+                                                filter = filter,
+                                                notes = notes,
+                                                collections = collections,
+                                                tags = tags,
+                                                drafts = drafts,
+                                                selectedIds = selectedLibraryIds,
+                                                onFilterChange = { filter = it },
+                                                onToggleSelect = { id ->
+                                                    selectedLibraryIds = if (id in selectedLibraryIds) selectedLibraryIds - id else selectedLibraryIds + id
+                                                },
+                                                onClearSelection = { selectedLibraryIds = emptySet() },
+                                                onBulkPin = { ids, pin ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                val noteMap = notes.associateBy { it.id }
+                                                                ids.forEach { nid ->
+                                                                    val rev = noteMap[nid]?.revision ?: return@forEach
+                                                                    activeGateway().setPinned(nid, rev, pin)
+                                                                }
                                                             }
+                                                            selectedLibraryIds = emptySet()
+                                                            reloadActiveWorkspaceData(filter)
                                                         }
-                                                        selectedLibraryIds = emptySet()
-                                                        reloadActiveWorkspaceData(filter)
                                                     }
-                                                }
-                                            },
-                                            onBulkTrash = { ids, trash ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            val noteMap = notes.associateBy { it.id }
-                                                            ids.forEach { nid ->
-                                                                val rev = noteMap[nid]?.revision ?: return@forEach
-                                                                activeGateway().setTrashed(nid, rev, trash)
+                                                },
+                                                onBulkTrash = { ids, trash ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                val noteMap = notes.associateBy { it.id }
+                                                                ids.forEach { nid ->
+                                                                    val rev = noteMap[nid]?.revision ?: return@forEach
+                                                                    activeGateway().setTrashed(nid, rev, trash)
+                                                                }
                                                             }
+                                                            selectedLibraryIds = emptySet()
+                                                            reloadActiveWorkspaceData(filter)
+                                                            if (trash) haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
                                                         }
-                                                        selectedLibraryIds = emptySet()
-                                                        reloadActiveWorkspaceData(filter)
-                                                        if (trash) haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
                                                     }
-                                                }
-                                            },
-                                            onOpenNote = { nid -> openNoteById(nid) },
-                                            onCreateNote = { colId -> createNewNoteIn(colId) },
-                                            onRenameNote = { item, newTitle ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            val full = activeGateway().readNote(item.id)
-                                                            activeGateway().saveNote(
-                                                                full.id,
-                                                                full.revision,
-                                                                UUID.randomUUID().toString(),
-                                                                1L,
-                                                                UUID.randomUUID().toString(),
-                                                                newTitle,
-                                                                full.content,
-                                                            )
+                                                },
+                                                onOpenNote = { nid -> openNoteById(nid) },
+                                                onCreateNote = { colId -> createNewNoteIn(colId) },
+                                                onRenameNote = { item, newTitle ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                val full = activeGateway().readNote(item.id)
+                                                                activeGateway().saveNote(
+                                                                    full.id,
+                                                                    full.revision,
+                                                                    UUID.randomUUID().toString(),
+                                                                    1L,
+                                                                    UUID.randomUUID().toString(),
+                                                                    newTitle,
+                                                                    full.content,
+                                                                )
+                                                            }
+                                                            reloadActiveWorkspaceData(filter)
                                                         }
-                                                        reloadActiveWorkspaceData(filter)
                                                     }
-                                                }
-                                            },
-                                            onTogglePinNote = { item ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            activeGateway().setPinned(item.id, item.revision, !item.pinned)
+                                                },
+                                                onTogglePinNote = { item ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                activeGateway().setPinned(item.id, item.revision, !item.pinned)
+                                                            }
+                                                            reloadActiveWorkspaceData(filter)
                                                         }
-                                                        reloadActiveWorkspaceData(filter)
                                                     }
-                                                }
-                                            },
-                                            onSetNoteTrash = { item, trashed ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            activeGateway().setTrashed(item.id, item.revision, trashed)
+                                                },
+                                                onSetNoteTrash = { item, trashed ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                activeGateway().setTrashed(item.id, item.revision, trashed)
+                                                            }
+                                                            reloadActiveWorkspaceData(filter)
+                                                            if (trashed) haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
                                                         }
-                                                        reloadActiveWorkspaceData(filter)
-                                                        if (trashed) haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
                                                     }
-                                                }
-                                            },
-                                            onPurgeNote = { item ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            localGateway.purgeNote(item.id)
+                                                },
+                                                onPurgeNote = { item ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                localGateway.purgeNote(item.id)
+                                                            }
+                                                            reloadActiveWorkspaceData(filter)
+                                                            haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
+                                                        }.onFailure { err ->
+                                                            statusTone = StatusTone.Error
+                                                            statusMessage = err.message ?: "Permanent deletion unavailable"
                                                         }
-                                                        reloadActiveWorkspaceData(filter)
-                                                        haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
-                                                    }.onFailure { err ->
-                                                        statusTone = StatusTone.Error
-                                                        statusMessage = err.message ?: "Permanent deletion unavailable"
                                                     }
-                                                }
-                                            },
-                                            onOpenNoteOrganize = { item ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        organizeTarget = withContext(Dispatchers.IO) { activeGateway().readNote(item.id) }
-                                                    }
-                                                }
-                                            },
-                                            onExportNote = { item ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        val full = withContext(Dispatchers.IO) { activeGateway().readNote(item.id) }
-                                                        exportNoteToMarkdown(full.title, full.content)
-                                                    }
-                                                }
-                                            },
-                                            onCreateCollection = { name, parentId ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            activeGateway().createCollection(name, parentId)
+                                                },
+                                                onOpenNoteOrganize = { item ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            organizeTarget = withContext(Dispatchers.IO) { activeGateway().readNote(item.id) }
                                                         }
-                                                        reloadActiveWorkspaceData(filter)
-                                                    }.onFailure {
-                                                        statusTone = StatusTone.Error
-                                                        statusMessage = it.message
                                                     }
-                                                }
-                                            },
-                                            onCreateTag = { name, color ->
-                                                uiScope.launch {
-                                                    runCatching {
-                                                        withContext(Dispatchers.IO) {
-                                                            activeGateway().createTag(name, color)
+                                                },
+                                                onExportNote = { item ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            val full = withContext(Dispatchers.IO) { activeGateway().readNote(item.id) }
+                                                            exportNoteToMarkdown(full.title, full.content)
                                                         }
-                                                        reloadActiveWorkspaceData(filter)
-                                                    }.onFailure {
-                                                        statusTone = StatusTone.Error
-                                                        statusMessage = it.message
                                                     }
-                                                }
-                                            },
-                                            canWrite = activeWorkspace.canWrite,
-                                            newCollectionNonce = newCollectionNonce,
-                                            newTagNonce = newTagNonce,
-                                        )
+                                                },
+                                                onCreateCollection = { name, parentId ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                activeGateway().createCollection(name, parentId)
+                                                            }
+                                                            reloadActiveWorkspaceData(filter)
+                                                        }.onFailure {
+                                                            statusTone = StatusTone.Error
+                                                            statusMessage = it.message
+                                                        }
+                                                    }
+                                                },
+                                                onCreateTag = { name, color ->
+                                                    uiScope.launch {
+                                                        runCatching {
+                                                            withContext(Dispatchers.IO) {
+                                                                activeGateway().createTag(name, color)
+                                                            }
+                                                            reloadActiveWorkspaceData(filter)
+                                                        }.onFailure {
+                                                            statusTone = StatusTone.Error
+                                                            statusMessage = it.message
+                                                        }
+                                                    }
+                                                },
+                                                canWrite = activeWorkspace.canWrite,
+                                                showNewCollection = showNewCollection,
+                                                dismissNewCollection = { showNewCollection = false },
+                                                showNewTag = showNewTag,
+                                                dismissNewTag = { showNewTag = false },
+                                            )
 
-                                        AppTab.Highlights -> HighlightsScreen(
-                                            gateway = activeGateway(),
-                                            workspaceKey = activeWorkspace.id,
-                                            canWrite = activeWorkspace.canWrite,
-                                            refreshNonce = highlightsRefreshNonce,
-                                            onOpenHighlight = { hit: HighlightHit ->
-                                                openNoteById(
-                                                    id = hit.resourceId,
-                                                    originLabel = "From Highlights",
-                                                    hlTarget = Triple(hit.highlightId, hit.blockPath, hit.occurrenceIdx),
-                                                )
-                                            },
-                                            onBrowseLibrary = { tab = AppTab.Library },
-                                            onOpenColorMeanings = { pushRoute(AppRoute.ColorMeanings(activeWorkspace.id)) },
-                                        )
+                                            AppTab.Highlights -> HighlightsScreen(
+                                                gateway = activeGateway(),
+                                                workspaceKey = activeWorkspace.id,
+                                                canWrite = activeWorkspace.canWrite,
+                                                refreshNonce = highlightsRefreshNonce,
+                                                onOpenHighlight = { hit: HighlightHit ->
+                                                    openNoteById(
+                                                        id = hit.resourceId,
+                                                        originLabel = "From Highlights",
+                                                        hlTarget = Triple(hit.highlightId, hit.blockPath, hit.occurrenceIdx),
+                                                    )
+                                                },
+                                                onBrowseLibrary = { tab = AppTab.Library },
+                                                onOpenColorMeanings = { pushRoute(AppRoute.ColorMeanings(activeWorkspace.id)) },
+                                            )
 
-                                        AppTab.More -> SettingsAndToolsScreen(
-                                            theme = theme,
-                                            onThemeChange = onThemeChange,
-                                            hapticsEnabled = hapticsEnabled,
-                                            onHapticsToggle = { enabled ->
-                                                hapticsEnabled = enabled
-                                                prefs.hapticsEnabled = enabled
-                                                haptics.appHapticsEnabled = enabled
-                                            },
-                                            reducedMotionOverride = reducedMotionOverride,
-                                            onReducedMotionToggle = { enabled ->
-                                                reducedMotionOverride = enabled
-                                                prefs.reducedMotionOverride = enabled
-                                            },
-                                            writingLiveEnabled = writingLiveEnabled,
-                                            writingModeLabel = when (writingMode) {
-                                                "spellingOnly" -> "Spelling"
-                                                "enhanced" -> "Enhanced"
-                                                else -> "Essential"
-                                            },
-                                            activeWorkspace = activeWorkspace,
-                                            savedHostsCount = savedHosts.size,
-                                            pendingOfflineCount = pendingOps.size,
-                                            draftCount = drafts.size,
-                                            hostRunning = hostRunning,
-                                            linkedSourcesCount = linkedSourcesCount,
-                                            activityCount = activityEntries.size,
-                                            onOpenWorkspaces = { pushRoute(AppRoute.Workspaces) },
-                                            onOpenWritingSettings = { pushRoute(AppRoute.WritingSettings) },
-                                            onOpenConnections = { pushRoute(AppRoute.HostConnect) },
-                                            onOpenSyncAndRecovery = { pushRoute(AppRoute.OfflineSync) },
-                                            onOpenShareWorkspaces = { pushRoute(AppRoute.AndroidHost) },
-                                            onOpenLinkedMarkdown = { pushRoute(AppRoute.LinkedMarkdown) },
-                                            onOpenBackupExport = { pushRoute(AppRoute.BackupExport) },
-                                            onOpenActivity = { pushRoute(AppRoute.Activity) },
-                                            onOpenHelpAbout = { pushRoute(AppRoute.HelpAbout) },
-                                        )
+                                            AppTab.More -> SettingsAndToolsScreen(
+                                                theme = theme,
+                                                onThemeChange = onThemeChange,
+                                                hapticsEnabled = hapticsEnabled,
+                                                onHapticsToggle = { enabled ->
+                                                    hapticsEnabled = enabled
+                                                    prefs.hapticsEnabled = enabled
+                                                    haptics.appHapticsEnabled = enabled
+                                                },
+                                                reducedMotionOverride = reducedMotionOverride,
+                                                onReducedMotionToggle = { enabled ->
+                                                    reducedMotionOverride = enabled
+                                                    prefs.reducedMotionOverride = enabled
+                                                },
+                                                writingLiveEnabled = writingLiveEnabled,
+                                                writingModeLabel = when (writingMode) {
+                                                    "spellingOnly" -> "Spelling"
+                                                    "enhanced" -> "Enhanced"
+                                                    else -> "Essential"
+                                                },
+                                                activeWorkspace = activeWorkspace,
+                                                savedHostsCount = savedHosts.size,
+                                                pendingOfflineCount = scopedOps.size,
+                                                draftCount = drafts.size,
+                                                hostRunning = hostRunning,
+                                                linkedSourcesCount = linkedSourcesCount,
+                                                activityCount = activityEntries.size,
+                                                onOpenWorkspaces = { pushRoute(AppRoute.Workspaces) },
+                                                onOpenWritingSettings = { pushRoute(AppRoute.WritingSettings) },
+                                                onOpenConnections = { pushRoute(AppRoute.HostConnect) },
+                                                onOpenSyncAndRecovery = { pushRoute(AppRoute.OfflineSync) },
+                                                onOpenShareWorkspaces = { pushRoute(AppRoute.AndroidHost) },
+                                                onOpenLinkedMarkdown = { pushRoute(AppRoute.LinkedMarkdown) },
+                                                onOpenBackupExport = { pushRoute(AppRoute.BackupExport) },
+                                                onOpenActivity = { pushRoute(AppRoute.Activity) },
+                                                onOpenHelpAbout = { pushRoute(AppRoute.HelpAbout) },
+                                            )
+                                        }
                                     }
                                 }
                             }

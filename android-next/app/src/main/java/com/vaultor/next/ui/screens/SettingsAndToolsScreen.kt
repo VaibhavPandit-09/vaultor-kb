@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.vaultor.next.BuildConfig
 import com.vaultor.next.gateway.WorkspaceDescriptor
-import com.vaultor.next.ui.components.StatusTone
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSettingsRow
 import com.vaultor.next.ui.components.VaultorSettingsSection
@@ -95,13 +94,7 @@ fun SettingsAndToolsScreen(
             .fillMaxSize()
             .background(c.canvas),
     ) {
-        VaultorDestinationHeader(
-            title = "Settings & tools",
-            workspaceName = activeWorkspace.name,
-            statusLabel = if (activeWorkspace.isHosted) "Hosted" else "On device",
-            statusTone = if (activeWorkspace.isHosted) StatusTone.Accent else StatusTone.Neutral,
-            onWorkspaceClick = onOpenWorkspaces,
-        )
+        VaultorDestinationHeader(title = "Settings & tools")
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("settings_scroll"),

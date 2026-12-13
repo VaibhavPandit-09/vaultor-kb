@@ -571,6 +571,8 @@ class UiRedesignR0R4Test {
             // 6. Highlights tab & Color meanings
             composeRule.onNodeWithText("Highlights").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("root_scene_Highlights").assertExists()
+            composeRule.onNodeWithContentDescription("Switch workspace").assertExists()
             assertTrue(composeRule.onAllNodesWithText("Color meanings").fetchSemanticsNodes().isNotEmpty())
             composeRule.onNodeWithText("Color meanings").performClick()
             composeRule.waitForIdle()

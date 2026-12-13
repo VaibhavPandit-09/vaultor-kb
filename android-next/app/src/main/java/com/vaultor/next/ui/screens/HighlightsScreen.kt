@@ -103,36 +103,35 @@ fun HighlightsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var query by remember { mutableStateOf("") }
-    var selectedColor by remember { mutableStateOf<String?>(null) }
-    var grouping by remember { mutableStateOf(HighlightGrouping.ByNote) }
-    var data by remember { mutableStateOf(HighlightListResult(emptyList(), emptyList(), emptyMap())) }
-    var loading by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var statusNotice by remember { mutableStateOf<String?>(null) }
-    var recolorTarget by remember { mutableStateOf<HighlightHit?>(null) }
-    var removeTarget by remember { mutableStateOf<HighlightHit?>(null) }
+    var query by remember(workspaceKey, scopedNoteId) { mutableStateOf("") }
+    var selectedColor by remember(workspaceKey, scopedNoteId) { mutableStateOf<String?>(null) }
+    var grouping by remember(workspaceKey, scopedNoteId) { mutableStateOf(HighlightGrouping.ByNote) }
+    var data by remember(workspaceKey, scopedNoteId) { mutableStateOf(HighlightListResult(emptyList(), emptyList(), emptyMap())) }
+    var loading by remember(workspaceKey, scopedNoteId) { mutableStateOf(false) }
+    var errorMsg by remember(workspaceKey, scopedNoteId) { mutableStateOf<String?>(null) }
+    var statusNotice by remember(workspaceKey, scopedNoteId) { mutableStateOf<String?>(null) }
+    var recolorTarget by remember(workspaceKey, scopedNoteId) { mutableStateOf<HighlightHit?>(null) }
+    var removeTarget by remember(workspaceKey, scopedNoteId) { mutableStateOf<HighlightHit?>(null) }
 
-    fun reload() {
+    var retry by remember(workspaceKey, scopedNoteId) { mutableStateOf(0) }
+
+    LaunchedEffect(workspaceKey, query, selectedColor, scopedNoteId, refreshNonce, retry) {
+        val requestedQuery = query
+        val requestedColors = listOfNotNull(selectedColor)
         loading = true
         errorMsg = null
-        scope.launch {
-            try {
-                data = withContext(Dispatchers.IO) {
-                    gateway.queryHighlights(query, listOfNotNull(selectedColor), scopedNoteId)
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (err: Throwable) {
-                errorMsg = err.message ?: "Unable to load highlights"
-            } finally {
-                loading = false
+        try {
+            data = withContext(Dispatchers.IO) {
+                gateway.queryHighlights(requestedQuery, requestedColors, scopedNoteId)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            data = HighlightListResult(emptyList(), emptyList(), emptyMap())
+            errorMsg = "Unable to load highlights. Tap to retry."
+        } finally {
+            loading = false
         }
-    }
-
-    LaunchedEffect(workspaceKey, query, selectedColor, scopedNoteId, refreshNonce) {
-        reload()
     }
 
     val totalCount = remember(data.facets, data.items) {
@@ -232,7 +231,7 @@ fun HighlightsScreen(
                 label = errorMsg!!,
                 tone = StatusTone.Error,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                onClick = { reload() },
+                onClick = { retry++ },
             )
         }
         if (!statusNotice.isNullOrBlank()) {
@@ -390,7 +389,7 @@ fun HighlightsScreen(
                             }
                         }.onSuccess {
                             recolorTarget = null
-                            reload()
+                            retry++
                         }.onFailure { err ->
                             recolorTarget = null
                             errorMsg = err.message ?: "Unable to recolor highlight"
@@ -422,7 +421,7 @@ fun HighlightsScreen(
                     }.onSuccess {
                         removeTarget = null
                         statusNotice = "Highlight removed"
-                        reload()
+                        retry++
                     }.onFailure { err ->
                         removeTarget = null
                         errorMsg = err.message ?: "Unable to remove highlight"

@@ -47,12 +47,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableStateOf
@@ -112,16 +110,15 @@ fun LibraryScreen(
     onCreateCollection: (name: String, parentId: String?) -> Unit,
     onCreateTag: (name: String, color: String) -> Unit,
     canWrite: Boolean,
-    newCollectionNonce: Int = 0,
-    newTagNonce: Int = 0,
+    showNewCollection: Boolean,
+    dismissNewCollection: () -> Unit,
+    showNewTag: Boolean,
+    dismissNewTag: () -> Unit,
 ) {
     val c = LocalVaultorColors.current
     var sortMode by remember { mutableStateOf(LibrarySort.Updated) }
     var showFilterSheet by remember { mutableStateOf(false) }
-    var showNewCollection by remember { mutableStateOf(false) }
-    var showNewTag by remember { mutableStateOf(false) }
-    LaunchedEffect(newCollectionNonce) { if (newCollectionNonce > 0) showNewCollection = true }
-    LaunchedEffect(newTagNonce) { if (newTagNonce > 0) showNewTag = true }
+
     var renameTarget by remember { mutableStateOf<NoteSummary?>(null) }
     var purgeTarget by remember { mutableStateOf<NoteSummary?>(null) }
 
@@ -215,11 +212,13 @@ fun LibraryScreen(
                         .clickable { showFilterSheet = true }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
-                    Icon(Icons.Default.FilterList, contentDescription = "Filters", tint = if (activeFilterCount > 0) c.accent else c.secondaryText, modifier = Modifier.size(18.dp))
-                    if (activeFilterCount > 0) {
-                        Spacer(Modifier.width(4.dp))
-                        Text("$activeFilterCount", style = MaterialTheme.typography.labelMedium, color = c.accent)
-                    }
+                    Icon(Icons.Default.FilterList, contentDescription = null, tint = if (activeFilterCount > 0) c.accent else c.secondaryText, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (activeFilterCount > 0) "Filters ($activeFilterCount)" else "Filters",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (activeFilterCount > 0) c.accent else c.secondaryText,
+                    )
                 }
             },
         )
@@ -233,10 +232,10 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             listOf(LibraryView.All, LibraryView.Pinned, LibraryView.Recent).forEach { mode ->
-                val sel = filter.view == mode && filter.collectionId == null && filter.tagId == null
+                val sel = filter.view == mode
                 FilterChip(
                     selected = sel,
-                    onClick = { onFilterChange(ResourceFilter(query = filter.query, view = mode)) },
+                    onClick = { onFilterChange(filter.copy(view = mode)) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = c.accentContainer,
                         selectedLabelColor = c.onAccentContainer,
@@ -269,24 +268,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            if (canWrite) {
-                OutlinedButton(
-                    onClick = { showNewCollection = true },
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                ) {
-                    Text("+ Collection", style = MaterialTheme.typography.labelMedium)
-                }
-                OutlinedButton(
-                    onClick = { showNewTag = true },
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                ) {
-                    Text("+ Tag", style = MaterialTheme.typography.labelMedium)
-                }
-            }
+
         }
 
         if (breadcrumb.isNotEmpty()) {
@@ -516,7 +498,7 @@ fun LibraryScreen(
         var colName by remember { mutableStateOf("") }
         var parentId by remember { mutableStateOf(filter.collectionId) }
         AlertDialog(
-            onDismissRequest = { showNewCollection = false },
+            onDismissRequest = dismissNewCollection,
             containerColor = c.overlaySurface,
             title = { Text("New collection", style = MaterialTheme.typography.titleMedium) },
             text = {
@@ -541,10 +523,10 @@ fun LibraryScreen(
             confirmButton = {
                 Button(enabled = colName.isNotBlank(), onClick = {
                     onCreateCollection(colName.trim(), parentId)
-                    showNewCollection = false
+                    dismissNewCollection()
                 }) { Text("Create") }
             },
-            dismissButton = { TextButton(onClick = { showNewCollection = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { dismissNewCollection() }) { Text("Cancel") } },
         )
     }
 
@@ -553,7 +535,7 @@ fun LibraryScreen(
         var selectedColorHex by remember { mutableStateOf("#2563EB") }
         val tagSwatches = listOf("#2563EB", "#166534", "#92400E", "#B91C1C", "#7E22CE", "#475569")
         AlertDialog(
-            onDismissRequest = { showNewTag = false },
+            onDismissRequest = dismissNewTag,
             containerColor = c.overlaySurface,
             title = { Text("New tag", style = MaterialTheme.typography.titleMedium) },
             text = {
@@ -582,10 +564,10 @@ fun LibraryScreen(
             confirmButton = {
                 Button(enabled = tagName.isNotBlank(), onClick = {
                     onCreateTag(tagName.trim(), selectedColorHex)
-                    showNewTag = false
+                    dismissNewTag()
                 }) { Text("Create") }
             },
-            dismissButton = { TextButton(onClick = { showNewTag = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { dismissNewTag() }) { Text("Cancel") } },
         )
     }
 
