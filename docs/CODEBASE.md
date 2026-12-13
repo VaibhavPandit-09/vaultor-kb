@@ -1702,3 +1702,5 @@ Desktop stores the workspace catalog in a dedicated sibling directory beside its
 ### 2026-12-13 — Disposable Android conflict-copy diagnostics
 
 The isolated consolidation workflow can run the conflict-copy case repeatedly on one disposable emulator without a second Windows build. The test records the retry UI, retained local edit, draft presence, saved host revision, destination IDs, and read-only host receipts. It preserves the existing assertions. This diagnostic mode deliberately omits the full suite and update proof. Ordinary qualification still requires both platforms and the in-app update. Runtime and Help behavior are unchanged.
+
+The focused diagnostic reproduced the timeout after a preceding pass at `22b0745`. At `1397a5a` three focused repetitions passed, each recording one copy at revision 2, an applied receipt, cleared local intent and an unchanged original at revision 2. No product fix is claimed. Full qualification resumes through both normal workflow jobs, with the Android diagnostic readout retained on success or failure and the in-app upgrade required after the full emulator suite.

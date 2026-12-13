@@ -100,7 +100,6 @@ jobs:
       - name: Run focused Android tests on an ephemeral emulator
         timeout-minutes: 27
         env:
-          VAULTOR_CONFLICT_COPY_DIAGNOSTIC: ${{ contains(github.event.head_commit.message, '[conflict-copy-diagnostic]') }}
           VAULTOR_DISPOSABLE_SIGNING_PROOF: 'true'
           VAULTOR_UPDATE_UI_PROOF: 'true'
         run: |
@@ -122,28 +121,20 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          if [[ "$VAULTOR_CONFLICT_COPY_DIAGNOSTIC" == true ]]; then
-            for attempt in 1 2 3; do
-              adb logcat -c
-              set +e
-              mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 \
-                -Pandroid.testInstrumentationRunnerArguments.vaultorHostedFixture=disposable \
-                -Pandroid.testInstrumentationRunnerArguments.class=com.vaultor.next.HostedConflictCopyTest \
-                :app:connectedDebugAndroidTest 2>&1 | tee "qualification/conflict-copy-$attempt.txt"
-              test_result=${PIPESTATUS[0]}
-              set -e
-              adb logcat -d -s VaultorConflictProof:I '*:S' | tee "qualification/conflict-copy-state-$attempt.txt"
-              if [[ "$test_result" != 0 ]]; then exit "$test_result"; fi
-            done
-            exit 0
-          fi
           classes=com.vaultor.next.SearchSnippetTest,com.vaultor.next.ArchiveCollectionsTest,com.vaultor.next.ArchiveDestinationTest
           classes+=,com.vaultor.next.A0QualificationTest#a0_s1_rust_sqlite_workspace_roundtrip_and_fts5
           classes+=,com.vaultor.next.A0QualificationTest#localSearchReturnsReadableAtomicityExcerpt
           classes+=,com.vaultor.next.UiRedesignR0R4Test#r0_03_writing_typed_suggestions_and_single_undo
           classes+=,com.vaultor.next.UiRedesignR0R4Test#r4_saf_linked_md_explicit_save_backup_restore_and_6color_highlights
           classes+=,com.vaultor.next.HostedConflictCopyTest
+          set +e
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -Pandroid.testInstrumentationRunnerArguments.vaultorHostedFixture=disposable "-Pandroid.testInstrumentationRunnerArguments.class=$classes" :app:connectedDebugAndroidTest 2>&1 | tee qualification/instrumentation.txt
+          test_result=${PIPESTATUS[0]}
+          set -e
+          if ! adb logcat -d -s VaultorConflictProof:I '*:S' | tee qualification/conflict-copy-state.txt; then
+            echo 'Could not retrieve conflict-copy diagnostics'
+          fi
+          if [[ "$test_result" != 0 ]]; then exit "$test_result"; fi
           timeout 45 adb wait-for-device
           bash android-next/scripts/qualify-test-signing.sh 2>&1 | tee qualification/upgrade-proof.txt
       - name: Preserve raw qualification output
