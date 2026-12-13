@@ -1581,3 +1581,297 @@ async fn direct_v2_editing_receipts_conflicts_and_workspace_isolation() {
     listener.stop().await.unwrap();
     pool.shutdown_all();
 }
+
+#[tokio::test]
+async fn direct_v2_highlights_and_writing_contracts_enforce_permissions_and_conflicts() {
+    let fixture = Fixture::new();
+    let pool = Arc::new(crate::worker::OwnerPool::new());
+    let (ws_id, canon_root) = pool.register_open(fixture.root.clone(), true).unwrap();
+    let catalog = HostCatalog::open(&fixture.access).unwrap();
+    catalog
+        .register(ws_id, ws_id, canon_root.clone(), Some("HighlightsLab".into()), true)
+        .unwrap();
+
+    let identity = Identity::open(&fixture.access, &fixture.ca).unwrap();
+    let host = Host::new_pooled(pool.clone(), catalog, identity, Some(ws_id)).unwrap();
+    let listener = host
+        .clone()
+        .listen(
+            "127.0.0.1:0".parse().unwrap(),
+            fixture.chain.clone(),
+            fixture.key.clone(),
+        )
+        .await
+        .unwrap();
+    let address = listener.address();
+    let client = connector(Some(fixture.authority.clone()));
+
+    let mut writer_perms = WorkspacePermissions::read_only();
+    writer_perms.write = true;
+    let mut mgr_perms = writer_perms.clone();
+    mgr_perms.manage = true;
+
+    let tok_writer = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_writer,
+        &access::Record {
+            workspaces: [ws_id].into(),
+            permissions: [(ws_id, writer_perms)].into(),
+            device: Uuid::new_v4(),
+            label: "HL-Writer".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let hdr_w = format!("Content-Type: application/json\r\nAuthorization: Bearer {tok_writer}\r\n");
+
+    let tok_mgr = access::new_credential().unwrap();
+    access::add(
+        &fixture.access,
+        &tok_mgr,
+        &access::Record {
+            workspaces: [ws_id].into(),
+            permissions: [(ws_id, mgr_perms)].into(),
+            device: Uuid::new_v4(),
+            label: "HL-Mgr".into(),
+            browser_expires: None,
+        },
+    )
+    .unwrap();
+    let hdr_m = format!("Content-Type: application/json\r\nAuthorization: Bearer {tok_mgr}\r\n");
+
+    let caps = request(&client, address, "GET", "/api/next/v2/capabilities", &hdr_w, "").await;
+    assert_eq!(caps.0, 200);
+    let caps_json: Value = serde_json::from_str(&caps.2).unwrap();
+    assert_eq!(caps_json["capabilities"]["highlights"], true);
+    assert_eq!(caps_json["capabilities"]["writingConfig"], true);
+
+    // Seed note with canonical highlight mark.
+    let hl_id = Uuid::new_v4().to_string();
+    let note = pool
+        .acquire(ws_id, &canon_root)
+        .unwrap()
+        .call_host(&canon_root, {
+            let hl = hl_id.clone();
+            move |w| {
+                let c = w.execute(Request::CreateNote {
+                    title: "Highlighted Note".into(),
+                    collection: None,
+                })?;
+                let id = c["id"].as_str().unwrap().to_owned();
+                w.execute(Request::Save {
+                    id: id.clone(),
+                    revision: 1,
+                    title: "Highlighted Note".into(),
+                    content: json!({
+                        "type": "doc",
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [{
+                                "type": "text",
+                                "text": "Key finding here",
+                                "marks": [{
+                                    "type": "highlight",
+                                    "attrs": { "color": "yellow", "id": hl, "createdAt": "2026-12-13T00:00:00Z" }
+                                }]
+                            }]
+                        }]
+                    }),
+                    proof: None,
+                })?;
+                Ok(json!({ "id": id }))
+            }
+        })
+        .await
+        .unwrap();
+    let note_id = note["id"].as_str().unwrap().to_owned();
+
+    // Query & Facets
+    let hl_list = request(
+        &client,
+        address,
+        "POST",
+        &format!("/api/next/v2/workspaces/{ws_id}/highlights/query"),
+        &hdr_w,
+        &json!({ "colors": ["yellow"] }).to_string(),
+    )
+    .await;
+    assert_eq!(hl_list.0, 200, "{}", hl_list.2);
+    let list_json: Value = serde_json::from_str(&hl_list.2).unwrap();
+    assert_eq!(list_json["items"].as_array().unwrap().len(), 1);
+    assert_eq!(list_json["items"][0]["highlightId"], hl_id);
+
+    let facets = request(
+        &client,
+        address,
+        "GET",
+        &format!("/api/next/v2/workspaces/{ws_id}/highlights/facets"),
+        &hdr_w,
+        "",
+    )
+    .await;
+    assert_eq!(facets.0, 200);
+    assert_eq!(serde_json::from_str::<Value>(&facets.2).unwrap()["totalHighlights"], 1);
+
+    // ResolveTarget succeeds at revision 2 and reports stale_revision on revision 1.
+    let resolved = request(
+        &client,
+        address,
+        "POST",
+        &format!("/api/next/v2/workspaces/{ws_id}/highlights/resolve"),
+        &hdr_w,
+        &json!({ "resourceId": note_id, "highlightId": hl_id, "expectedRevision": 2 }).to_string(),
+    )
+    .await;
+    assert_eq!(resolved.0, 200, "{}", resolved.2);
+    let stale_resolve = request(
+        &client,
+        address,
+        "POST",
+        &format!("/api/next/v2/workspaces/{ws_id}/highlights/resolve"),
+        &hdr_w,
+        &json!({ "resourceId": note_id, "highlightId": hl_id, "expectedRevision": 1 }).to_string(),
+    )
+    .await;
+    assert_eq!(stale_resolve.0, 200, "{}", stale_resolve.2);
+    let stale_json: Value = serde_json::from_str(&stale_resolve.2).unwrap();
+    assert_eq!(stale_json["status"], "stale_revision");
+    assert_eq!(stale_json["committedRevision"], 2);
+
+    // Recolor with idempotent operationId + replay.
+    let op_recolor = Uuid::new_v4();
+    let recolor_body = json!({
+        "operation": "recolor",
+        "operationId": op_recolor,
+        "resourceId": note_id,
+        "expectedRevision": 2,
+        "highlightId": hl_id,
+        "color": "blue"
+    })
+    .to_string();
+    let recolored = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{ws_id}/highlights/mutate"),
+        &hdr_w,
+        &recolor_body,
+    )
+    .await;
+    assert_eq!(recolored.0, 200, "{}", recolored.2);
+    assert_eq!(serde_json::from_str::<Value>(&recolored.2).unwrap()["replayed"], false);
+    let replayed = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{ws_id}/highlights/mutate"),
+        &hdr_w,
+        &recolor_body,
+    )
+    .await;
+    assert_eq!(replayed.0, 200);
+    assert_eq!(serde_json::from_str::<Value>(&replayed.2).unwrap()["replayed"], true);
+
+    // Aliases & Writing config enforce Manage vs Write + validation.
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "PUT",
+            &format!("/api/next/v2/workspaces/{ws_id}/highlights/aliases"),
+            &hdr_w,
+            &json!({ "blue": "Claims" }).to_string(),
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "PUT",
+            &format!("/api/next/v2/workspaces/{ws_id}/highlights/aliases"),
+            &hdr_m,
+            &json!({ "blue": "Claims" }).to_string(),
+        )
+        .await
+        .0,
+        200
+    );
+
+    // Writing config, per-note dialect, workspace vocabulary, and ignore hashes.
+    let wcfg = request(
+        &client,
+        address,
+        "PUT",
+        &format!("/api/next/v2/workspaces/{ws_id}/writing/config"),
+        &hdr_m,
+        &json!({
+            "config": { "mode": "essential", "dialect": "british", "checkTables": false },
+            "resourceId": note_id,
+            "mode": "enhanced",
+            "dialect": "indian"
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(wcfg.0, 200, "{}", wcfg.2);
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "POST",
+            &format!("/api/next/v2/workspaces/{ws_id}/writing/dictionary"),
+            &hdr_w,
+            &json!({ "word": "vaultornext" }).to_string(),
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "POST",
+            &format!("/api/next/v2/workspaces/{ws_id}/writing/ignores"),
+            &hdr_w,
+            &json!({ "resourceId": note_id, "contextHash": "abc123def456" }).to_string(),
+        )
+        .await
+        .0,
+        200
+    );
+    let snapshot = request(
+        &client,
+        address,
+        "GET",
+        &format!("/api/next/v2/workspaces/{ws_id}/writing/config?resourceId={note_id}"),
+        &hdr_w,
+        "",
+    )
+    .await;
+    assert_eq!(snapshot.0, 200, "{}", snapshot.2);
+    assert!(snapshot.2.contains("vaultornext"));
+    assert!(snapshot.2.contains("abc123def456"));
+    assert!(snapshot.2.contains("indian"));
+
+    assert_eq!(
+        request(
+            &client,
+            address,
+            "DELETE",
+            &format!("/api/next/v2/workspaces/{ws_id}/writing/ignores/{note_id}"),
+            &hdr_w,
+            "",
+        )
+        .await
+        .0,
+        200
+    );
+
+    listener.stop().await.unwrap();
+    pool.shutdown_all();
+}

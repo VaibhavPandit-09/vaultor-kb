@@ -7,6 +7,12 @@ edition = "2021"
 name = "vaultor_android"
 crate-type = ["cdylib"]
 
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"
+panic = "abort"
+
 [dependencies]
 vaultor-next = { path = "../src-tauri", default-features = false, features = ["host", "tls-ca"] }
 jni = "0.21"

@@ -18,16 +18,17 @@ pub(super) fn router() -> Router<Host> {
         .route("/collections/{id}", put(mutate_collection).layer(DefaultBodyLimit::max(8192)))
         .route("/tags", get(list_tags).put(mutate_tag).layer(DefaultBodyLimit::max(8192)))
         .route("/receipts/{operation}", get(read_receipt))
+        .merge(super::direct_highlights::router())
 }
 
 #[derive(Debug)]
-enum DirectError {
+pub(super) enum DirectError {
     Status(StatusCode),
     Json(StatusCode, Value),
 }
 
 impl DirectError {
-    fn bad_request(code: &str, message: impl Into<String>) -> Self {
+    pub(super) fn bad_request(code: &str, message: impl Into<String>) -> Self {
         Self::Json(
             StatusCode::BAD_REQUEST,
             json!({ "error": code, "message": message.into() }),
@@ -50,14 +51,14 @@ impl From<StatusCode> for DirectError {
     }
 }
 
-type DirectResult<T> = Result<T, DirectError>;
+pub(super) type DirectResult<T> = Result<T, DirectError>;
 
-enum StorageOutcome {
+pub(super) enum StorageOutcome {
     Ok(Value),
     Err(StatusCode, Value),
 }
 
-async fn run_scoped(
+pub(super) async fn run_scoped(
     host: &Host,
     headers: &HeaderMap,
     workspace: Uuid,
@@ -125,7 +126,7 @@ fn read_receipt_row(
     .transpose()
 }
 
-fn check_replay(
+pub(super) fn check_replay(
     ws: &Workspace,
     workspace: &str,
     device: &str,
@@ -153,7 +154,7 @@ fn check_replay(
     Ok(Some(StorageOutcome::Ok(result)))
 }
 
-fn write_receipt_row(
+pub(super) fn write_receipt_row(
     db: &rusqlite::Connection,
     workspace: &str,
     device: &str,

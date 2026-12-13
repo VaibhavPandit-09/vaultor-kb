@@ -10,6 +10,7 @@ mod companion_exports;
 mod collected;
 pub use collected::CollectedRestore;
 mod direct;
+mod direct_highlights;
 mod pairing;
 mod mobile;
 mod owner_browser;
@@ -826,6 +827,8 @@ async fn v2_capabilities(State(host): State<Host>, headers: HeaderMap) -> ApiRes
             "directEdit": true,
             "operationReceipts": true,
             "v2Organization": true,
+            "highlights": true,
+            "writingConfig": true,
             "linkedMarkdown": false
         }
     })))
