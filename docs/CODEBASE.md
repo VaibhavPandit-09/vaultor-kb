@@ -1557,3 +1557,7 @@ The Windows editor offers Convert to through shared toolbar and context menu act
 ### 2026-12-13 — Code, table and text transformations for editor selections
 
 The Windows managed editor adds structural code and table conversion plus a separate Transform text group. The existing delimited-text parser and TSV serializer are reused with explicit preview options and whole-table scope. The shared selection planner keeps outside fragments, confirms loss, refuses stale previews, and applies one history step. Case changes preserve marks and selection length changes, and removing visual formatting keeps links and saved highlights. Linked Markdown and the shared schema are unchanged. Help and the [conversion ledger](desktop/EDITOR-CONVERSION.md) cover these boundaries and qualification.
+
+### 2026-12-13 — Windows managed-note conversion release source
+
+Windows Next 0.31.0 packages the complete conversion slice. The package, lockfiles and Tauri version are synchronized. The offline What's New text and GitHub release body share exact bytes. Existing Help covers the actual workflow, eligible managed-note scope, and supported selection boundaries. The conversion ledger holds renderer, installed and update checks separately. The Mac handoff requires native verification. There is no Android, host, shared schema or linked Markdown change.

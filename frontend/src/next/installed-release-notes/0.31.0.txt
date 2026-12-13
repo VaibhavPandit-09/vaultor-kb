@@ -1,0 +1,10 @@
+Vaultor Next 0.31.0 for Windows
+
+- Select existing text in a managed note and choose Convert to in the formatting toolbar or right-click menu. Numbered, bulleted and checklists create one item per non-empty explicit line. Text that only wraps on screen stays together, and unselected text stays in place.
+- Turn selected list items into paragraphs, or change their list type while keeping nested lists and deliberate line breaks. Convert eligible whole blocks to headings or quotes, or split and join explicit lines. Vaultor warns before removing checked states or custom numbering. Callouts are unavailable.
+- Convert selected prose into code while keeping spaces, tabs and explicit line breaks. Vaultor asks before removing formatting, links or highlights. One Undo restores the original.
+- Turn selected CSV or TSV text into a table. Preview the cells, pick the delimiter, and choose headers and how to handle uneven rows. Convert a whole eligible table back to quoted TSV after reviewing what formatting will be lost.
+- Use Transform text to change case, trim spaces at the selection edges or remove visual formatting while keeping links and saved highlights. The editor keeps the transformed text selected and returns focus.
+- Highlights can still jump to the exact saved occurrence after a numbered-list conversion, including when two occurrences share the same highlight and text. These conversions apply to managed notes.
+
+Keep an independent backup of your workspace and linked originals before updating. If you are upgrading from before Vaultor Next 0.29.0, follow the one-time clean manual install instructions in the 0.29.0 release notes.

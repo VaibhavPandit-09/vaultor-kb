@@ -55,6 +55,7 @@ it.each([
  ['0.29.1','Three-dot menus in the Library, editor, and Settings are more consistent.'],
  ['0.29.2','Select text in a managed note to apply a highlight'],
  ['0.30.0','Open Review writing in the side inspector for managed notes'],
+ ['0.31.0','Select existing text in a managed note and choose Convert to'],
 ])('shows bundled notes for installed version %s without checking for an update',async(version, expectedNote)=>{
  invoke.mockImplementation(async command=>{
   if(command==='next_update_info')return [version,true];
