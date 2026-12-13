@@ -1597,3 +1597,6 @@ The Android-only protected signing workflow uses the `Vaultor_Android_Release` e
 
 
 The hosted run for `89d5910` passed the 11 regressions and the visual instrumentation case, then ADB went offline while extracting the display recordings. The disposable signing proof had not started. Android commits explicitly marked `[android-signing-proof]` now run the proof immediately after the focused regression tests, without depending on the evidence-capture path. Normal visual checkpoints keep their existing entry point.
+
+
+Job [151088405988](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49116195507/job/151088405988) built and verified disposable signed x86_64 versions 40 and 41. The install-over harness stopped while checking the baseline installer response because it assumed the ADB command emitted only Success. The harness now requests full streamed installation and checks the final status line, the installed version code, and the retained note independently. No update-preservation result was recorded by the earlier run.

@@ -39,6 +39,15 @@ def version_code():
     return int(re.search(r"\bversionCode=(\d+)", info).group(1))
 
 
+def install(apk, *, replace=False):
+    args = ["install", "--no-incremental"]
+    if replace:
+        args.append("-r")
+    output = adb(*args, apk)
+    if not output.splitlines() or output.splitlines()[-1].strip() != "Success":
+        raise AssertionError(f"Android package manager did not confirm installation: {output}")
+
+
 def launch():
     adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 
@@ -47,7 +56,7 @@ if __name__ == "__main__":
     baseline, candidate = sys.argv[1:]
     assert "emulator" in adb("devices")
     assert f"package:{PACKAGE}" not in adb("shell", "pm", "list", "packages", PACKAGE).splitlines()
-    assert adb("install", baseline) == "Success"
+    install(baseline)
     assert version_code() == 40
     launch()
     tap(wait_for("content-desc", "New note"))
@@ -55,7 +64,7 @@ if __name__ == "__main__":
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait_for("text", "Note 1")
     adb("shell", "am", "force-stop", PACKAGE)
-    assert adb("install", "-r", candidate) == "Success"
+    install(candidate, replace=True)
     assert version_code() == 41
     launch()
     tap(wait_for("text", "Note 1"))
