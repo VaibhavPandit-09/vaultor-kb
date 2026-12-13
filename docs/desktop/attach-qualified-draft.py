@@ -11,9 +11,10 @@ from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 REPO = 'VaibhavPandit-09/vaultor-kb'
-VERSION = '0.31.0'
-SOURCE = '3faf9e396a1454c77596fe249c3db8c3a6214aba'
-NOTES = '28d1058be7f7dc7c1f2e2866d22f244fccdbf8ae2507f6aaa2751b42439dc743'
+VERSION = '0.32.0'
+DRAFT = 480848562
+SOURCE = 'd05d39186da79204f04b61e7827b25edcd35c551'
+NOTES = '301d407f6e0133e470c458a56323dd73f895b470fee9280a7e04ea834dcaca4c'
 INSTALLER = f'Vaultor-Next-{VERSION}-windows-x64-setup.exe'
 ASSETS = {INSTALLER, INSTALLER + '.sig', 'SHA256SUMS', 'verification-manifest.json'}
 
@@ -27,6 +28,15 @@ def require(ok, message):
         raise ValueError(message)
 
 def read_draft(draft):
+    latest = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/releases/latest']))
+    require(latest['id'] == 480343688 and latest['tag_name'] == 'v0.31.0'
+            and latest['target_commitish'] == '3faf9e396a1454c77596fe249c3db8c3a6214aba'
+            and latest['draft'] is False and latest['prerelease'] is False,
+            'Approved public baseline changed')
+    feed = [asset for asset in latest['assets'] if asset['name'] == 'vaultor-next-windows-update.json']
+    require(len(feed) == 1 and feed[0]['digest'] ==
+            'sha256:0469103cc29b125fe812e044e2477658ac8816afd515c61186df480f5a11217f',
+            'Approved public feed changed')
     tag = f'refs/tags/v{VERSION}'
     matches = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/git/matching-refs/tags/v{VERSION}']))
     require(all(ref['ref'] != tag for ref in matches), 'Candidate tag already exists')
@@ -34,7 +44,7 @@ def read_draft(draft):
 
 
 def validate_draft(draft, state):
-    require(state['id'] == draft and state['draft'] is True and state['prerelease'] is False
+    require(draft == DRAFT and state['id'] == draft and state['draft'] is True and state['prerelease'] is False
             and state['tag_name'] == f'v{VERSION}' and state['target_commitish'] == SOURCE
             and state['upload_url'] == upload_url(draft) + '{?name,label}', 'Draft identity or target changed')
     body = state['body']
@@ -82,9 +92,8 @@ def attach(draft, directory, expected, read=read_draft, send=send_asset, enabled
     assets = current()
     if not enabled:
         return
+    require(not assets, 'Draft is no longer empty at attachment')
     for name in sorted(ASSETS):
-        if name in assets:
-            continue
         response = send(draft, name, directory / name)
         require(response['name'] == name and response['digest'] == 'sha256:' + expected[name]
                 and response['size'] == sizes[name],

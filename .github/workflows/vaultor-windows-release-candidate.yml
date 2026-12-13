@@ -1,4 +1,4 @@
-name: "Windows 0.31.0 — signed conversion qualification and draft attachment"
+name: "Windows 0.32.0 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -14,11 +14,11 @@ concurrency:
 
 jobs:
   candidate:
-    # Activate only after approval of the exact source and existing draft.
+    # The preceding read-only probe verified the signing environment.
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'eea53002cf47b2317a43f771c19b2be99227d148' &&
+      github.event.before == 'c8ecb33253b2abbb95fb4683e6f716c13f2e7a5a' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,10 +29,12 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '3faf9e396a1454c77596fe249c3db8c3a6214aba'
-      CANDIDATE_VERSION: '0.31.0'
-      APPROVED_DRAFT_ID: '480343688'
-      APPROVED_NOTES_SHA256: '28d1058be7f7dc7c1f2e2866d22f244fccdbf8ae2507f6aaa2751b42439dc743'
+      SOURCE_SHA: 'd05d39186da79204f04b61e7827b25edcd35c551'
+      TOOLING_SHA: 'ac2970f4fe28495553dfdcba425aee013e895809'
+      REVIEWED_HARNESS_SHA256: 'f91b5873abd1627f1021479798bbe43caa8e46c1086e4510da3ed8fb16f34aeb'
+      CANDIDATE_VERSION: '0.32.0'
+      APPROVED_DRAFT_ID: '480848562'
+      APPROVED_NOTES_SHA256: '301d407f6e0133e470c458a56323dd73f895b470fee9280a7e04ea834dcaca4c'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -44,7 +46,6 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-              $env:APPROVED_DRAFT_ID -cnotmatch '^[1-9][0-9]*$' -or
               $env:SOURCE_SHA -cnotmatch '^[a-f0-9]{40}$' -or
               $env:CANDIDATE_VERSION -cnotmatch '^\d+\.\d+\.\d+$' -or
               $env:APPROVED_SIGNER_SHA256 -cnotmatch '^[a-f0-9]{64}$') {
@@ -80,6 +81,7 @@ jobs:
           sparse-checkout: |
             docs/desktop/windows-candidate-evidence.mjs
             docs/desktop/attach-qualified-draft.py
+            docs/desktop/windows-0320-qualification/qualify-windows.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -90,6 +92,31 @@ jobs:
           python candidate-evidence/docs/desktop/attach-qualified-draft.py $env:APPROVED_DRAFT_ID --check-empty
           if ($LASTEXITCODE -ne 0) { throw 'Draft approval or preflight failed' }
 
+      - name: Check out pinned disposable test tooling for reuse
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.TOOLING_SHA }}
+          path: candidate-qualification
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify product equivalence and exact qualification runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C candidate-qualification rev-parse HEAD).Trim() -cne $env:TOOLING_SHA) {
+            throw 'Qualification checkout differs from the approved tooling'
+          }
+          git -C candidate-qualification merge-base --is-ancestor $env:SOURCE_SHA $env:TOOLING_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Tooling lost the approved product source' }
+          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)next/scripts/qualify-windows.mjs' ':(exclude)next/scripts/qualify-installed-highlights-trash.mjs'
+          if ($LASTEXITCODE -ne 0) { throw 'Qualification tooling changed product bytes' }
+          $reviewed = 'candidate-evidence/docs/desktop/windows-0320-qualification/qualify-windows.mjs'
+          if ((Get-FileHash -LiteralPath $reviewed -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:REVIEWED_HARNESS_SHA256) {
+            throw 'Qualification harness digest differs from review'
+          }
+          Copy-Item -LiteralPath $reviewed -Destination candidate-qualification/next/scripts/qualify-windows.mjs -Force
+
       - name: Verify source, version and signer pin before building
         working-directory: candidate-source
         run: |
@@ -99,6 +126,7 @@ jobs:
           node -e 'const {execFileSync}=require("node:child_process"); const {createHash}=require("node:crypto"); const sha=path=>createHash("sha256").update(execFileSync("git",["show","HEAD:"+path])).digest("hex"); const v=process.env.CANDIDATE_VERSION; for (const path of ["docs/desktop/releases/v"+v+".md","frontend/src/next/installed-release-notes/"+v+".txt"]) if(sha(path)!==process.env.APPROVED_NOTES_SHA256) throw Error("Canonical notes digest mismatch");'
           if ($LASTEXITCODE -ne 0) { throw 'Pinned release notes preflight failed' }
           $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json
+          if ($config.plugins.updater.dangerousInsecureTransportProtocol) { throw 'Production transport must require HTTPS' }
           $key = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($config.plugins.updater.pubkey))
           $lines = $key.TrimEnd() -split '\r?\n'
           if ($lines.Count -ne 2 -or !$lines[0].StartsWith('untrusted comment:')) { throw 'Invalid public pin' }
@@ -175,7 +203,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($name in @('TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
-                               'VAULTOR_QUALIFICATION_UPDATE_PORT','VAULTOR_VERIFY_PUBLIC_FEED')) {
+                               'VAULTOR_QUALIFICATION_UPDATE_PORT','VAULTOR_VERIFY_DISPOSABLE_0320','VAULTOR_VERIFY_PUBLIC_FEED')) {
             if (Test-Path "Env:$name") { throw 'Unexpected signing or updater input in qualification' }
           }
           node next/scripts/stage-windows-release.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION | Out-Null
@@ -191,11 +219,13 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
           $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
-          $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
-          $qualificationExit = $LASTEXITCODE
-          $qualification | Where-Object { $_.StartsWith('Installed ') } | Write-Output
-          if ($qualificationExit -ne 0) { throw 'Exact installer qualification failed' }
+          $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
+          $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
+          $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
+            'Installed Highlights and Trash: Dark geometry, narrow viewport, menu and keyboard, cancelled and confirmed drag, full restart and Restore, exact linked original bytes.',
+            'Installed Windows host preserved its TLS identity and scoped read-only grant across a full app restart.',
             'Installed editor conversion: explicit and visually wrapped lines, preserved marks and prose, Undo/Redo, pointer conversion, durable reopen, boundary join and checked-state confirmation focus.',
             'Installed rich conversion: both entry points, one Undo each, exact saved marks after restart, and the second shared-ID UTF-16 Highlights occurrence.',
             'Installed structured conversion: marked Unicode case change, confirmed exact code whitespace, explicit table preview and padding, quoted TSV and one Undo.'
@@ -206,7 +236,7 @@ jobs:
           $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
           $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
           $preservation = @($receipts | Where-Object { $_.predecessor -ceq 'fresh' })
-          if ($notes.Count -ne 1 -or $preservation.Count -ne 1) { throw 'Required qualification receipts missing or ambiguous' }
+          if ($notes.Count -ne 1 -or $preservation.Count -ne 1) { throw 'Required receipts missing or ambiguous' }
           foreach ($item in @($notes[0], $preservation[0])) {
             if ($item.sourceCommit -cne $env:SOURCE_SHA -or $item.version -cne $env:CANDIDATE_VERSION -or
                 $item.installerSHA256 -cne $env:INSTALLER_SHA256) { throw 'Qualification receipt identity mismatch' }
@@ -217,11 +247,11 @@ jobs:
 
           $installed = Join-Path $env:LOCALAPPDATA 'Vaultor Next/vaultor-next.exe'
           $uninstall = Join-Path $env:LOCALAPPDATA 'Vaultor Next/uninstall.exe'
-          $probeInstaller = Join-Path $fixture 'first.exe'
-          if ((Get-FileHash -LiteralPath $probeInstaller -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA256 -or
+          $probe = Join-Path $fixture 'first.exe'
+          if ((Get-FileHash -LiteralPath $probe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:INSTALLER_SHA256 -or
               (Test-Path -LiteralPath $installed)) { throw 'Exact-pin reinstall preconditions failed' }
           try {
-            $process = Start-Process -FilePath $probeInstaller -ArgumentList '/S' -PassThru
+            $process = Start-Process -FilePath $probe -ArgumentList '/S' -PassThru
             if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Exact-pin reinstall timed out' }
             if ($process.ExitCode -ne 0) { throw 'Exact-pin reinstall failed' }
             $evidence = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256 $env:IMAGE_SHA256 . $installed (Join-Path $staged $installer)
@@ -244,6 +274,8 @@ jobs:
           $report | Add-Member -NotePropertyName installedEditorConversion -NotePropertyValue $true
           $report | Add-Member -NotePropertyName installedRichConversionHighlights -NotePropertyValue $true
           $report | Add-Member -NotePropertyName installedStructuredConversion -NotePropertyValue $true
+          $report | Add-Member -NotePropertyName installedHighlightsTrash -NotePropertyValue $true
+          $report | Add-Member -NotePropertyName installedHostGrantPreservation -NotePropertyValue $true
           $report | Add-Member -NotePropertyName installedImageSHA256 -NotePropertyValue $env:IMAGE_SHA256
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
@@ -258,6 +290,7 @@ jobs:
           $digests.GetEnumerator() | ForEach-Object { "$($_.Value)  $($_.Key)" } | Set-Content -LiteralPath $sums -Encoding utf8NoBOM
           $digests['SHA256SUMS'] = (Get-FileHash -LiteralPath $sums -Algorithm SHA256).Hash.ToLowerInvariant()
           $digests | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') -Encoding utf8NoBOM
+          $required | Write-Output
           Write-Output ($report | ConvertTo-Json -Depth 8 -Compress)
 
       - name: Attach qualified files to the existing draft
