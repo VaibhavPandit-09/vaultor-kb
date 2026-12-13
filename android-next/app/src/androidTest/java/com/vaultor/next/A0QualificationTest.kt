@@ -17,6 +17,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.vaultor.next.gateway.LocalWorkspaceGateway
+import com.vaultor.next.gateway.ResourceFilter
+import com.vaultor.next.gateway.SaveOutcome
 import com.vaultor.next.hosting.VaultorHostService
 import com.vaultor.next.linked.SafProbe
 import com.vaultor.next.nativebridge.VaultorRust
@@ -42,6 +45,29 @@ import javax.net.ssl.TrustManagerFactory
 class A0QualificationTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun localSearchReturnsReadableAtomicityExcerpt() {
+        val dir = File(context.cacheDir, "r2-search-${UUID.randomUUID()}")
+        val gateway = LocalWorkspaceGateway(dir)
+        try {
+            gateway.createLocalWorkspace("Search fixture")
+            val note = gateway.createNote("Transactions", null)
+            val body = JSONObject("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"😀 Atomicity protects a transaction. Atomicity is essential."}]}]}""")
+            val saved = gateway.saveNote(note.id, note.revision, UUID.randomUUID().toString(), 1,
+                UUID.randomUUID().toString(), note.title, body)
+            assertTrue(saved is SaveOutcome.Saved)
+            val result = gateway.listNotes(ResourceFilter(query = "atomicity")).single()
+            val excerpt = requireNotNull(result.snippet)
+            assertEquals(note.id, result.id)
+            assertTrue(excerpt.text.contains("protects a transaction"))
+            assertEquals(listOf("Atomicity", "Atomicity"), excerpt.matches.map { excerpt.text.substring(it) })
+            assertTrue(gateway.listNotes(ResourceFilter(query = "unmatched")).isEmpty())
+        } finally {
+            gateway.close()
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun a0_s1_rust_sqlite_workspace_roundtrip_and_fts5() {

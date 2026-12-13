@@ -1562,3 +1562,7 @@ Host JVM tests cover out-of-order parents, invalid forests, destination collisio
 ### 2026-12-13 — UI-R2 root navigation and workspace scope
 
 Home, Library and Highlights render the destination header inside the same animated scene as their contents. Hosted queue badges match the workspace and host. Settings keeps workspace controls in its workspace section. Library keeps creation in the header actions, labels Filters, and preserves applied filters when the view changes. Highlights cancels superseded queries and clears workspace-specific state on a scope change. No shared API changes. Experimental Help still describes the same destinations and operations. Native motion, screen-reader behavior and large text require runtime qualification.
+
+### 2026-12-13 — Android Next hosted qualification workflow
+
+Pushes to `codex/vaultor-android-next` run a branch-scoped GitHub-hosted job. It records the checked-out SHA, builds the x86_64 JNI library and debug app and test APKs, then runs focused instrumentation on a fresh API 36 emulator when the runner exposes accessible KVM. The workflow retains raw build output and Android test reports for seven days. It uses the repository’s test signer and uploads reports and APK digests. Experimental Help and the production catalogue have no workflow-related changes.
