@@ -13,10 +13,10 @@ from threading import Lock
 import ssl
 
 REPO = "VaibhavPandit-09/vaultor-kb"
-VERSION = "0.29.4"
+VERSION = "0.30.0"
 INSTALLER = f"Vaultor-Next-{VERSION}-windows-x64-setup.exe"
 MANIFEST = "vaultor-next-windows-update.json"
-NOTES_HASH = "0f72f21f4b70080c858e5884fa4e68e2d8c023c11d76a38da03cbde9aac6e5ef"
+NOTES_HASH = "3f330e75fea6064becc0da7a7ee153dfafe6d0360821a1ac5ebbcac9e0862ff3"
 DOWNLOAD = f"/{REPO}/releases/download/v{VERSION}/"
 
 
