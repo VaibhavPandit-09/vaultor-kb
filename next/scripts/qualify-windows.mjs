@@ -455,7 +455,11 @@ if (process.env.VAULTOR_VERIFY_UNSIGNED_EMPTY_TRASH === 'true') {
   const empty = button('Empty Trash…');
   const click = name => eventually(()=>app.evaluate(`(()=>{const b=${button(name)};if(!b)return false;b.click();return true})()`),name);
   const key = async (key,windowsVirtualKeyCode,modifiers=0) => {
-    for (const type of ['rawKeyDown','keyUp']) await app.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode,modifiers});
+    const event = {key,code:key,windowsVirtualKeyCode,modifiers};
+    await app.send('Input.dispatchKeyEvent',key==='Enter'
+      ? {...event,type:'keyDown',text:'\r',unmodifiedText:'\r'}
+      : {...event,type:'rawKeyDown'});
+    await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
   };
   const row = JSON.stringify(`[data-row-open="${note.id}"]`);
   const style = target => app.evaluate(`(()=>{
