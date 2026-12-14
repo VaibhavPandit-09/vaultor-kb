@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '69d5deb40db5923c536a4da8219cb3514ae9f1a0' &&
+      github.event.before == '8b558b1899576c44e9991463434a1fc0ca50eab1' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -31,7 +31,7 @@ jobs:
     env:
       SOURCE_SHA: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
       TOOLING_SHA: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
-      REVIEWED_HARNESS_SHA256: 'f60c13134f323e3c1c9eec1a8253764000030876f930963123a7699efc31b537'
+      REVIEWED_HARNESS_SHA256: '1dc35909c91c75f00fd1fa565b0047137f5c8383a58f618edbe88ea24f4b821e'
       CANDIDATE_VERSION: '0.32.5'
       APPROVED_DRAFT_ID: '481574554'
       APPROVED_NOTES_SHA256: 'eab3cd551240bf1b856357fd486a7f3c9cdb94be63155d3867c5b49b592f8b4a'

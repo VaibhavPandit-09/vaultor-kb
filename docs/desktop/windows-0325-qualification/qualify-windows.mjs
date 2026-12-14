@@ -462,7 +462,16 @@ if (process.env.VAULTOR_EDITOR_PROBE_URL) {
   await verifyTitlebar({request,evaluate,send,eventually});
   await evaluate(`window.__TAURI_INTERNALS__.invoke('plugin:window|set_size',{label:'main',value:{Logical:{width:${width},height:${height}}}})`);
   console.log(JSON.stringify({installedTitlebar:true,sourceCommit,version:expectedVersion,installerSHA256:expectedInstallerHash}));
+  // The titlebar scenario opens a note. Clear its restored session before Library-only scenarios.
+  const visibleLibrary="Boolean(document.querySelector('.next-library[aria-busy=false]')?.getClientRects().length)";
+  assert.equal(await evaluate(visibleLibrary),false,'Titlebar setup must leave its note editor active');
+  const back="document.querySelector('button[aria-label=\"Return to Library\"]')";
+  await eventually(()=>evaluate(`Boolean(${back}?.getClientRects().length)`),'visible Return to Library after titlebar');
+  await evaluate(`${back}.click()`);
+  await eventually(()=>evaluate(visibleLibrary),'Library visible and idle before saving fixture session');
   await restart();
+  await eventually(()=>evaluate(visibleLibrary),'Library visible and idle after restoring fixture session');
+  console.log(JSON.stringify({titlebarLibraryHandoff:true,visibleBeforeReset:false,visibleBeforeRestart:true,visibleAfterRestart:true}));
 }
 if (verifyDisposable32) {
   assert.equal(await app.invoke('stage_next_update'),null,'Equal version must not offer a reinstall');
