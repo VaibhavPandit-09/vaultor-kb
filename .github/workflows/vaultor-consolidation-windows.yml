@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'b78ce3890a1f906581e7c98511b6e70dc2b99cb7' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'e541ab204c7ee7fa6329c7980a972b5ba9cc2ac1' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -45,8 +45,8 @@ jobs:
           $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
           python "$scripts/integrate-backup.py" $base $harness
           if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
-          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-markdown-portability.mjs").Path).AbsoluteUri
+          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-markdown-inventory.mjs").Path).AbsoluteUri
           npm.cmd ci --prefix frontend --ignore-scripts
           if ($LASTEXITCODE -ne 0) { throw "Independent Markdown parser install failed" }
           node $harness fresh $fixture $sha 0.32.5 $pin
-          if ($LASTEXITCODE -ne 0) { throw 'Installed backup qualification failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Markdown portability check failed' }
