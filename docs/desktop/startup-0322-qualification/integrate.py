@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 text = Path(sys.argv[1]).read_text()
+text = '\n'.join(line for line in text.splitlines() if not line.startswith('import ') or " from './" not in line or 'qualificationIdentity' in line) + '\n'
 anchor = "const collection = await request({kind:'createCollection',name:'Retain this collection',parentId:null});"
 assert text.count(anchor) == 1
 body = """
