@@ -1,4 +1,4 @@
-name: Unsigned Windows Empty Trash qualification
+name: Unsigned Windows Library keyboard qualification
 
 on:
   push:
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   disposable-pin-proof:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'e76bae167f8834069fa38adc84f951b4de1b8dd3' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'd132773b5823075fe173afae313646aca8b2da76' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:
@@ -61,7 +61,7 @@ jobs:
           Copy-Item -LiteralPath $installer -Destination (Join-Path $fixture 'first.exe')
           @{version='0.32.0'; tag='v0.32.0'; installer=$name; sha256=$digest; sourceCommit=$source} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
-          $env:VAULTOR_VERIFY_UNSIGNED_EMPTY_TRASH = 'true'
+          $env:VAULTOR_VERIFY_UNSIGNED_LIBRARY_MENU = 'true'
           Write-Output "Unsigned installer SHA-256: $digest; source: $source"
           node next/scripts/qualify-windows.mjs fresh $fixture $digest 0.32.0 $source
-          if ($LASTEXITCODE -ne 0) { throw 'Unsigned installed Empty Trash qualification failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Unsigned installed Library keyboard qualification failed' }

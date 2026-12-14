@@ -442,6 +442,79 @@ assert.equal(normalize(snapshot.path), normalize(workspacePath));
 assert.equal((await request({kind:'list',collection:null})).items.length,0);
 assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 console.log('Started the installed Next fixture with a fresh production-layout workspace.');
+if (process.env.VAULTOR_VERIFY_UNSIGNED_LIBRARY_MENU === 'true') {
+  const note = await request({kind:'createNote',title:'Library keyboard sentinel',collection:null});
+  await request({kind:'createNote',title:'Second Library note',collection:null});
+  const row = `document.querySelector(${JSON.stringify(`[data-row-open="${note.id}"]`)})`;
+  const button = name => `[...document.querySelectorAll('button')].find(b=>b.getClientRects().length &&
+    b.getAttribute('aria-label')===${JSON.stringify(name)})`;
+  const menu = 'document.querySelector("[role=menu]")';
+  const more = button('Library actions');
+  const editors = 'document.querySelector(".next-panes").dataset.count';
+  const key = async (key,code,windowsVirtualKeyCode,text) => {
+    const event={key,code,windowsVirtualKeyCode};
+    await app.send('Input.dispatchKeyEvent',text?{...event,type:'keyDown',text,unmodifiedText:text}:{...event,type:'rawKeyDown'});
+    await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
+  };
+  const enter=()=>key('Enter','Enter',13,'\r');
+  const space=()=>key(' ','Space',32,' ');
+  const escape=()=>key('Escape','Escape',27);
+  const focus=async expr=>{
+    await eventually(()=>app.evaluate(`Boolean(${expr}?.getClientRects().length)`),'visible keyboard target');
+    await app.evaluate(`${expr}.focus();true`);
+    await eventually(()=>app.evaluate(`document.activeElement===${expr}`),'keyboard target focused');
+  };
+  const openMenu=()=>eventually(()=>app.evaluate(`Boolean(${menu}?.contains(document.activeElement))`),'menu open and focused');
+  const closeMenu=async expr=>{
+    await escape();
+    await eventually(()=>app.evaluate(`!${menu} && document.activeElement===${expr}`),'Escape restored opener focus');
+  };
+  try {
+    for (const destination of ['Trash','Library']) {
+      await eventually(()=>app.evaluate(`(()=>{const b=[...document.querySelectorAll('button.sidebar-nav')].find(e=>e.textContent.trim()===${JSON.stringify(destination)});if(!b)return false;b.click();return true})()`),destination);
+    }
+    await focus(row);
+    for (const activate of [enter,space]) {
+      await focus(more);
+      await activate();
+      await openMenu();
+      assert.equal(await app.evaluate(editors),'0','Library More must not open the previously focused note');
+      await closeMenu(more);
+    }
+    const checkbox='document.querySelector(\'input[aria-label="Select Library keyboard sentinel"]\')';
+    await focus(checkbox);
+    const selected=await app.evaluate(`${checkbox}.checked`);
+    await space();
+    await eventually(()=>app.evaluate(`${checkbox}.checked===${!selected}`),'checkbox Space toggles selection');
+    await focus(row);
+    await enter();
+    await eventually(()=>app.evaluate(`${editors}==="1"`),'row Enter opens its note');
+    await app.send('Emulation.setDeviceMetricsOverride',{width:1170,height:830,deviceScaleFactor:1,mobile:false});
+    await app.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    await focus(button('Organize note'));
+    await enter();
+    await openMenu();
+    await app.evaluate(`[...${menu}.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.includes('Open beside')).click()`);
+    const opener=`[...document.querySelectorAll('button[aria-label="Organize note"]')].filter(b=>b.getClientRects().length)[1]`;
+    await focus(opener);
+    await enter();
+    await openMenu();
+    const geometry=await app.evaluate(`(()=>{const a=${opener}.getBoundingClientRect(),b=${menu}.getBoundingClientRect();
+      return {width:innerWidth,pane:${opener}.closest('.next-pane').getBoundingClientRect().width,
+        inside:b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,
+        anchorDelta:Math.min(Math.abs(b.left-a.left),Math.abs(b.right-a.right)),
+        reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};})()`);
+    assert(geometry.inside&&geometry.anchorDelta<=12&&geometry.pane<500&&geometry.reduced,JSON.stringify(geometry));
+    await closeMenu(opener);
+    console.log(JSON.stringify({unsignedLibraryMenu:true,sourceCommit,installerSHA256:expectedInstallerHash,
+      moreEnterAndSpace:true,previousRowStayedClosed:true,checkboxSpace:true,rowEnter:true,escapeRestoredFocus:true,geometry}));
+  } finally {
+    await quitNext();
+    await uninstallNext();
+  }
+  process.exit(0);
+}
+
 if (process.env.VAULTOR_VERIFY_UNSIGNED_EMPTY_TRASH === 'true') {
   const note = await request({kind:'createNote',title:'Unsigned Trash sentinel',collection:null});
   await request({kind:'organization',request:{op:'trash',ids:[note.id],restore:false}});
