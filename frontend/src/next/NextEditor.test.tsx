@@ -424,6 +424,39 @@ it('converts only touched list items and protects multiline content, nesting and
  view.unmount();
 });
 
+it('leaves the next numbered item untouched when the selection ends at its first character',async()=>{
+ const text=(value:string)=>({type:'text',text:value});
+ const paragraph=(...content:JSONContent[])=>({type:'paragraph',content});
+ const item=(...content:JSONContent[])=>({type:'listItem',content});
+ const marked={...text('marked second line'),marks:[
+  {type:'link',attrs:{href:'https://example.invalid'}},{type:'highlight',attrs:{id:'scope-mark',color:'green'}},
+  {type:'textStyle',attrs:{color:'red'}},
+ ]};
+ const nested={type:'bulletList',content:[item(paragraph(text('nested child')))]};
+ const {view,editor,select,menu}=await mountConversionFixture({type:'doc',content:[
+  {type:'orderedList',attrs:{start:7},content:[item(paragraph(text('before'))),
+   item(paragraph(text('first line'),{type:'hardBreak'},marked),nested),item(paragraph(text('untouched')))]},
+ ]});
+ const before=editor.getJSON();
+ let from=0,to=0;
+ editor.state.doc.descendants((node,pos)=>{if(node.text==='first line')from=pos+3;if(node.text==='untouched')to=pos;});
+ select(from,to);
+ const selected=editor.state.doc.textBetween(from,to);
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Bulleted list'}));
+ const result=editor.state.doc;
+ expect(result.content.content.slice(3).map(node=>node.toJSON())).toEqual(before.content?.slice(1));
+ const [prefix,converted,suffix]=result.content.content;
+ expect([prefix.type.name,converted.type.name,suffix.type.name]).toEqual(['orderedList','bulletList','orderedList']);
+ expect([prefix.attrs.start,suffix.attrs.start]).toEqual([7,9]);
+ expect(suffix.firstChild?.textContent).toBe('untouched');
+ expect(converted.firstChild?.toJSON()).toEqual(before.content?.[0].content?.[1]);
+ expect(result.textBetween(editor.state.selection.from,editor.state.selection.to)).toBe(selected);
+ act(()=>editor.commands.undo());
+ expect(editor.getJSON()).toEqual(before);
+ expect(editor.can().undo()).toBe(false);
+ view.unmount();
+});
+
 it('handles partial paragraphs, ignores blank selected lines and rejects mixed containers',async()=>{
  const p=(text:string)=>({type:'paragraph',content:text?[{type:'text',text}]:[]});
  const {view,editor,select,menu}=await mountConversionFixture({type:'doc',content:[p('Keep one'),p(''),p('two end')]});
@@ -434,7 +467,15 @@ it('handles partial paragraphs, ignores blank selected lines and rejects mixed c
  expect(editor.state.doc.child(1).content.content.map(item=>item.textContent)).toEqual(['one','two']);
  expect(editor.state.doc.child(2).textContent).toBe(' end');
  select(2,editor.state.doc.content.size-2);
- expect((await menu()).getByRole('menuitem',{name:'Numbered list'})).toHaveProperty('disabled',true);
+ const beforeRejected=editor.getJSON();
+ const updates=vi.fn();
+ editor.on('update',updates);
+ const rejected=(await menu()).getByRole('menuitem',{name:'Numbered list'});
+ expect(rejected).toHaveProperty('disabled',true);
+ fireEvent.click(rejected);
+ expect(editor.getJSON()).toEqual(beforeRejected);
+ expect(updates).not.toHaveBeenCalled();
+ editor.off('update',updates);
  view.unmount();
 });
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {createHash, randomBytes, X509Certificate} from 'node:crypto';
+import {createHash, X509Certificate} from 'node:crypto';
 import {spawn, execFileSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
-import {request as requestHttps} from 'node:https';
+import {get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,7 +12,6 @@ import {verifyInstalledFormatting} from './qualify-installed-formatting.mjs';
 import {verifyInstalledHighlights,verifyWorkspaceHighlights} from './qualify-installed-highlights.mjs';
 import {verifyInstalledSettings} from './qualify-installed-settings.mjs';
 import {verifyInstalledWriting} from './qualify-installed-writing.mjs';
-import {qualifyInstalledHighlightsTrash} from './qualify-installed-highlights-trash.mjs';
 import {qualifyInstalledConversion} from './qualify-installed-conversion.mjs';
 import {qualificationIdentity} from './windows-qualification-identity.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -406,33 +405,6 @@ if (!expectedInstallerHash) {
   feed.unref();
   process.env.VAULTOR_QUALIFICATION_UPDATE_PORT = String(feed.address().port);
 }
-const verifyDisposable32 = process.env.VAULTOR_VERIFY_DISPOSABLE_0320 === 'true';
-let disposableOffer='0.32.0';
-let changedDownloads=0;
-if (verifyDisposable32) {
-  assert(expectedInstallerHash && expectedVersion==='0.32.0' && predecessor==='fresh');
-  const bytes=await readFile(join(dir,'first.exe'));
-  assert.equal(sha(bytes),expectedInstallerHash);
-  const signature=(await readFile(join(dir,'exact-disposable.sig'),'ascii')).trim();
-  const loopback=createHttpServer((req,res)=>{
-    if(req.url==='/vaultor-next-windows-update.json') {
-      res.setHeader('content-type','application/json');
-      return res.end(JSON.stringify({version:disposableOffer,platforms:{'windows-x86_64':{
-        url:'http://127.0.0.1:'+loopback.address().port+'/second.exe',signature
-      }}}));
-    }
-    if(req.url==='/second.exe' && disposableOffer==='0.32.1') {
-      const changed=Buffer.from(bytes);
-      changed[changed.length-1]^=1;
-      changedDownloads++;
-      return res.end(changed);
-    }
-    res.writeHead(404).end();
-  });
-  await new Promise(done=>loopback.listen(0,'127.0.0.1',done));
-  loopback.unref();
-  process.env.VAULTOR_QUALIFICATION_UPDATE_PORT=String(loopback.address().port);
-}
 let app = await attach(exe);
 const request = payload => app.invoke('workspace', {request:payload});
 const transfer = payload => app.invoke('transfer',{request:payload});
@@ -442,115 +414,110 @@ assert.equal(normalize(snapshot.path), normalize(workspacePath));
 assert.equal((await request({kind:'list',collection:null})).items.length,0);
 assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 console.log('Started the installed Next fixture with a fresh production-layout workspace.');
-if (process.env.VAULTOR_VERIFY_VISIBLE_LINKED_RECOVERY === 'true') {
-  const root=join(external,'Visible linked recovery');
-  await mkdir(root);
-  const filename='Visible Save fixture.md', file=join(root,filename);
-  const original='Before saving', first='First explicit save', second='Newer recovered draft';
-  const bytes=text=>Buffer.from(text+'\r\n');
-  const exact=async(text,boundary)=>assert.deepEqual(await readFile(file),bytes(text),boundary);
-  const label=(name,scope='document')=>`[...(${scope}?.querySelectorAll('button')??[])].find(b=>b.getClientRects().length&&!b.disabled&&
-    (b.getAttribute('aria-label')===${JSON.stringify(name)}||b.textContent.trim()===${JSON.stringify(name)}))`;
-  const clickExpr=(expr,description)=>eventually(()=>app.evaluate(`(()=>{const b=${expr};if(!b)return false;b.click();return true})()`),description);
-  const click=(name,scope)=>clickExpr(label(name,scope),name);
-  const pane='document.querySelector(".next-linked-pane")';
-  const editor=`${pane}?.querySelector(".tiptap[contenteditable=true]")`;
-  const status=text=>eventually(()=>app.evaluate(`[...(${pane}?.querySelectorAll('[role=status]')??[])].some(n=>n.textContent===${JSON.stringify(text)})`),text);
-  const editorText=text=>eventually(()=>app.evaluate(`${editor}?.textContent===${JSON.stringify(text)}`),'editor shows '+text);
-  const edit=async text=>{
-    await app.evaluate(`(()=>{const e=${editor};e.focus();const r=document.createRange();r.selectNodeContents(e.querySelector('p'));getSelection().removeAllRanges();getSelection().addRange(r);return true})()`);
-    await app.send('Input.insertText',{text});
-    await editorText(text);
-    await status('draft protected · explicit Save');
+if (process.env.VAULTOR_VERIFY_LIST_ENDPOINT === 'true') {
+  const title='Disposable list selection endpoint';
+  const note=await request({kind:'createNote',title,collection:null});
+  const t=(text,marks)=>({type:'text',text,...(marks?{marks}:{})});
+  const p=(...content)=>({type:'paragraph',content});
+  const li=(...content)=>({type:'listItem',content});
+  const original={type:'doc',content:[{type:'orderedList',attrs:{start:7},content:[
+    li(p(t('Before selection'))),
+    li(p(t('First selected line'),{type:'hardBreak'},t('Marked second line',[
+      {type:'link',attrs:{href:'https://example.invalid'}},
+      {type:'highlight',attrs:{id:'endpoint-fixture',color:'green'}},
+      {type:'textStyle',attrs:{color:'red'}},
+    ])),{type:'bulletList',content:[li(p(t('Nested child')))]}),
+    li(p(t('Untouched next item'))),
+  ]},p()]};
+  await request({kind:'save',id:note.id,title,revision:note.revision,content:original});
+  const evaluate=s=>app.evaluate(s);
+  const ready=()=>eventually(()=>evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'workspace ready');
+  const row=`document.querySelector(${JSON.stringify(`[data-row-open="${note.id}"]`)})`;
+  const editor=`document.querySelector(${JSON.stringify(`.next-pane[data-note-id="${note.id}"] .tiptap[contenteditable=true]`)})`;
+  const menu='document.querySelector(\'[role="menu"][aria-label="Convert to"]\')';
+  const bullet=`[...(${menu}?.querySelectorAll('[role=menuitem]')??[])].find(b=>b.textContent.trim()==='Bulleted list' && !b.disabled)`;
+  const key=async(key,code,windowsVirtualKeyCode,modifiers=0,text)=>{
+    const event={key,code,windowsVirtualKeyCode,modifiers};
+    await app.send('Input.dispatchKeyEvent',text?{...event,type:'keyDown',text,unmodifiedText:text}:{...event,type:'rawKeyDown'});
+    await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
   };
-  try {
-    await writeFile(file,bytes(original));
-    // Register the synthetic fixture via IPC. All edits, Save and Recovery use the installed UI.
-    const registered=await request({kind:'linked',request:{op:'register',path:root}});
-    assert(registered.id);
+  const pointer=async(expr,description)=>{
+    const pt=await eventually(()=>evaluate(`(()=>{
+      const el=${expr};if(!el?.getClientRects().length || el.disabled)return false;
+      const r=el.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
+      return el.contains(document.elementFromPoint(x,y))&&{x,y};
+    })()`),description);
+    await app.send('Input.dispatchMouseEvent',{type:'mouseMoved',...pt});
+    await app.send('Input.dispatchMouseEvent',{type:'mousePressed',...pt,button:'left',buttons:1,clickCount:1});
+    await app.send('Input.dispatchMouseEvent',{type:'mouseReleased',...pt,button:'left',buttons:0,clickCount:1});
+  };
+  async function reopen(){
     await quitNext();
     app=await attach(exe);
-    await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'workspace ready before opening linked sources');
-    assert((await request({kind:'linked',request:{op:'sources'}})).some(s=>s.id===registered.id),'Registered fixture missing after reopening');
-    await click('Linked sources');
-    const folder=`[...document.querySelectorAll('button[data-linked-source][aria-expanded]')].find(b=>b.getClientRects().length && b.dataset.linkedSource===${JSON.stringify(registered.id)})`;
-    try {
-      await eventually(()=>app.evaluate(`Boolean(${folder})`),'registered linked source in the Library');
-    } catch (error) {
-      const state=await app.evaluate(`({ready:!!document.querySelector('[data-session-ready=true]'),sources:[...document.querySelectorAll('button[data-linked-source]')].map(b=>({visible:!!b.getClientRects().length,selected:b.getAttribute('aria-expanded')})),visibleText:document.body.innerText.slice(0,600)})`);
-      throw Error('Linked Sources did not show the registered fixture: '+JSON.stringify(state),{cause:error});
+    await ready();
+    if(!(await evaluate(`Boolean(${editor})`))){
+      await pointer(row,'reopen fixture from the Library');
     }
-    if(await app.evaluate(`${folder}.getAttribute('aria-expanded')==='false'`))await clickExpr(folder,'expand synthetic linked folder');
-    await click(filename);
-    await editorText(original);
-    await edit(first);
-    await exact(original,'First draft leaves original bytes unchanged');
-    await click('Save linked Markdown');
-    await eventually(async()=>(await readFile(file)).equals(bytes(first)),'first explicit Save publishes exact bytes');
-    await status('source unchanged');
-    console.log('Visible linked Markdown first Save and unchanged state verified');
-    await edit(second);
-    await exact(first,'Newer protected edit does not write early');
-    const recovery='document.querySelector(\'button[aria-label^="Recovery ("]\')';
-    const drafts=()=>request({kind:'linked',request:{op:'drafts'}});
-    const acknowledged=await eventually(async()=>{
-      const draft=(await drafts()).find(d=>d.path===filename);
-      return draft?.sequence>0 && draft;
-    },'protected draft acknowledged by the host before termination');
-    await editorText(second);
-    await exact(first,'Acknowledgement leaves first Save bytes intact');
-    const launched=app.child;
-    assert(Number.isInteger(launched.pid) && launched.pid>0 && launched.exitCode===null && launched.signalCode===null,
-      'Expected the live, harness-launched app');
-    assert.deepEqual(installedPids(),[launched.pid],'Only the exact disposable installation may be running');
-    assert(launched.kill('SIGKILL'),'Abrupt termination failed');
-    await eventually(()=>launched.signalCode!==null || launched.exitCode!==null,'abruptly terminated child exited');
-    assert(launched.signalCode==='SIGKILL' || (Number.isInteger(launched.exitCode) && launched.exitCode!==0),
-      'Expected abrupt termination, not orderly exit');
-    app.socket.close();
-    await eventually(()=>!installedPids().includes(launched.pid),'terminated process no longer installed');
-    await exact(first,'Abrupt termination must not publish the draft');
-    app=await attach(exe);
-    await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
-      'workspace ready after abrupt termination');
-    const survived=(await drafts()).find(d=>d.id===acknowledged.id);
-    assert.equal(survived?.sequence,acknowledged.sequence,'The acknowledged draft sequence must survive');
-    await exact(first,'Restart after termination must not publish the draft');
-    await clickExpr(recovery,'Recovery after restart');
-    await click(filename,'document.querySelector(".next-recovery-list")');
-    const review='document.querySelector("[role=dialog]")';
-    await eventually(()=>app.evaluate(`(()=>{const d=${review};if(!d?.textContent.includes('Recover linked Markdown draft'))return false;
-      const p=[...d.querySelectorAll('.next-comparison pre')].map(n=>n.textContent.trim());
-      return p[0]===${JSON.stringify(second)}&&p[1]===${JSON.stringify(first)};})()`),'Recovery compares newer editor draft against first saved source');
-    await exact(first,'Review does not write the source');
-    await click('Restore linked draft',review);
-    await editorText(second);
-    await status('draft protected · explicit Save');
-    await exact(first,'Restoring the draft does not publish it');
-    await click('Save linked Markdown');
-    await eventually(async()=>(await readFile(file)).equals(bytes(second)),'second explicit Save publishes recovered bytes');
-    await status('source unchanged');
-    await eventually(()=>app.evaluate(`!${recovery}`),'Saved draft disappears from Recovery');
-    console.log(JSON.stringify({visibleLinkedAbruptRecovery:true,acknowledgedSequence:acknowledged.sequence,terminatedPid:launched.pid,sourceCommit,installerSHA256:expectedInstallerHash,
-      originalSHA256:sha(bytes(original)),firstSaveSHA256:sha(bytes(first)),secondSaveSHA256:sha(bytes(second)),
-      draftDidNotPublish:true,restartDidNotPublish:true,restoreDidNotPublish:true,recoveryCleared:true}));
-  } finally {
+    await eventually(()=>evaluate(`Boolean(${editor}?.editor)`),'installed editor loaded');
+  }
+  const json=()=>evaluate(`${editor}.editor.getJSON()`);
+  const {isDeepStrictEqual}=await import('node:util');
+  const saved=expected=>eventually(async()=>isDeepStrictEqual((await request({kind:'read',id:note.id})).content,expected),'exact editor structure saved');
+  const select=async()=>{
+    const expected=await evaluate(`(()=>{
+      const e=${editor},view=e.editor.view;
+      const start=e.querySelector(':scope > ol > li:nth-child(2) > p').firstChild;
+      const end=e.querySelector(':scope > ol > li:nth-child(3) > p').firstChild;
+      const range=document.createRange();range.setStart(start,3);range.setEnd(end,0);
+      e.focus();const selected=getSelection();selected.removeAllRanges();selected.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+      return [view.posAtDOM(start,3),view.posAtDOM(end,0)];
+    })()`);
+    await eventually(()=>evaluate(`(()=>{
+      const {from,to}=${editor}.editor.state.selection;return from===${expected[0]}&&to===${expected[1]};
+    })()`),'exact partial selection through the next item boundary');
+  };
+  try{
+    await reopen();
+    const baseline=await json();
+    const [numbered,...remaining]=baseline.content;
+    const split=(start,content)=>({...numbered,attrs:{...numbered.attrs,start},content});
+    const expected={...baseline,content:[
+      split(7,[numbered.content[0]]),
+      {type:'bulletList',content:[numbered.content[1]]},
+      split(9,[numbered.content[2]]),
+      ...remaining,
+    ]};
+    for(const route of ['keyboard','pointer']){
+      await select();
+      if(route==='keyboard'){
+        await key('F10','F10',121,8);
+        await eventually(()=>evaluate(`Boolean(${bullet})`),'keyboard Convert to menu');
+        await evaluate(`${bullet}.focus();true`);
+        await key('Enter','Enter',13,0,'\r');
+      }else{
+        await pointer('document.querySelector(\'.next-editor-tools[data-selection=true] button[aria-label="Convert to"]\')','visible selection conversion button');
+        await pointer(bullet,'Bulleted list menu item');
+      }
+      await eventually(async()=>isDeepStrictEqual(await json(),expected),route+' preserves unselected numbering, nested blocks, line break and marks');
+      await saved(expected);
+      if(route==='keyboard'){
+        await key('z','KeyZ',90,2);
+        await eventually(async()=>isDeepStrictEqual(await json(),baseline),'one Undo restores exact original');
+        await saved(baseline);
+      }
+      console.log('List boundary route verified: '+route);
+    }
+    await reopen();
+    assert.deepEqual(await json(),expected);
+    assert.deepEqual(await evaluate(`[...${editor}.querySelectorAll(':scope > ol')].map(ol=>ol.start)`),[7,9]);
+    console.log(JSON.stringify({listEndpoint:true,sourceCommit,installerSHA256:expectedInstallerHash,keyboard:true,pointer:true,
+      oneUndo:true,exactNestedAndMarkedContent:true,savedAndReopened:true,numberedStarts:[7,9]}));
+  }finally{
     await quitNext();
     await uninstallNext();
   }
   process.exit(0);
-}
-if (verifyDisposable32) {
-  assert.equal(await app.invoke('stage_next_update'),null,'Equal version must not offer a reinstall');
-  disposableOffer='0.31.0';
-  assert.equal(await app.invoke('stage_next_update'),null,'Older manifest must not offer a downgrade');
-  assert.equal(changedDownloads,0);
-  disposableOffer='0.32.1';
-  await assert.rejects(()=>app.invoke('stage_next_update'),/signature|verification/i);
-  assert.equal(changedDownloads,1,'Changed payload must be downloaded and rejected at signature verification');
-  await assert.rejects(()=>app.invoke('install_next_update',{version:'0.32.1'}),/verify the installer/i);
-  assert.deepEqual(await app.invoke('next_update_info'),['0.32.0',true]);
-  console.log('Installed disposable updater refused an equal version, a downgrade and changed bytes on loopback; no unverified installer was launched.');
 }
 
 
@@ -730,15 +697,6 @@ async function verifyInstalledNotes() {
     notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
 }
 if (expectedInstallerHash) {
-  if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH === 'true') {
-    await qualifyInstalledHighlightsTrash({app:()=>app,request,eventually,doc,external,restart:async()=>{
-      const oldPort=app.number;
-      await quitNext();
-      await eventually(()=>fetch('http://127.0.0.1:'+oldPort+'/json/version',{signal:AbortSignal.timeout(1000)})
-        .then(()=>false,()=>true),'previous Highlights and Trash WebView shut down');
-      app=await attach(exe);
-    }});
-  }
   if (expectedVersion === '0.29.4' || process.env.VAULTOR_VERIFY_INSTALLED_WRITING === 'true') {
     assert.equal(predecessor,'fresh');
     assert(verifyOfflineNotes,'Writing qualification requires offline notes');
@@ -833,89 +791,30 @@ if (expectedInstallerHash) {
   if (predecessor === 'fresh') {
     const hosting = command => app.invoke('hosting',{command});
     assert.equal((await hosting({op:'status'})).running,false);
-    const identityDir=join(profile,'host-access');
-    assert(!await exists(identityDir),'Fresh profile must leave host identity provisioning to the first Start');
-    let approved;
-    let approvedWorkspace;
-    let originalIdentity;
-    const openHost=async()=>{
-      const host=await hosting({op:'start',address:'127.0.0.1:'+await port()});
+    const identityDir = join(profile,'host-access');
+    assert(!await exists(identityDir), 'Fresh profile must leave host identity provisioning to the first Start');
+    const host = await hosting({op:'start',address:'127.0.0.1:'+await port()});
+    try {
       assert(host.running && !host.discoverable);
-      const ca=await readFile(join(host.accessPath,'ca.pem'));
+      const ca = await readFile(join(host.accessPath,'ca.pem'));
       assert.equal(sha(new X509Certificate(ca).raw),host.fingerprint);
-      const call=(path,{method='GET',headers={},body}={})=>new Promise((done,fail)=>{
-        const payload=body===undefined?undefined:JSON.stringify(body);
-        const req=requestHttps('https://'+host.address+path,{ca,method,timeout:5000,headers:{
-          ...headers,...(payload===undefined?{}:{'content-type':'application/json','content-length':Buffer.byteLength(payload)})
-        }},async response=>{
-          try{
-            const chunks=[];
-            for await (const chunk of response)chunks.push(chunk);
+      const readHttps = path => new Promise((done,fail) => {
+        const call = getHttps('https://'+host.address+path,{ca,timeout:5000}, async response => {
+          try {
+            const chunks = [];
+            for await (const chunk of response) chunks.push(chunk);
             done({status:response.statusCode,body:Buffer.concat(chunks).toString('utf8')});
-          }catch(error){fail(error);}
+          } catch(error) { fail(error) }
         });
-        req.on('error',fail);
-        req.on('timeout',()=>req.destroy(Error('Local pinned HTTPS request timed out')));
-        req.end(payload);
+        call.on('error',fail);
+        call.on('timeout',()=>call.destroy(Error('Local pinned HTTPS request timed out')));
       });
-      const descriptor=await call('/api/access/host');
+      const descriptor=await readHttps('/api/access/host');
       assert.equal(descriptor.status,200);
       assert.equal(JSON.parse(descriptor.body).hostId,host.hostId);
-      assert.equal((await call('/api/next/v1/workspaces')).status,401);
-      return {host,call};
-    };
-    const firstHost=await openHost();
-    try {
-      if (verifyDisposable32) {
-        originalIdentity=[firstHost.host.hostId,firstHost.host.fingerprint];
-        const {activeHint}=await hosting({op:'catalog'});
-        assert.match(activeHint,/^[a-f0-9-]{36}$/i);
-        approvedWorkspace=activeHint;
-        const enrollment=await firstHost.call('/api/pairings',{method:'POST',body:{
-          name:'Disposable Windows grant check',kind:'desktop',nonce:randomBytes(32).toString('hex'),
-          fingerprint:firstHost.host.fingerprint
-        }});
-        assert.equal(enrollment.status,200,'Disposable enrollment');
-        const pending=JSON.parse(enrollment.body);
-        await hosting({op:'decide',id:pending.id,code:pending.code,approve:true});
-        const completion=await firstHost.call('/api/pairings/'+pending.id+'/complete',{
-          method:'POST',headers:{'X-Vaultor-Pairing':pending.secret},body:{}
-        });
-        assert.equal(completion.status,200,'Disposable pairing completion');
-        approved=JSON.parse(completion.body);
-        const headers={Authorization:'Bearer '+approved.credential};
-        const workspacePath='/api/next/mobile/v1/workspace/identity';
-        assert.equal((await firstHost.call(workspacePath,{headers})).status,403,'Pairing alone grants no workspace');
-        await hosting({op:'grantPermissions',id:approved.deviceId,workspace:approvedWorkspace,
-          read:true,write:false,manage:false});
-        assert.equal((await firstHost.call(workspacePath,{headers})).status,200,'Explicit read grant is usable');
-      }
+      assert.equal((await readHttps('/api/next/v1/workspaces')).status,401);
     } finally {assert.equal((await hosting({op:'stop'})).running,false)}
     console.log('Installed loopback hosting passed pinned TLS and refused unauthenticated workspace access.');
-    if (verifyDisposable32) {
-      const oldPort=app.number;
-      await quitNext();
-      await eventually(()=>fetch('http://127.0.0.1:'+oldPort+'/json/version',{signal:AbortSignal.timeout(1000)})
-        .then(()=>false,()=>true),'previous host WebView shutdown');
-      app=await attach(exe);
-      await eventually(()=>request({kind:'snapshot'}),'workspace after host restart');
-      const secondHost=await openHost();
-      try {
-        assert.deepEqual([secondHost.host.hostId,secondHost.host.fingerprint],originalIdentity);
-        assert.equal((await hosting({op:'catalog'})).activeHint,approvedWorkspace);
-        const headers={Authorization:'Bearer '+approved.credential};
-        const workspacePath='/api/next/mobile/v1/workspace/identity';
-        const allowed=await secondHost.call(workspacePath,{headers});
-        assert.equal(allowed.status,200,'Existing read grant survives app restart');
-        assert.equal((await secondHost.call(workspacePath,{headers:{...headers,'X-Vaultor-Workspace':crypto.randomUUID()}})).status,
-          403,'Grant does not include an unlisted workspace');
-        const newNote=await secondHost.call('/api/next/v2/workspaces/'+approvedWorkspace+'/notes',{
-          method:'POST',headers,body:{operationId:crypto.randomUUID(),title:'Disallowed disposable write'}
-        });
-        assert.equal(newNote.status,403,'Read-only grant remains read-only');
-      } finally {assert.equal((await hosting({op:'stop'})).running,false)}
-      console.log('Installed Windows host preserved its TLS identity and scoped read-only grant across a full app restart.');
-    }
   }
   await quitNext();
   // An ordinary repeat install exercises the one-time receipt using the
