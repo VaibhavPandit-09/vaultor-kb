@@ -442,6 +442,69 @@ assert.equal(normalize(snapshot.path), normalize(workspacePath));
 assert.equal((await request({kind:'list',collection:null})).items.length,0);
 assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 console.log('Started the installed Next fixture with a fresh production-layout workspace.');
+if (process.env.VAULTOR_VERIFY_UNSIGNED_EMPTY_TRASH === 'true') {
+  const note = await request({kind:'createNote',title:'Unsigned Trash sentinel',collection:null});
+  await request({kind:'organization',request:{op:'trash',ids:[note.id],restore:false}});
+  const trashOptions = {query:'',content:false,collection:null,order:'created',view:'trash'};
+  const readTrash = () => request({kind:'search',options:trashOptions});
+  const before = await readTrash();
+  assert.deepEqual(before.items.map(({id})=>id),[note.id]);
+  const button = name => `[...document.querySelectorAll('button')].find(b=>b.getClientRects().length &&
+    (b.getAttribute('aria-label') || b.textContent.trim())===${JSON.stringify(name)})`;
+  const dialog = 'document.querySelector("[role=dialog]")';
+  const empty = button('Empty Trash…');
+  const click = name => eventually(()=>app.evaluate(`(()=>{const b=${button(name)};if(!b)return false;b.click();return true})()`),name);
+  const key = async (key,windowsVirtualKeyCode,modifiers=0) => {
+    for (const type of ['rawKeyDown','keyUp']) await app.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode,modifiers});
+  };
+  const row = JSON.stringify(`[data-row-open="${note.id}"]`);
+  const style = target => app.evaluate(`(()=>{
+    const node=${target}; if(!node)return null;
+    const colors = s => (s.match(/[\\d.]+/g)||[]).map(Number);
+    const lum = rgb => rgb.slice(0,3).reduce((v,x,i)=>{x/=255;return v+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4)},0);
+    let bg=[255,255,255];
+    const chain=[];for(let el=node;el;el=el.parentElement)chain.unshift(el);
+    for(const el of chain){const c=colors(getComputedStyle(el).backgroundColor), a=c[3]??1;bg=bg.map((v,i)=>v*(1-a)+c[i]*a);}
+    const fg=getComputedStyle(node).color, a=lum(colors(fg)), b=lum(bg);
+    return {fg,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),icon:!!node.querySelector('.lucide-trash-2')};
+  })()`);
+  try {
+    await click('Trash');
+    await eventually(()=>app.evaluate(`Boolean(document.querySelector(${row})&&${empty})`),'Trash row and bulk action');
+    const ratios = {};
+    for (const theme of ['light','dark','oled']) {
+      // Select the existing CSS themes in WebView2 without persisting test settings.
+      await app.evaluate(`document.documentElement.dataset.theme='${theme}';document.documentElement.classList.toggle('dark',${theme!=='light'});true`);
+      const expected = theme==='light' ? 'rgb(170, 36, 36)' : 'rgb(252, 165, 165)';
+      const bulk = await eventually(async()=>{const s=await style(empty);return s?.fg===expected&&s},'themed bulk action');
+      assert(bulk.icon && bulk.ratio>=4.5);
+      for (const dismiss of ['escape','cancel']) {
+        await app.evaluate(`${empty}.focus();true`);
+        await key('Enter',13);
+        await eventually(()=>app.evaluate(`Boolean(${dialog}?.textContent.includes('Permanently delete resources') && ${dialog}.contains(document.activeElement))`),'Empty Trash confirmation and focus');
+        if (dismiss==='cancel') await app.evaluate(`${button('Cancel')}.focus();true`);
+        await (dismiss==='escape'?key('Escape',27):key('Enter',13));
+        await eventually(()=>app.evaluate(`!${dialog}&&document.activeElement===${empty}`),'dismissal and Empty Trash focus restoration');
+      }
+      await app.evaluate(`document.querySelector(${row}).focus();true`);
+      await key('F10',121,8);
+      const permanent = '[...document.querySelectorAll("[role=menuitem]")].find(e=>e.textContent.includes("Permanently delete"))';
+      const menu = await eventually(async()=>{const s=await style(permanent);return s?.fg===expected&&s},'themed permanent-delete menu');
+      assert(menu.icon && menu.ratio>=4.5);
+      await key('Escape',27);
+      await eventually(()=>app.evaluate(`!${permanent}&&document.activeElement===document.querySelector(${row})`),'Trash row focus restoration');
+      assert.deepEqual((await readTrash()).items,before.items,'cancellation must preserve the trashed note');
+      ratios[theme]={emptyTrash:bulk.ratio,permanentDelete:menu.ratio};
+    }
+    console.log(JSON.stringify({unsignedEmptyTrash:true,sourceCommit,installerSHA256:expectedInstallerHash,ratios,
+      keyboardConfirmation:true,cancelAndEscapePreservedTrash:true,focusRestored:true}));
+  } finally {
+    await quitNext();
+    await uninstallNext();
+  }
+  process.exit(0);
+}
+
 if (verifyDisposable32) {
   assert.equal(await app.invoke('stage_next_update'),null,'Equal version must not offer a reinstall');
   disposableOffer='0.31.0';

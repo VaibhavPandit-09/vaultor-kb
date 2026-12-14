@@ -1576,6 +1576,12 @@ it('reviews Library note drops with the same recoverable Trash action as the row
   render(app());
   fireEvent.click(await screen.findByRole('button',{name:'Trash'}));
   const restored=await screen.findByRole('button',{name:note.title});
+  const emptyTrash=screen.getByRole('button',{name:'Empty Trash…'});
+  expect(emptyTrash.classList.contains('next-trash-destructive')).toBe(true);
+  expect(emptyTrash.querySelector('.lucide-trash-2')).toBeTruthy();
+  fireEvent.click(emptyTrash);
+  fireEvent.click(within(await screen.findByRole('dialog',{name:'Permanently delete resources'})).getByRole('button',{name:'Cancel'}));
+  expect(mutations()).toHaveLength(1);
   restored.focus();
   fireEvent.keyDown(restored,{key:'F10',shiftKey:true});
   const permanent=await screen.findByRole('menuitem',{name:'Permanently delete…'});
