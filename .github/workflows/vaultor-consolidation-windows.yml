@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'b2e0fe3042747c95c6b47f073674ffef635e72ae' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '6106a5e76d529f0d96f1fd6e3497c8a41c902fda' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -43,7 +43,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash $base).Hash.ToLowerInvariant() -cne
               'de125d304b47c69a8b2a835d234db6730da6da33d6c9e2ce85a22c43d7bf9ff3') { throw 'Harness hash mismatch' }
           $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
-          python "$scripts/integrate.py" $base $harness
+          python "$scripts/integrate-backup.py" $base $harness
           if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
           $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-backup.mjs").Path).AbsoluteUri
           node $harness fresh $fixture $sha 0.32.4 $pin

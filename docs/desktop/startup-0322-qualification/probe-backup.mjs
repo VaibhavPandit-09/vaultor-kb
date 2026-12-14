@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {Script} from 'node:vm';
 
-export async function measureStartup({dir,transfer,request,evaluate,send,eventually}) {
+export async function measureStartup({dir,transfer,request,evaluate:inPage,send,eventually}) {
+  const evaluate=source=>{new Script(source); return inPage(source);};
   const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQzDwCAAH9AU8Gr1pgAAAAAElFTkSuQmCC','base64');
   const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
   const body='Vaultor synthetic backup round trip, saved before export.';
@@ -25,9 +27,9 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
   };
   const samePath=(a,b)=>a.replace(/^\\\\\?\\/,'').toLowerCase()===b.replace(/^\\\\\?\\/,'').toLowerCase();
   // Only the native file-dialog return values are automated. Other IPC goes to the installed backend.
-  assert(await evaluate(`(()=>{
-    const internals=window.__TAURI_INTERNALS__;
-    const invoke=internals.invoke;
+  console.log(JSON.stringify({step:'install dialog transport adapter'}));
+  await evaluate(`(()=>{
+    const nativeFetch=window.fetch;
     const choices=[
       ['plugin:dialog|save','Export committed workspace',${JSON.stringify(archive)}],
       ['plugin:dialog|open','Restore workspace as new',${JSON.stringify(archive)}],
@@ -35,22 +37,31 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
       ['plugin:dialog|open','Open Vaultor Next workspace',${JSON.stringify(source)}],
     ];
     window.__backupDialogs=[];
-    internals.invoke=function(command,args,...rest){
-      if(!command.startsWith('plugin:dialog|'))return invoke.call(this,command,args,...rest);
+    window.fetch=async function(resource,options){
+      const url=new URL(typeof resource==='string'?resource:resource.url,location.href);
+      if(!((url.hostname==='ipc.localhost' && url.protocol==='http:') || url.protocol==='ipc:'))
+        return nativeFetch.apply(this,arguments);
+      const command=decodeURIComponent(url.protocol==='ipc:'?url.hostname:url.pathname.slice(1));
+      if(!command.startsWith('plugin:dialog|'))return nativeFetch.apply(this,arguments);
+      const title=JSON.parse(options.body)?.options?.title;
       const next=choices.shift();
-      window.__backupDialogs.push([command,args?.options?.title]);
-      if(!next||command!==next[0]||args?.options?.title!==next[1])throw Error('Unexpected file-dialog request');
-      return Promise.resolve(next[2]);
+      window.__backupDialogs.push([command,title]);
+      const matches=next&&command===next[0]&&title===next[1];
+      return new Response(JSON.stringify(matches?next[2]:'Harness received an unexpected dialog request'),{
+        headers:{'Content-Type':'application/json','Tauri-Response':matches?'ok':'error'}
+      });
     };
-    return internals.invoke!==invoke;
-  })()`));
+    if(window.fetch===nativeFetch)throw new Error('Harness could not install dialog adapter');
+    return true;
+  })()`);
   await click(button('New note'),'New note');
   await click(editor,'focus new note');
   await send('Input.insertText',{text:body});
-  assert(await evaluate(`(()=>{const data=new DataTransfer();
+  const pasted=await evaluate(`(()=>{const data=new DataTransfer();
     data.items.add(new File([Uint8Array.from(${JSON.stringify([...png])})],'backup-fixture.png',{type:'image/png'}));
     return !${editor}.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
-  })()`),'Editor handled the pasted image');
+  })()`);
+  assert.equal(pasted,true,'Editor handled the pasted image');
   await click(button('Prepare images',dialog),'Add image → Prepare images');
   await click(button('Insert ready images',dialog),'Add image → Insert ready images');
 
@@ -60,13 +71,16 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
       text:[...edit.querySelectorAll('p')].map(p=>p.textContent).join(''),src:img.src,id:${pane}.dataset.noteId};})()`),'rendered image and note: '+phase);
     assert.equal(image.text,body);
     assert.deepEqual([image.width,image.height],[1,1]);
-    assert(image.src.startsWith('blob:'),'Expected managed raster preview');
-    const bytes=await evaluate(`fetch(${JSON.stringify(image.src)}).then(async r=>Array.from(new Uint8Array(await r.arrayBuffer())))`);
+    const note=await request({kind:'read',id:image.id});
+    const attachment=note.content.content?.find(node=>node.type==='image');
+    assert(attachment?.attrs?.resourceId,'Expected saved managed image association');
+    const bytes=await evaluate(`window.__TAURI_INTERNALS__.invoke('resource_bytes',
+      {id:${JSON.stringify(attachment.attrs.resourceId)}}).then(bytes=>Array.from(new Uint8Array(bytes)))`);
     assert.equal(hash(Buffer.from(bytes)),hash(png));
     console.log(JSON.stringify({phase,id:image.id,width:image.width,height:image.height,sha256:hash(png)}));
     return image.id;
   };
-  const id=await inspect('original before export');
+  const id=await evaluate(`${pane}.dataset.noteId`);
   const save={key:'s',code:'KeyS',windowsVirtualKeyCode:83,modifiers:2};
   await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...save});
   await send('Input.dispatchKeyEvent',{type:'keyUp',...save});
@@ -74,6 +88,7 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
     const note=await request({kind:'read',id});
     return JSON.stringify(note.content).includes(body)&&note.content.content?.some(n=>n.type==='image')&&note;
   },'Ctrl+S committed body and image');
+  assert.equal(await inspect('original before export'),id);
   const title=saved.title;
   const showTransfer=async label=>{
     await click(button('Import and transfers'),'Import and transfers');
