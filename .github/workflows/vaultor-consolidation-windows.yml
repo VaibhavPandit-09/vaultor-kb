@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '4a1cc5e9340d5e70cc108f8fb3b57f31621df7a2' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '334b8f517ccb850679415e4f2510673b7f7e52f1' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
