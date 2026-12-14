@@ -1,4 +1,4 @@
-name: Installed Windows linked Markdown Save and Recovery
+name: Installed Windows linked Markdown acknowledged draft crash recovery
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/consolidation-qualification' &&
-      github.event.before == '506ab5b48f024fd5b0a83d33052e1aef4edc04ae' &&
+      github.event.before == '34a50d6c73ac78a70b3786a250dfaa62843e7170' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Exercise visible Save and Recovery using official Windows 0.32.1
+      - name: Exercise acknowledged draft crash recovery using official Windows 0.32.1
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

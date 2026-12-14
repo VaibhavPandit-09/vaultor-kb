@@ -491,12 +491,31 @@ if (process.env.VAULTOR_VERIFY_VISIBLE_LINKED_RECOVERY === 'true') {
     console.log('Visible linked Markdown first Save and unchanged state verified');
     await edit(second);
     await exact(first,'Newer protected edit does not write early');
-    await click('Close linked Markdown');
     const recovery='document.querySelector(\'button[aria-label^="Recovery ("]\')';
-    await eventually(()=>app.evaluate(`Boolean(${recovery}?.getClientRects().length)`),'visible Recovery after closing the linked pane');
-    await quitNext();
+    const drafts=()=>request({kind:'linked',request:{op:'drafts'}});
+    const acknowledged=await eventually(async()=>{
+      const draft=(await drafts()).find(d=>d.path===filename);
+      return draft?.sequence>0 && draft;
+    },'protected draft acknowledged by the host before termination');
+    await editorText(second);
+    await exact(first,'Acknowledgement leaves first Save bytes intact');
+    const launched=app.child;
+    assert(Number.isInteger(launched.pid) && launched.pid>0 && launched.exitCode===null && launched.signalCode===null,
+      'Expected the live, harness-launched app');
+    assert.deepEqual(installedPids(),[launched.pid],'Only the exact disposable installation may be running');
+    assert(launched.kill('SIGKILL'),'Abrupt termination failed');
+    await eventually(()=>launched.signalCode!==null || launched.exitCode!==null,'abruptly terminated child exited');
+    assert(launched.signalCode==='SIGKILL' || (Number.isInteger(launched.exitCode) && launched.exitCode!==0),
+      'Expected abrupt termination, not orderly exit');
+    app.socket.close();
+    await eventually(()=>!installedPids().includes(launched.pid),'terminated process no longer installed');
+    await exact(first,'Abrupt termination must not publish the draft');
     app=await attach(exe);
-    await exact(first,'Full restart must not publish the draft');
+    await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),
+      'workspace ready after abrupt termination');
+    const survived=(await drafts()).find(d=>d.id===acknowledged.id);
+    assert.equal(survived?.sequence,acknowledged.sequence,'The acknowledged draft sequence must survive');
+    await exact(first,'Restart after termination must not publish the draft');
     await clickExpr(recovery,'Recovery after restart');
     await click(filename,'document.querySelector(".next-recovery-list")');
     const review='document.querySelector("[role=dialog]")';
@@ -512,7 +531,7 @@ if (process.env.VAULTOR_VERIFY_VISIBLE_LINKED_RECOVERY === 'true') {
     await eventually(async()=>(await readFile(file)).equals(bytes(second)),'second explicit Save publishes recovered bytes');
     await status('source unchanged');
     await eventually(()=>app.evaluate(`!${recovery}`),'Saved draft disappears from Recovery');
-    console.log(JSON.stringify({visibleLinkedSaveRecovery:true,sourceCommit,installerSHA256:expectedInstallerHash,
+    console.log(JSON.stringify({visibleLinkedAbruptRecovery:true,acknowledgedSequence:acknowledged.sequence,terminatedPid:launched.pid,sourceCommit,installerSHA256:expectedInstallerHash,
       originalSHA256:sha(bytes(original)),firstSaveSHA256:sha(bytes(first)),secondSaveSHA256:sha(bytes(second)),
       draftDidNotPublish:true,restartDidNotPublish:true,restoreDidNotPublish:true,recoveryCleared:true}));
   } finally {
