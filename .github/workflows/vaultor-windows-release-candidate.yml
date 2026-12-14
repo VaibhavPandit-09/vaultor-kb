@@ -1,4 +1,4 @@
-name: "Windows 0.32.1 — exact signed qualification and draft attachment"
+name: "Windows 0.32.2 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'b24cf182546bc8f7f37509dc89f8b06e6c9c8722' &&
+      github.event.before == '316b7e607d9ada94bf16e197491b164b694ab2e8' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,12 +29,12 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '20912886afed7e39e768eff3dfd483e4ed8a4b1b'
-      TOOLING_SHA: '20912886afed7e39e768eff3dfd483e4ed8a4b1b'
-      REVIEWED_HARNESS_SHA256: 'e21e42799818a291813a875c689943b6247d16a558f514c99c439ad2ada3735f'
-      CANDIDATE_VERSION: '0.32.1'
-      APPROVED_DRAFT_ID: '481150020'
-      APPROVED_NOTES_SHA256: 'c0dba4a457dab0f7f3d31513351ca86405c2f937f97d5c81761dd39bcad163bb'
+      SOURCE_SHA: 'a800e2902dbd6f6c5029e9bce9c2d95c34719501'
+      TOOLING_SHA: 'a800e2902dbd6f6c5029e9bce9c2d95c34719501'
+      REVIEWED_HARNESS_SHA256: 'de125d304b47c69a8b2a835d234db6730da6da33d6c9e2ce85a22c43d7bf9ff3'
+      CANDIDATE_VERSION: '0.32.2'
+      APPROVED_DRAFT_ID: '481202090'
+      APPROVED_NOTES_SHA256: 'ef9b3712b1829a045fb869a5c8e5817eb22729050b211940d080bfcd3c77ad48'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -81,8 +81,8 @@ jobs:
           sparse-checkout: |
             docs/desktop/windows-candidate-evidence.mjs
             docs/desktop/attach-qualified-draft.py
-            docs/desktop/windows-0321-qualification/qualify-windows.mjs
-            docs/desktop/windows-0321-qualification/qualify-installed-highlights-trash.mjs
+            docs/desktop/windows-0322-qualification/qualify-windows.mjs
+            docs/desktop/windows-0322-qualification/qualify-installed-highlights-trash.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -117,12 +117,12 @@ jobs:
           }
           $reviewed = 'candidate-qualification/next/scripts/qualify-windows.mjs'
           # A Windows checkout may translate line endings. Use the approved Git blob verbatim.
-          node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","candidate-evidence","show","HEAD:docs/desktop/windows-0321-qualification/qualify-windows.mjs"]));' $reviewed
+          node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","candidate-evidence","show","HEAD:docs/desktop/windows-0322-qualification/qualify-windows.mjs"]));' $reviewed
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $reviewed -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:REVIEWED_HARNESS_SHA256) {
             throw 'Qualification harness digest differs from review'
           }
           $helper = 'candidate-qualification/next/scripts/qualify-installed-highlights-trash.mjs'
-          node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","candidate-evidence","show","HEAD:docs/desktop/windows-0321-qualification/qualify-installed-highlights-trash.mjs"]));' $helper
+          node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","candidate-evidence","show","HEAD:docs/desktop/windows-0322-qualification/qualify-installed-highlights-trash.mjs"]));' $helper
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant() -cne '6ec6a5125ddbfd12d21455ca949d2f8b433f3bd45de98f47ed261e7691573862') {
             throw 'Qualification helper digest differs from review'
           }
@@ -228,8 +228,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $staged $installer) -Destination (Join-Path $fixture 'first.exe')
           Copy-Item -LiteralPath (Join-Path $staged 'windows-release-source.json') -Destination $fixture
           $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
-          $env:VAULTOR_VERIFY_EXACT_PATCH_TRASH = 'true'
-          $env:VAULTOR_VERIFY_EXACT_PATCH_MENU = 'true'
+          $env:VAULTOR_VERIFY_LIST_ENDPOINT = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
@@ -247,16 +246,12 @@ jobs:
           }
           $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
           $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
-          $patchTrash = @($receipts | Where-Object { $_.installedEmptyTrash -eq $true })
-          $patchMenu = @($receipts | Where-Object { $_.installedLibraryMenu -eq $true })
-          if ($patchTrash.Count -ne 1 -or $patchMenu.Count -ne 1) { throw 'Installed patch receipts are required' }
-          foreach ($item in @($patchTrash[0], $patchMenu[0])) {
-            if ($item.sourceCommit -cne $env:SOURCE_SHA -or $item.installerSHA256 -cne $env:INSTALLER_SHA256 -or
-                ($item.focusRestored -ne $true -and $item.escapeRestoredFocus -ne $true)) { throw 'Installed patch receipt differs from approval' }
-          }
-          if (!$patchTrash[0].cancelAndEscapePreservedTrash -or !$patchMenu[0].previousRowStayedClosed -or
-              !$patchMenu[0].moreEnterAndSpace -or !$patchMenu[0].checkboxSpace -or !$patchMenu[0].rowEnter -or
-              !$patchMenu[0].escapeRestoredFocus -or !$patchMenu[0].geometry.inside) { throw 'Installed patch assertions incomplete' }
+          $endpoint = @($receipts | Where-Object { $_.listEndpoint -eq $true })
+          if ($endpoint.Count -ne 1 -or $endpoint[0].sourceCommit -cne $env:SOURCE_SHA -or
+              $endpoint[0].installerSHA256 -cne $env:INSTALLER_SHA256 -or
+              !$endpoint[0].keyboard -or !$endpoint[0].pointer -or !$endpoint[0].oneUndo -or
+              !$endpoint[0].exactNestedAndMarkedContent -or !$endpoint[0].savedAndReopened -or
+              ($endpoint[0].numberedStarts -join ',') -cne '7,9') { throw 'Installed list endpoint proof incomplete' }
           $preservation = @($receipts | Where-Object { $_.predecessor -ceq 'fresh' })
           if ($notes.Count -ne 1 -or $preservation.Count -ne 1) { throw 'Required receipts missing or ambiguous' }
           foreach ($item in @($notes[0], $preservation[0])) {
@@ -299,8 +294,7 @@ jobs:
           $report | Add-Member -NotePropertyName installedHighlightsTrash -NotePropertyValue $true
           $report | Add-Member -NotePropertyName installedHostGrantPreservation -NotePropertyValue $true
           $report | Add-Member -NotePropertyName installedImageSHA256 -NotePropertyValue $env:IMAGE_SHA256
-          $report | Add-Member -NotePropertyName installedEmptyTrash -NotePropertyValue $patchTrash[0]
-          $report | Add-Member -NotePropertyName installedLibraryMenu -NotePropertyValue $patchMenu[0]
+          $report | Add-Member -NotePropertyName installedListEndpoint -NotePropertyValue $endpoint[0]
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
