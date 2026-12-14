@@ -108,6 +108,29 @@ it.each([false,true])('pastes Vaultor clipboard text literally into code and sha
  }finally{mounted.unmount();}
 });
 
+it('keeps contextual color tools available when keyboard focus leaves the editor for a palette trigger',async()=>{
+ const documents=new SharedNoteDocuments();
+ const changed=vi.fn();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'palette-focus',title:'Palette focus',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'alpha beta'}]}]}};
+ const mounted=render(<EscapeManagerProvider><NextEditor pane={0} note={note} documents={documents} locked={false} changed={changed}/></EscapeManagerProvider>);
+ await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
+ const trigger=await mounted.findByRole('button',{name:'Choose font color'});
+ act(()=>trigger.focus());
+ expect(document.activeElement).toBe(trigger);
+ expect(mounted.getByRole('button',{name:'Choose font color'})).toBe(trigger);
+ fireEvent.click(trigger);
+ await mounted.findByRole('menu',{name:'Choose font color'});
+ fireEvent.keyDown(document.activeElement??document.body,{key:'Escape'});
+ await waitFor(()=>expect(mounted.queryByRole('menu',{name:'Choose font color'})).toBeNull());
+ expect(document.activeElement).toBe(trigger);
+ expect(editor.getJSON()).toEqual(note.content);
+ expect(changed).not.toHaveBeenCalled();
+});
+
 it('colors selected managed text, remembers both colors, and restores their marks on reopen',async()=>{
  const documents=new SharedNoteDocuments();
  const changed=vi.fn(),remember=vi.fn();
