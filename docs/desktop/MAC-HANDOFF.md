@@ -159,3 +159,7 @@ For a separately authorized Mac companion, resolve the final Windows tag and rec
 ### Editor color controls and Import / 0.32.4
 
 For a separately authorized Mac build, resolve the Windows tag and record its digests. With a disposable managed note, verify keyboard access to text color and highlight palettes in contextual and docked formatting, Escape focus return with no edit, explicit color reuse, and a narrow split after layout settles. Verify that Import opens a menu and choosing an import option opens the picker. Check offline What's New. Native Mac input, packaging, signing and updater trust require separate qualification.
+
+### Window toolbar / 0.32.5
+
+For an authorized Mac companion, resolve the verified Windows v0.32.5 tag and use the native Apple Silicon procedure above. Verify window controls, Activity pointer and keyboard access, Escape focus return, and access to Highlights, Writing, and Note highlights through Application menu at tight widths. Check offline What's New. Mac packaging, signing, updater trust, and runtime behavior require separate qualification.
