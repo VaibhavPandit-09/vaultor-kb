@@ -1,4 +1,4 @@
-name: Unsigned Windows 0.32.5 full release rehearsal
+name: Installed Windows 0.32.5 synthetic Markdown portability
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '705b49a0b5aa0f83765dede5b3bc2c68e00f15bb' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'b78ce3890a1f906581e7c98511b6e70dc2b99cb7' && github.run_attempt == 1
     runs-on: windows-2022
-    timeout-minutes: 55
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -19,80 +19,34 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Build the exact workspace fix unsigned
-        id: build
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
-              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
-              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
-          $pin = '3ee5ba8733c2a30b68624b90d6662030d20165cf'
-          git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/startup-0322-qualification/**'
-          if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact fix' }
-          npm.cmd ci --prefix frontend
-          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
-          npm.cmd ci --prefix next
-          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency install failed' }
-          $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
-          $config.bundle.createUpdaterArtifacts = $false
-          $overlay = 'next/src-tauri/windows-workspace-unsigned.json'
-          try {
-            $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
-            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-workspace-unsigned.json
-          } finally {
-            Remove-Item -LiteralPath $overlay -ErrorAction SilentlyContinue
-          }
-          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.5_x64-setup.exe'
-          if (!(Test-Path $installer -PathType Leaf) -or (Test-Path "$installer.sig") -or
-              (Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'NotSigned') { throw 'Expected a fresh unsigned installer' }
-      - name: Rehearse the full installed release qualification without signing
+      - name: Verify the Markdown portability in the official Windows app
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected disposable hosted execution' }
+          Write-Output (Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfLogicalProcessors | ConvertTo-Json -Compress)
+          Write-Output (Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,TotalVisibleMemorySize | ConvertTo-Json -Compress)
           $pin = '3ee5ba8733c2a30b68624b90d6662030d20165cf'
+          $sha = '46137b9b9d342942807810a7aa7646afda887fdcfdaa0de401d3ab04cdb2d00b'
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $scripts = 'docs/desktop/startup-0322-qualification'
           $name = 'Vaultor-Next-0.32.5-windows-x64-setup.exe'
-          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.5_x64-setup.exe'
-          Copy-Item -LiteralPath $installer -Destination (Join-Path $fixture 'first.exe')
-          $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          Write-Output "Unsigned installer SHA-256: $sha"
+          $release = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.5/'
+          Invoke-WebRequest ($release + $name) -OutFile (Join-Path $fixture 'first.exe')
+          if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Official installer digest mismatch' }
           @{version='0.32.5';tag='v0.32.5';installer=$name;sha256=$sha;sourceCommit=$pin} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
-          $tooling = Join-Path $PWD $scripts
-          Copy-Item -LiteralPath (Join-Path $tooling 'qualify-windows-rehearsal-full.mjs') -Destination 'next/scripts/qualify-windows.mjs'
-          Copy-Item -LiteralPath (Join-Path $tooling 'qualify-installed-highlights-trash.mjs') -Destination 'next/scripts/qualify-installed-highlights-trash.mjs'
-          $env:VAULTOR_EDITOR_PROBE_URL = ([uri](Resolve-Path "$scripts/editor/colors.mjs").Path).AbsoluteUri
-          $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
-          $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
-          $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
-          $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
-          $env:VAULTOR_SESSION_VERSION = '0.32.5'
-          $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $sha 0.32.5 $pin
-          $exit = $LASTEXITCODE
-          $qualification | Write-Output
-          if ($exit -ne 0) { throw 'Unsigned installed rehearsal failed' }
-          $required = @(
-            'Installed Highlights and Trash: Dark geometry, narrow viewport, menu and keyboard, cancelled and confirmed drag, full restart and Restore, exact linked original bytes.',
-            'Installed Windows host preserved its TLS identity and scoped read-only grant across a full app restart.',
-            'Installed editor conversion: explicit and visually wrapped lines, preserved marks and prose, Undo/Redo, pointer conversion, durable reopen, boundary join and checked-state confirmation focus.',
-            'Installed rich conversion: both entry points, one Undo each, exact saved marks after restart, and the second shared-ID UTF-16 Highlights occurrence.',
-            'Installed structured conversion: marked Unicode case change, confirmed exact code whitespace, explicit table preview and padding, quoted TSV and one Undo.'
-          )
-          foreach ($line in $required) {
-            if ($qualification -cnotcontains $line) { throw "Required installed evidence missing: $line" }
-          }
-          $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
-          $titlebar = @($receipts | Where-Object { $_.installedTitlebar -eq $true })
-          $handoff = @($receipts | Where-Object { $_.titlebarLibraryHandoff -eq $true })
-          $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
-          if ($titlebar.Count -ne 1 -or $titlebar[0].sourceCommit -cne $pin -or $titlebar[0].installerSHA256 -cne $sha -or
-              $handoff.Count -ne 1 -or !$handoff[0].visibleBeforeRestart -or !$handoff[0].visibleAfterRestart -or
-              $notes.Count -ne 1 -or !$notes[0].historyLinkPresent) { throw 'Required exact installed rehearsal receipts are missing' }
-          foreach ($key in @('normalQuitSessionPassed','cleanStartupLibrary','highlightsTrashLibraryPrecondition')) {
-            if (@($receipts | Where-Object { $_.$key -eq $true }).Count -ne 1) { throw "Missing independent check: $key" }
-          }
+          $base = Join-Path $fixture 'base.mjs'
+          node -e 'const {execFileSync}=require("node:child_process");require("node:fs").writeFileSync(process.argv[1],execFileSync("git",["show","524db61761b4921fbd70cbfc1b529bb2896dfa97:docs/desktop/windows-0322-qualification/qualify-windows.mjs"]));' $base
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $base).Hash.ToLowerInvariant() -cne
+              'de125d304b47c69a8b2a835d234db6730da6da33d6c9e2ce85a22c43d7bf9ff3') { throw 'Harness hash mismatch' }
+          $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
+          python "$scripts/integrate-backup.py" $base $harness
+          if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
+          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-markdown-portability.mjs").Path).AbsoluteUri
+          npm.cmd ci --prefix frontend --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw "Independent Markdown parser install failed" }
+          node $harness fresh $fixture $sha 0.32.5 $pin
+          if ($LASTEXITCODE -ne 0) { throw 'Installed backup qualification failed' }
