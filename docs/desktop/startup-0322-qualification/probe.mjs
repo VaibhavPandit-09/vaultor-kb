@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function measureStartup({evaluate,send,eventually}) {
   await eventually(()=>evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'ready installed Library');
   const press = async (key,code,windowsVirtualKeyCode) => {
-    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
+    await send('Input.dispatchKeyEvent',key==='Enter'?{type:'keyDown',key,code,windowsVirtualKeyCode,text:'\r',unmodifiedText:'\r'}:{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
   };
   const observations=[];
@@ -24,6 +24,7 @@ export async function measureStartup({evaluate,send,eventually}) {
           overlap:Math.min(r.right,peer.right)>Math.max(r.left,peer.left)+1};
       })()`);
       assert(before, label+' is visible');
+      console.log(JSON.stringify({width,label,before}));
       await press('Enter','Enter',13);
       const opened=await eventually(()=>evaluate(`(()=>{
         const menu=${menu},trigger=${trigger}; if(!menu)return null;
