@@ -1,84 +1,64 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
-
-export async function measureStartup({evaluate,send,eventually,pid}) {
-  await eventually(()=>evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'ready installed Library');
-  const press = async (key,code,windowsVirtualKeyCode) => {
-    await send('Input.dispatchKeyEvent',key==='Enter'?{type:'keyDown',key,code,windowsVirtualKeyCode,text:'\r',unmodifiedText:'\r'}:{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
-    await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
+export async function measureStartup({request,restart,evaluate,send,eventually}) {
+  const title='Palette inspection fixture';
+  const note=await request({kind:'createNote',title,collection:null});
+  const document={type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'alpha beta gamma'}]}]};
+  await request({kind:'save',id:note.id,title,revision:note.revision,content:document});
+  await restart();
+  const button=(label,scope='document')=>`[...${scope}.querySelectorAll('button')].find(b=>b.getClientRects().length&&(b.getAttribute('aria-label')===${JSON.stringify(label)}||b.title===${JSON.stringify(label)}||b.textContent.trim()===${JSON.stringify(label)}))`;
+  const click=async(expr,label)=>{
+    const pt=await eventually(()=>evaluate(`(()=>{const b=${expr};if(!b||b.disabled)return false;const r=b.getBoundingClientRect(), x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return b.contains(document.elementFromPoint(x,y))&&{x,y}})()`),label);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...pt,button:'left',buttons:1,clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',...pt,button:'left',buttons:0,clickCount:1});
   };
-  assert(Number.isSafeInteger(pid) && pid > 0);
-  const picker = (close=false) => execFileSync('pwsh',['-NoProfile','-Command',`
-    $ErrorActionPreference='Stop'
-    Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class VaultorFixturePicker {
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window,out uint process);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
-}
-'@
-    $window=[VaultorFixturePicker]::FindWindow('#32770','Import managed file copies')
-    if ($window -eq [IntPtr]::Zero) { 'closed'; return }
-    [uint32]$ownerProcess=0
-    [void][VaultorFixturePicker]::GetWindowThreadProcessId($window,[ref]$ownerProcess)
-    if ($ownerProcess -ne ${pid}) { throw 'Picker is not owned by the disposable app' }
-    if (${close?'$true':'$false'}) {
-      if (![VaultorFixturePicker]::PostMessage($window,16,[IntPtr]::Zero,[IntPtr]::Zero)) { throw 'Could not close fixture picker' }
+  const key=async(name,number)=>{
+    const code=name;
+    await send('Input.dispatchKeyEvent',name==='Enter'?{type:'keyDown',key:name,code,windowsVirtualKeyCode:number,text:'\r',unmodifiedText:'\r'}:{type:'rawKeyDown',key:name,code,windowsVirtualKeyCode:number});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code,windowsVirtualKeyCode:number});
+  };
+  const size=width=>send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+  await size(1440);
+  await click(`document.querySelector(${JSON.stringify('[data-row-open="'+note.id+'"]')})`,'open disposable note from Library');
+  const editor='document.querySelector(\'.workspace-pane-slot[data-focused=true]:not([hidden]) .tiptap\')';
+  await eventually(()=>evaluate(`Boolean(${editor}?.editor)`),'mounted editor');
+  const select=()=>evaluate(`(()=>{const e=${editor}; e.focus(); e.editor.commands.setTextSelection({from:1,to:6}); return e.editor.state.selection.to===6})()`);
+  for(const mode of ['contextual','docked']){
+    if(mode==='docked'){
+      await size(1440);
+      await click(button('Settings'),'open Settings');
+      await click(button('Layout & previews'),'open layout settings');
+      await click(button('Dock formatting toolbar'),'enable dock');
+      await click(button('Close settings'),'close Settings');
     }
-    'open'
-  `],{encoding:'utf8',windowsHide:true,timeout:8000}).trim()==='open';
-  const observations=[];
-  for(const width of [1440,900]){
-    await send('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false});
-    await eventually(()=>evaluate(`innerWidth===${width}`),'viewport applied');
-    for(const label of ['Import and transfers','Workspace transfers']){
-      const trigger=`document.querySelector(${JSON.stringify('button[aria-label="'+label+'"]')})`;
-      const menu=`document.querySelector(${JSON.stringify('[role="menu"][aria-label="'+label+'"]')})`;
-      const before=await evaluate(`(()=>{
-        const button=${trigger}; if(!button?.getClientRects().length)return null;
-        button.focus();
-        const r=button.getBoundingClientRect(),panel=button.closest('.next-primary-actions,.next-workspace-actions').getBoundingClientRect();
-        const peer=button.parentElement.querySelector('button:not([aria-haspopup])').getBoundingClientRect();
-        return {text:button.textContent.trim(),icons:button.querySelectorAll('svg').length,chevronVisible:[...button.querySelectorAll('.lucide-chevron-down')].some(icon=>{const r=icon.getBoundingClientRect(),s=getComputedStyle(icon);return r.width>0&&r.height>0&&s.visibility==='visible'&&r.left>=button.getBoundingClientRect().left&&r.right<=button.getBoundingClientRect().right+1}),title:button.title,
-          popup:button.getAttribute('aria-haspopup'),focused:document.activeElement===button,
-          triggerInside:r.left>=panel.left-1&&r.right<=panel.right+1,
-          overlap:Math.min(r.right,peer.right)>Math.max(r.left,peer.left)+1};
-      })()`);
-      assert(before, label+' is visible');
-      console.log(JSON.stringify({width,label,before}));
-      await press('Enter','Enter',13);
-      const opened=await eventually(()=>evaluate(`(()=>{
-        const menu=${menu},trigger=${trigger}; if(!menu)return null;
-        const r=menu.getBoundingClientRect(),a=trigger.getBoundingClientRect();
-        const items=[...menu.querySelectorAll('[role="menuitem"]')];
-        if(!items.length||document.activeElement!==items[0])return null;
-        return {placement:menu.dataset.menuPlacement,inside:r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,
-          anchorGap:Math.round(Math.min(Math.abs(a.bottom-r.top),Math.abs(a.top-r.bottom))),
-          firstFocus:document.activeElement===items[0],labels:items.map(b=>b.textContent.trim()),
-          itemClipping:items.some(b=>b.scrollWidth>b.clientWidth+1)};
-      })()`),'opened '+label);
-      const pickerBeforeSelection=label==='Import and transfers' ? picker() : null;
-      await press('Escape','Escape',27);
-      const closed=await eventually(()=>evaluate(`!${menu}&&{focusReturned:document.activeElement===${trigger},expanded:${trigger}.getAttribute('aria-expanded')}`),'Escape closes '+label);
-      const observation={width,label,before,opened,closed,pickerBeforeSelection};
-      assert(before.focused && before.triggerInside && !before.overlap && opened.inside && !opened.itemClipping);
-      assert(opened.firstFocus && closed.focusReturned && closed.expanded==='false');
-      if(label==='Import and transfers'){
-        assert(before.chevronVisible && !pickerBeforeSelection);
-        await press('Enter','Enter',13);
-        await eventually(()=>evaluate(`document.activeElement===${menu}?.querySelector('[role="menuitem"]')`),'Import menu focus before selecting file action');
-        await press('Enter','Enter',13);
-        await eventually(()=>picker(),'native picker after explicit Import files selection');
-        assert(picker(true));
-        await eventually(()=>!picker(),'fixture picker dismissed');
-        observation.pickerOpenedAfterSelection=true;
+    for(const width of [1440,900]){
+      if (width===900 && mode==='contextual') {
+        await click(button('Split active note'),'split disposable note');
       }
-      observations.push(observation);
-      console.log(JSON.stringify(observation));
+      await size(width);
+      const scope=mode==='docked'
+        ?"document.querySelector('.workspace-pane-slot[data-focused=true]:not([hidden]) .next-editor-toolbar-slot[data-docked=true]')"
+        :"document.querySelector('.workspace-pane-slot[data-focused=true]:not([hidden]) .next-editor-tools[data-selection=true]')";
+      for(const kind of ['font','highlight']){
+        assert(await select());
+        const label='Choose '+kind+' color',action='Apply last '+kind+' color';
+        const choose=button(label,`(${scope}??document.createElement('div'))`);
+        const reuse=button(action,`(${scope}??document.createElement('div'))`);
+        const menu=`document.querySelector(${JSON.stringify('[role=menu][aria-label="'+label+'"]')})`;
+        const before=await eventually(()=>evaluate(`(()=>{const b=${choose},a=${reuse};if(!b||!a||b.disabled||a.disabled)return false;
+          const r=b.getBoundingClientRect(),p=a.getBoundingClientRect(),i=b.querySelector('svg')?.getBoundingClientRect(),s=a.querySelector('i')?.getBoundingClientRect();
+          b.focus();return {choosePopup:b.getAttribute('aria-haspopup'),reusePopup:a.getAttribute('aria-haspopup'),
+          chevronVisible:!!i&&i.width>0&&i.left>=r.left-1&&i.right<=r.right+1,reuseSwatchVisible:!!s&&s.width>0&&s.left>=p.left-1&&s.right<=p.right+1,
+          hitTargets:[b,a].map(el=>{const q=el.getBoundingClientRect();return el.contains(document.elementFromPoint(q.x+q.width/2,q.y+q.height/2))}),
+          horizontalOverlap:Math.min(r.right,p.right)>Math.max(r.left,p.left)+1};})()`),'palette and reuse controls visible');
+        await key('Enter',13);
+        const opened=await eventually(()=>evaluate(`(()=>{const m=${menu};if(!m?.contains(document.activeElement))return false;const r=m.getBoundingClientRect();return {menuInside:r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,focusRole:document.activeElement.getAttribute('role')};})()`),'palette receives settled keyboard focus');
+        await key('Escape',27);
+        const returns=await eventually(()=>evaluate(`!${menu}&&{trigger:document.activeElement===${choose}}`),'Escape dismisses palette');
+        assert.deepEqual(await evaluate(`${editor}.editor.getJSON()`),document);
+        console.log(JSON.stringify({mode,width,kind,before,opened,focusReturned:returns.trigger,contentUnchanged:true}));
+      }
     }
   }
-  await send('Emulation.clearDeviceMetricsOverride',{});
-  assert.equal(observations.length,4);
+  await send('Emulation.clearDeviceMetricsOverride');
+  assert.deepEqual((await request({kind:'read',id:note.id})).content,document);
 }
