@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '8b558b1899576c44e9991463434a1fc0ca50eab1' &&
+      github.event.before == '6034c9008a4a299db4245f7530ced7d0fceddaae' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -31,7 +31,7 @@ jobs:
     env:
       SOURCE_SHA: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
       TOOLING_SHA: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
-      REVIEWED_HARNESS_SHA256: '1dc35909c91c75f00fd1fa565b0047137f5c8383a58f618edbe88ea24f4b821e'
+      REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
       CANDIDATE_VERSION: '0.32.5'
       APPROVED_DRAFT_ID: '481574554'
       APPROVED_NOTES_SHA256: 'eab3cd551240bf1b856357fd486a7f3c9cdb94be63155d3867c5b49b592f8b4a'
@@ -234,6 +234,7 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
+          $env:VAULTOR_SESSION_VERSION = '0.32.5'
           $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
@@ -253,6 +254,9 @@ jobs:
               $affordances[0].installerSHA256 -cne $env:INSTALLER_SHA256 -or $affordances[0].version -cne $env:CANDIDATE_VERSION -or
               $affordances[0].paletteCases -ne 8 -or $affordances[0].importCases -ne 2 -or
               !$affordances[0].contentSafety) { throw 'Installed editor and Import proof incomplete' }
+          foreach ($key in @('normalQuitSessionPassed','cleanStartupLibrary','highlightsTrashLibraryPrecondition','titlebarLibraryHandoff')) {
+            if (@($receipts | Where-Object { $_.$key -eq $true }).Count -ne 1) { throw "Missing independent check: $key" }
+          }
           $titlebar = @($receipts | Where-Object { $_.installedTitlebar -eq $true })
           if ($titlebar.Count -ne 1 -or $titlebar[0].sourceCommit -cne $env:SOURCE_SHA -or
               $titlebar[0].installerSHA256 -cne $env:INSTALLER_SHA256 -or $titlebar[0].version -cne $env:CANDIDATE_VERSION) {

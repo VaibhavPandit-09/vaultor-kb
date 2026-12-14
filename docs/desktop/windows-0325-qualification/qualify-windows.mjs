@@ -453,23 +453,34 @@ if (process.env.VAULTOR_EDITOR_PROBE_URL) {
     app=await attach(exe);
     await eventually(()=>evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'reopened editor qualification workspace');
   };
+  const {checkSession,normalQuit}=await import(new URL('./session-normal-quit.mjs',process.env.VAULTOR_EDITOR_PROBE_URL));
+  const afterNormalQuit=async()=>{
+    await eventually(()=>installedPids().length===0,'visible Quit ended the application');
+    app.socket.close();
+    app=await attach(exe);
+    await eventually(()=>evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'session restored after visible Quit');
+  };
+  const readyLibrary="Boolean(document.querySelector('.next-library[aria-busy=false]')?.getClientRects().length)";
+  await eventually(()=>evaluate(readyLibrary),'fresh installation Library ready');
+  console.log(JSON.stringify({cleanStartupLibrary:true}));
+  assert.equal(await checkSession({request,evaluate,send,eventually,afterQuit:afterNormalQuit}),true,'normal Quit persisted and restored Library');
+  console.log(JSON.stringify({normalQuitSessionPassed:true}));
   const importCases=await verifyImportMenu({evaluate,send,eventually,pid:app.child.pid});
   const paletteCases=await verifyColorTools({request,restart,evaluate,send,eventually});
   console.log(JSON.stringify({installedEditorAffordances:true,sourceCommit,version:expectedVersion,
     installerSHA256:expectedInstallerHash,importCases,paletteCases,contentSafety:true}));
   const {measureStartup:verifyTitlebar}=await import(new URL('./titlebar.mjs',process.env.VAULTOR_EDITOR_PROBE_URL));
   const [width,height]=await evaluate('[innerWidth,innerHeight]');
+  const {resetToSidebarLibrary,libraryVisible:visibleLibrary}=await import(new URL('./sidebar-reset.mjs',process.env.VAULTOR_EDITOR_PROBE_URL));
+  if(!await evaluate(visibleLibrary))await resetToSidebarLibrary({evaluate,send,eventually});
+  await eventually(()=>evaluate(visibleLibrary),'independent titlebar starting Library ready');
   await verifyTitlebar({request,evaluate,send,eventually});
   await evaluate(`window.__TAURI_INTERNALS__.invoke('plugin:window|set_size',{label:'main',value:{Logical:{width:${width},height:${height}}}})`);
   console.log(JSON.stringify({installedTitlebar:true,sourceCommit,version:expectedVersion,installerSHA256:expectedInstallerHash}));
   // The titlebar scenario opens a note. Clear its restored session before Library-only scenarios.
-  const visibleLibrary="Boolean(document.querySelector('.next-library[aria-busy=false]')?.getClientRects().length)";
-  assert.equal(await evaluate(visibleLibrary),false,'Titlebar setup must leave its note editor active');
-  const back="document.querySelector('button[aria-label=\"Return to Library\"]')";
-  await eventually(()=>evaluate(`Boolean(${back}?.getClientRects().length)`),'visible Return to Library after titlebar');
-  await evaluate(`${back}.click()`);
-  await eventually(()=>evaluate(visibleLibrary),'Library visible and idle before saving fixture session');
-  await restart();
+  await resetToSidebarLibrary({evaluate,send,eventually});
+  await normalQuit({evaluate,send,eventually});
+  await afterNormalQuit();
   await eventually(()=>evaluate(visibleLibrary),'Library visible and idle after restoring fixture session');
   console.log(JSON.stringify({titlebarLibraryHandoff:true,visibleBeforeReset:false,visibleBeforeRestart:true,visibleAfterRestart:true}));
 }
@@ -664,6 +675,11 @@ async function verifyInstalledNotes() {
 }
 if (expectedInstallerHash) {
   if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH === 'true') {
+    const {resetToSidebarLibrary,libraryVisible}=await import(new URL('./sidebar-reset.mjs',process.env.VAULTOR_EDITOR_PROBE_URL));
+    const evaluate=code=>app.evaluate(code);
+    if(!await evaluate(libraryVisible))await resetToSidebarLibrary({evaluate,send:(method,args)=>app.send(method,args),eventually});
+    await eventually(()=>evaluate(libraryVisible),'independent Highlights and Trash starting Library ready');
+    console.log(JSON.stringify({highlightsTrashLibraryPrecondition:true}));
     await qualifyInstalledHighlightsTrash({app:()=>app,request,eventually,doc,external,restart:async()=>{
       const oldPort=app.number;
       await quitNext();
