@@ -1,0 +1,6 @@
+Vaultor Next 0.32.4 for Windows
+
+- With text selected in the editor, keyboard focus can now move to the text color and highlight palette buttons without dismissing the formatting toolbar. Escape closes the palette without changing the text.
+- Import now shows a down arrow to indicate that it opens a menu. Choose an import option to open the file or folder picker.
+
+On Vaultor Next 0.32.3, open Settings → Application and Storage → Check for updates. Read the notes before choosing Update and restart.

@@ -155,3 +155,7 @@ Future source corrections require a new version and affected native Mac/Windows 
 ### Restored workspace switch / 0.32.3
 
 For a separately authorized Mac companion, resolve the final Windows tag and record the Windows installer and feed digests. On an installed Mac build, restore a disposable backup, choose Open restored workspace in Activity, open a known note, then return and verify the previous workspace’s protected draft and external Markdown bytes. Check offline What's New. Mac packaging, signing, updater trust and native behavior require separate qualification.
+
+### Editor color controls and Import / 0.32.4
+
+For a separately authorized Mac build, resolve the Windows tag and record its digests. With a disposable managed note, verify keyboard access to text color and highlight palettes in contextual and docked formatting, Escape focus return with no edit, explicit color reuse, and a narrow split after layout settles. Verify that Import opens a menu and choosing an import option opens the picker. Check offline What's New. Native Mac input, packaging, signing and updater trust require separate qualification.

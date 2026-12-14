@@ -1,4 +1,4 @@
-name: Installed Windows 0.32.4 synthetic backup round trip
+name: Unsigned Windows titlebar hit targets qualification
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'fc903e95b0066892643f524ddc0ecf196500e555' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '2679ef521f03e8960dde43f94fda7768348ead97' && github.run_attempt == 1
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -19,23 +19,48 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Verify the backup round trip in the official Windows app
+      - name: Build the exact workspace fix unsigned
+        id: build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
+              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
+          $pin = 'b3849e2bbf963c8c6b3b83c60f981430cab96251'
+          git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/startup-0322-qualification/**'
+          if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact fix' }
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency install failed' }
+          $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
+          $config.bundle.createUpdaterArtifacts = $false
+          $overlay = 'next/src-tauri/windows-workspace-unsigned.json'
+          try {
+            $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
+            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-workspace-unsigned.json
+          } finally {
+            Remove-Item -LiteralPath $overlay -ErrorAction SilentlyContinue
+          }
+          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.4_x64-setup.exe'
+          if (!(Test-Path $installer -PathType Leaf) -or (Test-Path "$installer.sig") -or
+              (Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'NotSigned') { throw 'Expected a fresh unsigned installer' }
+      - name: Qualify installed titlebar hit targets keyboard affordance
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected disposable hosted execution' }
-          Write-Output (Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfLogicalProcessors | ConvertTo-Json -Compress)
-          Write-Output (Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,TotalVisibleMemorySize | ConvertTo-Json -Compress)
-          $pin = 'a13cea60b6b3571df9002e2dceadeecdb515276f'
-          $sha = '2194c50b884e789e1e5f5fe798b09be3c68fddad6e694fe58f123b919ea79f6e'
+          $pin = 'b3849e2bbf963c8c6b3b83c60f981430cab96251'
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $scripts = 'docs/desktop/startup-0322-qualification'
           $name = 'Vaultor-Next-0.32.4-windows-x64-setup.exe'
-          $release = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.4/'
-          Invoke-WebRequest ($release + $name) -OutFile (Join-Path $fixture 'first.exe')
-          if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Official installer digest mismatch' }
+          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.4_x64-setup.exe'
+          Copy-Item -LiteralPath $installer -Destination (Join-Path $fixture 'first.exe')
+          $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "Unsigned installer SHA-256: $sha"
           @{version='0.32.4';tag='v0.32.4';installer=$name;sha256=$sha;sourceCommit=$pin} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
           $base = Join-Path $fixture 'base.mjs'
@@ -45,6 +70,6 @@ jobs:
           $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
           python "$scripts/integrate-backup.py" $base $harness
           if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
-          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-backup.mjs").Path).AbsoluteUri
+          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-titlebar.mjs").Path).AbsoluteUri
           node $harness fresh $fixture $sha 0.32.4 $pin
-          if ($LASTEXITCODE -ne 0) { throw 'Installed backup qualification failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Installed menu qualification failed' }
