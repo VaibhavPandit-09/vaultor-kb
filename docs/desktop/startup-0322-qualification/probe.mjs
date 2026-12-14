@@ -50,8 +50,14 @@ export async function measureStartup({request,restart,evaluate,send,eventually})
           chevronVisible:!!i&&i.width>0&&i.left>=r.left-1&&i.right<=r.right+1,reuseSwatchVisible:!!s&&s.width>0&&s.left>=p.left-1&&s.right<=p.right+1,
           hitTargets:[b,a].map(el=>{const q=el.getBoundingClientRect();return el.contains(document.elementFromPoint(q.x+q.width/2,q.y+q.height/2))}),
           horizontalOverlap:Math.min(r.right,p.right)>Math.max(r.left,p.left)+1};})()`),'palette and reuse controls visible');
+        console.log(JSON.stringify({phase:'before palette Enter',mode,width,kind,before,focused:await evaluate('document.activeElement?.getAttribute("aria-label")')}));
         await key('Enter',13);
-        const opened=await eventually(()=>evaluate(`(()=>{const m=${menu};if(!m?.contains(document.activeElement))return false;const r=m.getBoundingClientRect();return {menuInside:r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,focusRole:document.activeElement.getAttribute('role')};})()`),'palette receives settled keyboard focus');
+        const opened=await eventually(()=>evaluate(`(()=>{const m=${menu};if(!m?.contains(document.activeElement))return false;const r=m.getBoundingClientRect();return {menuInside:r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,focusRole:document.activeElement.getAttribute('role')};})()`),'palette receives settled keyboard focus').catch(async error=>{
+          const state=await evaluate(`({active:document.activeElement?.getAttribute('aria-label'),expanded:${choose}?.getAttribute('aria-expanded'),
+            menu:!!${menu},selection:${editor}?.editor.state.selection.toJSON()})`);
+          console.log(JSON.stringify({mode,width,kind,state}));
+          throw error;
+        });
         await key('Escape',27);
         const returns=await eventually(()=>evaluate(`!${menu}&&{trigger:document.activeElement===${choose}}`),'Escape dismisses palette');
         assert.deepEqual(await evaluate(`${editor}.editor.getJSON()`),document);
