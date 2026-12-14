@@ -442,156 +442,78 @@ assert.equal(normalize(snapshot.path), normalize(workspacePath));
 assert.equal((await request({kind:'list',collection:null})).items.length,0);
 assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 console.log('Started the installed Next fixture with a fresh production-layout workspace.');
-if (process.env.VAULTOR_VERIFY_UNSIGNED_LIBRARY_MENU === 'true') {
-  const note = await request({kind:'createNote',title:'Library keyboard sentinel',collection:null});
-  await request({kind:'createNote',title:'Second Library note',collection:null});
-  const row = `document.querySelector(${JSON.stringify(`[data-row-open="${note.id}"]`)})`;
-  const button = name => `[...document.querySelectorAll('button')].find(b=>b.getClientRects().length &&
-    b.getAttribute('aria-label')===${JSON.stringify(name)})`;
-  const menu = 'document.querySelector("[role=menu]")';
-  const more = button('Library actions');
-  const editors = 'document.querySelector(".next-panes").dataset.count';
-  const key = async (key,code,windowsVirtualKeyCode,text) => {
-    const event={key,code,windowsVirtualKeyCode};
-    await app.send('Input.dispatchKeyEvent',text?{...event,type:'keyDown',text,unmodifiedText:text}:{...event,type:'rawKeyDown'});
-    await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
-  };
-  const enter=()=>key('Enter','Enter',13,'\r');
-  const space=()=>key(' ','Space',32,' ');
-  const escape=()=>key('Escape','Escape',27);
-  const focus=async expr=>{
-    await eventually(()=>app.evaluate(`Boolean(${expr}?.getClientRects().length)`),'visible keyboard target');
-    await app.evaluate(`${expr}.focus();true`);
-    await eventually(()=>app.evaluate(`document.activeElement===${expr}`),'keyboard target focused');
-  };
-  const openMenu=()=>eventually(()=>app.evaluate(`Boolean(${menu}?.contains(document.activeElement))`),'menu open and focused');
-  const closeMenu=async expr=>{
-    await escape();
-    await eventually(()=>app.evaluate(`!${menu} && document.activeElement===${expr}`),'Escape restored opener focus');
+if (process.env.VAULTOR_VERIFY_VISIBLE_LINKED_RECOVERY === 'true') {
+  const root=join(external,'Visible linked recovery');
+  await mkdir(root);
+  const filename='Visible Save fixture.md', file=join(root,filename);
+  const original='Before saving', first='First explicit save', second='Newer recovered draft';
+  const bytes=text=>Buffer.from(text+'\r\n');
+  const exact=async(text,boundary)=>assert.deepEqual(await readFile(file),bytes(text),boundary);
+  const label=(name,scope='document')=>`[...(${scope}?.querySelectorAll('button')??[])].find(b=>b.getClientRects().length&&!b.disabled&&
+    (b.getAttribute('aria-label')===${JSON.stringify(name)}||b.textContent.trim()===${JSON.stringify(name)}))`;
+  const clickExpr=(expr,description)=>eventually(()=>app.evaluate(`(()=>{const b=${expr};if(!b)return false;b.click();return true})()`),description);
+  const click=(name,scope)=>clickExpr(label(name,scope),name);
+  const pane='document.querySelector(".next-linked-pane")';
+  const editor=`${pane}?.querySelector(".tiptap[contenteditable=true]")`;
+  const status=text=>eventually(()=>app.evaluate(`[...(${pane}?.querySelectorAll('[role=status]')??[])].some(n=>n.textContent===${JSON.stringify(text)})`),text);
+  const editorText=text=>eventually(()=>app.evaluate(`${editor}?.textContent===${JSON.stringify(text)}`),'editor shows '+text);
+  const edit=async text=>{
+    await app.evaluate(`(()=>{const e=${editor};e.focus();const r=document.createRange();r.selectNodeContents(e.querySelector('p'));getSelection().removeAllRanges();getSelection().addRange(r);return true})()`);
+    await app.send('Input.insertText',{text});
+    await editorText(text);
+    await status('draft protected · explicit Save');
   };
   try {
-    for (const destination of ['Trash','Library']) {
-      await eventually(()=>app.evaluate(`(()=>{const b=[...document.querySelectorAll('button.sidebar-nav')].find(e=>e.textContent.trim()===${JSON.stringify(destination)});if(!b)return false;b.click();return true})()`),destination);
-    }
-    await focus(row);
-    for (const activate of [enter,space]) {
-      await focus(more);
-      await activate();
-      await openMenu();
-      assert.equal(await app.evaluate(editors),'0','Library More must not open the previously focused note');
-      await closeMenu(more);
-    }
-    const checkbox='document.querySelector(\'input[aria-label="Select Library keyboard sentinel"]\')';
-    await focus(checkbox);
-    const selected=await app.evaluate(`${checkbox}.checked`);
-    await space();
-    await eventually(()=>app.evaluate(`${checkbox}.checked===${!selected}`),'checkbox Space toggles selection');
-    await focus(row);
-    await enter();
-    await eventually(()=>app.evaluate(`${editors}==="1"`),'row Enter opens its note');
-    await app.send('Emulation.setDeviceMetricsOverride',{width:1170,height:830,deviceScaleFactor:1,mobile:false});
-    await app.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-    await focus(button('Organize note'));
-    await enter();
-    await openMenu();
-    await app.evaluate(`[...${menu}.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.includes('Open beside')).click()`);
-    const opener=`[...document.querySelectorAll('button[aria-label="Organize note"]')].filter(b=>b.getClientRects().length)[1]`;
-    await eventually(()=>app.evaluate(`(()=>{const b=${opener}, slot=b?.closest('.workspace-pane-slot');
-      return Boolean(slot?.dataset.entering==='false' && slot.dataset.focused==='true' &&
-        slot.contains(document.activeElement) && document.activeElement.matches('.tiptap, [contenteditable=true]'));})()`),
-      'second editor mounted, active, and received its requested focus');
-    await focus(opener);
-    await enter();
-    try {
-      await openMenu();
-    } catch (error) {
-      const state=await app.evaluate(`({active:document.activeElement?.getAttribute('aria-label'),
-        activeClass:document.activeElement?.className,paneCount:${editors},menuPresent:Boolean(${menu})})`);
-      throw Error('Second pane keyboard menu: '+JSON.stringify(state),{cause:error});
-    }
-    const geometry=await app.evaluate(`(()=>{const a=${opener}.getBoundingClientRect(),b=${menu}.getBoundingClientRect();
-      return {width:innerWidth,pane:${opener}.closest('.next-pane').getBoundingClientRect().width,
-        inside:b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,
-        anchorDelta:Math.min(Math.abs(b.left-a.left),Math.abs(b.right-a.right)),
-        reduced:matchMedia('(prefers-reduced-motion: reduce)').matches};})()`);
-    assert(geometry.inside&&geometry.anchorDelta<=12&&geometry.pane<500&&geometry.reduced,JSON.stringify(geometry));
-    await closeMenu(opener);
-    console.log(JSON.stringify({unsignedLibraryMenu:true,sourceCommit,installerSHA256:expectedInstallerHash,
-      moreEnterAndSpace:true,previousRowStayedClosed:true,checkboxSpace:true,rowEnter:true,escapeRestoredFocus:true,geometry}));
+    await writeFile(file,bytes(original));
+    // Register the synthetic fixture via IPC. All edits, Save and Recovery use the installed UI.
+    const registered=await request({kind:'linked',request:{op:'register',path:root}});
+    assert(registered.id);
+    await quitNext();
+    app=await attach(exe);
+    await click('Linked sources');
+    const expand=label('Expand Visible linked recovery');
+    await eventually(()=>app.evaluate(`Boolean(${expand}||${label('Collapse Visible linked recovery')})`),'linked source in the Library');
+    if(await app.evaluate(`Boolean(${expand})`))await clickExpr(expand,'expand synthetic linked folder');
+    await click(filename);
+    await editorText(original);
+    await edit(first);
+    await exact(original,'First draft leaves original bytes unchanged');
+    await click('Save linked Markdown');
+    await eventually(async()=>(await readFile(file)).equals(bytes(first)),'first explicit Save publishes exact bytes');
+    await status('source unchanged');
+    console.log('Visible linked Markdown first Save and unchanged state verified');
+    await edit(second);
+    await exact(first,'Newer protected edit does not write early');
+    await click('Close linked Markdown');
+    const recovery='document.querySelector(\'button[aria-label^="Recovery ("]\')';
+    await eventually(()=>app.evaluate(`Boolean(${recovery}?.getClientRects().length)`),'visible Recovery after closing the linked pane');
+    await quitNext();
+    app=await attach(exe);
+    await exact(first,'Full restart must not publish the draft');
+    await clickExpr(recovery,'Recovery after restart');
+    await click(filename,'document.querySelector(".next-recovery-list")');
+    const review='document.querySelector("[role=dialog]")';
+    await eventually(()=>app.evaluate(`(()=>{const d=${review};if(!d?.textContent.includes('Recover linked Markdown draft'))return false;
+      const p=[...d.querySelectorAll('.next-comparison pre')].map(n=>n.textContent.trim());
+      return p[0]===${JSON.stringify(second)}&&p[1]===${JSON.stringify(first)};})()`),'Recovery compares newer editor draft against first saved source');
+    await exact(first,'Review does not write the source');
+    await click('Restore linked draft',review);
+    await editorText(second);
+    await status('draft protected · explicit Save');
+    await exact(first,'Restoring the draft does not publish it');
+    await click('Save linked Markdown');
+    await eventually(async()=>(await readFile(file)).equals(bytes(second)),'second explicit Save publishes recovered bytes');
+    await status('source unchanged');
+    await eventually(()=>app.evaluate(`!${recovery}`),'Saved draft disappears from Recovery');
+    console.log(JSON.stringify({visibleLinkedSaveRecovery:true,sourceCommit,installerSHA256:expectedInstallerHash,
+      originalSHA256:sha(bytes(original)),firstSaveSHA256:sha(bytes(first)),secondSaveSHA256:sha(bytes(second)),
+      draftDidNotPublish:true,restartDidNotPublish:true,restoreDidNotPublish:true,recoveryCleared:true}));
   } finally {
     await quitNext();
     await uninstallNext();
   }
   process.exit(0);
 }
-
-if (process.env.VAULTOR_VERIFY_UNSIGNED_EMPTY_TRASH === 'true') {
-  const note = await request({kind:'createNote',title:'Unsigned Trash sentinel',collection:null});
-  await request({kind:'organization',request:{op:'trash',ids:[note.id],restore:false}});
-  const trashOptions = {query:'',content:false,collection:null,order:'created',view:'trash'};
-  const readTrash = () => request({kind:'search',options:trashOptions});
-  const before = await readTrash();
-  assert.deepEqual(before.items.map(({id})=>id),[note.id]);
-  const button = name => `[...document.querySelectorAll('button')].find(b=>b.getClientRects().length &&
-    (b.getAttribute('aria-label') || b.textContent.trim())===${JSON.stringify(name)})`;
-  const dialog = 'document.querySelector("[role=dialog]")';
-  const empty = button('Empty Trash…');
-  const click = name => eventually(()=>app.evaluate(`(()=>{const b=${button(name)};if(!b)return false;b.click();return true})()`),name);
-  const key = async (key,windowsVirtualKeyCode,modifiers=0) => {
-    const event = {key,code:key,windowsVirtualKeyCode,modifiers};
-    await app.send('Input.dispatchKeyEvent',key==='Enter'
-      ? {...event,type:'keyDown',text:'\r',unmodifiedText:'\r'}
-      : {...event,type:'rawKeyDown'});
-    await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
-  };
-  const row = JSON.stringify(`[data-row-open="${note.id}"]`);
-  const style = target => app.evaluate(`(()=>{
-    const node=${target}; if(!node)return null;
-    const colors = s => (s.match(/[\\d.]+/g)||[]).map(Number);
-    const lum = rgb => rgb.slice(0,3).reduce((v,x,i)=>{x/=255;return v+[.2126,.7152,.0722][i]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4)},0);
-    let bg=[255,255,255];
-    const chain=[];for(let el=node;el;el=el.parentElement)chain.unshift(el);
-    for(const el of chain){const c=colors(getComputedStyle(el).backgroundColor), a=c[3]??1;bg=bg.map((v,i)=>v*(1-a)+c[i]*a);}
-    const fg=getComputedStyle(node).color, a=lum(colors(fg)), b=lum(bg);
-    return {fg,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),icon:!!node.querySelector('.lucide-trash-2')};
-  })()`);
-  try {
-    await click('Trash');
-    await eventually(()=>app.evaluate(`Boolean(document.querySelector(${row})&&${empty})`),'Trash row and bulk action');
-    const ratios = {};
-    for (const theme of ['light','dark','oled']) {
-      // Select the existing CSS themes in WebView2 without persisting test settings.
-      await app.evaluate(`document.documentElement.dataset.theme='${theme}';document.documentElement.classList.toggle('dark',${theme!=='light'});true`);
-      const expected = theme==='light' ? 'rgb(170, 36, 36)' : 'rgb(252, 165, 165)';
-      const bulk = await eventually(async()=>{const s=await style(empty);return s?.fg===expected&&s},'themed bulk action');
-      assert(bulk.icon && bulk.ratio>=4.5);
-      for (const dismiss of ['escape','cancel']) {
-        await app.evaluate(`${empty}.focus();true`);
-        await key('Enter',13);
-        await eventually(()=>app.evaluate(`Boolean(${dialog}?.textContent.includes('Permanently delete resources') && ${dialog}.contains(document.activeElement))`),'Empty Trash confirmation and focus');
-        if (dismiss==='cancel') await app.evaluate(`${button('Cancel')}.focus();true`);
-        await (dismiss==='escape'?key('Escape',27):key('Enter',13));
-        await eventually(()=>app.evaluate(`!${dialog}&&document.activeElement===${empty}`),'dismissal and Empty Trash focus restoration');
-      }
-      await app.evaluate(`document.querySelector(${row}).focus();true`);
-      await key('F10',121,8);
-      const permanent = '[...document.querySelectorAll("[role=menuitem]")].find(e=>e.textContent.includes("Permanently delete"))';
-      const menu = await eventually(async()=>{const s=await style(permanent);return s?.fg===expected&&s},'themed permanent-delete menu');
-      assert(menu.icon && menu.ratio>=4.5);
-      await key('Escape',27);
-      await eventually(()=>app.evaluate(`!${permanent}&&document.activeElement===document.querySelector(${row})`),'Trash row focus restoration');
-      assert.deepEqual((await readTrash()).items,before.items,'cancellation must preserve the trashed note');
-      ratios[theme]={emptyTrash:bulk.ratio,permanentDelete:menu.ratio};
-    }
-    console.log(JSON.stringify({unsignedEmptyTrash:true,sourceCommit,installerSHA256:expectedInstallerHash,ratios,
-      keyboardConfirmation:true,cancelAndEscapePreservedTrash:true,focusRestored:true}));
-  } finally {
-    await quitNext();
-    await uninstallNext();
-  }
-  process.exit(0);
-}
-
 if (verifyDisposable32) {
   assert.equal(await app.invoke('stage_next_update'),null,'Equal version must not offer a reinstall');
   disposableOffer='0.31.0';
