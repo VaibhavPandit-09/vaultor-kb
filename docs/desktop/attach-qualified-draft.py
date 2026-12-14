@@ -11,10 +11,10 @@ from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 REPO = 'VaibhavPandit-09/vaultor-kb'
-VERSION = '0.32.0'
-DRAFT = 480848562
-SOURCE = 'd05d39186da79204f04b61e7827b25edcd35c551'
-NOTES = '301d407f6e0133e470c458a56323dd73f895b470fee9280a7e04ea834dcaca4c'
+VERSION = '0.32.1'
+DRAFT = 481150020
+SOURCE = '20912886afed7e39e768eff3dfd483e4ed8a4b1b'
+NOTES = 'c0dba4a457dab0f7f3d31513351ca86405c2f937f97d5c81761dd39bcad163bb'
 INSTALLER = f'Vaultor-Next-{VERSION}-windows-x64-setup.exe'
 ASSETS = {INSTALLER, INSTALLER + '.sig', 'SHA256SUMS', 'verification-manifest.json'}
 
@@ -28,14 +28,16 @@ def require(ok, message):
         raise ValueError(message)
 
 def read_draft(draft):
+    master = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/git/ref/heads/master']))
+    require(master['object']['sha'] == 'e54e43e79c7eb69c08a5ff0ecf6ac589bacb887b', 'Approved master changed')
     latest = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/releases/latest']))
-    require(latest['id'] == 480343688 and latest['tag_name'] == 'v0.31.0'
-            and latest['target_commitish'] == '3faf9e396a1454c77596fe249c3db8c3a6214aba'
+    require(latest['id'] == 480848562 and latest['tag_name'] == 'v0.32.0'
+            and latest['target_commitish'] == 'd05d39186da79204f04b61e7827b25edcd35c551'
             and latest['draft'] is False and latest['prerelease'] is False,
             'Approved public baseline changed')
     feed = [asset for asset in latest['assets'] if asset['name'] == 'vaultor-next-windows-update.json']
     require(len(feed) == 1 and feed[0]['digest'] ==
-            'sha256:0469103cc29b125fe812e044e2477658ac8816afd515c61186df480f5a11217f',
+            'sha256:b657fa1d3fcaca97cebd819fd397e0c771e473cd3d6d9dcd206a4f3576fbb492',
             'Approved public feed changed')
     tag = f'refs/tags/v{VERSION}'
     matches = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/git/matching-refs/tags/v{VERSION}']))
