@@ -151,3 +151,7 @@ Actual Mac checks:19 native APFS cases; three distinct APFS image carrier/detach
 Windows delivery: production UI/server/native Windows source set/x64 runtime and original-key EXE/sidecar built from the tag. Completed56 native and75 affected desktop/consent/updater cases passed. Packaged workflow and installed0.20.0→0.21.0 update/relaunch were not completed; actual second-volume checks were skipped. These gaps are explicitly disclosed in [the ledger](releases/v0.21.0.md) and public notes. Existing Mac qualification was reused, not repeated. All four public signatures/sizes/checksums verify and original Mac asset IDs/digests remain unchanged.
 
 Future source corrections require a new version and affected native Mac/Windows acceptance. Never modify v0.21.0 or replace its assets. Documentation-only delivery records are committed separately from the immutable release source.
+
+### Restored workspace switch / 0.32.3
+
+For a separately authorized Mac companion, resolve the final Windows tag and record the Windows installer and feed digests. On an installed Mac build, restore a disposable backup, choose Open restored workspace in Activity, open a known note, then return and verify the previous workspace’s protected draft and external Markdown bytes. Check offline What's New. Mac packaging, signing, updater trust and native behavior require separate qualification.

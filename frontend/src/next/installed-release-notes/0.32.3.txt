@@ -1,0 +1,5 @@
+Vaultor Next 0.32.3 for Windows
+
+- Activity → Open restored workspace now opens the restored workspace after a backup restore completes. Switching preserves the previous workspace’s protected drafts and leaves external Markdown originals untouched.
+
+On Vaultor Next 0.32.2, open Settings → Application and Storage → Check for updates. Read the notes before choosing Update and restart.
