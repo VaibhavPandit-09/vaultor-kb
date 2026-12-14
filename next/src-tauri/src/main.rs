@@ -104,9 +104,10 @@ impl DesktopOwner {
         .map_err(|e| e.to_string())?;
         let id_str = next_worker
             .storage()
-            .call(&canonical.to_string_lossy(), |ws| {
+            .call_host(&canonical, |ws| {
                 Ok(serde_json::json!(ws.review_generation()?))
-            })?;
+            })
+            .await?;
         let new_id: uuid::Uuid = serde_json::from_value(id_str).map_err(|e| e.to_string())?;
         self.pool
             .attach_worker(new_id, canonical.clone(), next_worker.clone(), true)?;
