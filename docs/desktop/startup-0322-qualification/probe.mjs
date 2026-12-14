@@ -53,6 +53,43 @@ export async function measureStartup({request,restart,evaluate,send,eventually})
         const choose=button(label,`(${scope}??document.createElement('div'))`);
         const reuse=button(action,`(${scope}??document.createElement('div'))`);
         const menu=`document.querySelector(${JSON.stringify('[role=menu][aria-label="'+label+'"]')})`;
+        const geometry=()=>evaluate(`(()=>{
+          const rect=el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)};
+          const summary=el=>el&&{tag:el.tagName,className:typeof el.className==='string'?el.className:el.getAttribute('class'),
+            label:el.getAttribute('aria-label'),inert:!!el.closest('[inert]'),rect:rect(el)};
+          const inspect=el=>{
+            if(!el)return null;
+            const r=el.getBoundingClientRect(),top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            const ancestors=[];
+            for(let a=el.parentElement;a&&a!==document.body;a=a.parentElement){
+              const style=getComputedStyle(a);
+              if(/hidden|auto|clip|scroll/.test(style.overflowX+' '+style.overflowY)||a.matches('.workspace-pane-slot,.next-editor-tools')){
+                ancestors.push({...summary(a),overflow:[style.overflowX,style.overflowY],
+                  scroll:[a.scrollLeft,a.scrollTop,a.clientWidth,a.clientHeight,a.scrollWidth,a.scrollHeight],
+                  animations:a.getAnimations().map(animation=>animation.playState)});
+              }
+            }
+            return {element:summary(el),top:summary(top),isHit:el.contains(top),ancestors};
+          };
+          return {viewport:[innerWidth,innerHeight],active:summary(document.activeElement),palette:inspect(${choose}),reuse:inspect(${reuse}),
+            panes:[...document.querySelectorAll('.workspace-pane-slot')].map(el=>({...summary(el),hidden:el.hidden,entering:el.dataset.entering,transform:getComputedStyle(el).transform}))};
+        })()`);
+        if(width===900 && mode==='docked'){
+          console.log(JSON.stringify({phase:'first layout observation',mode,width,kind,...await geometry()}));
+          const afterLayout=await eventually(async()=>{
+            const first=await geometry();
+            if(first.viewport[0]!==width || !first.palette || !first.reuse)return false;
+            await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+            const next=await geometry();
+            if(!next.palette || !next.reuse)return false;
+            const settled=next.panes.every(pane=>pane.hidden || pane.entering==='false') &&
+              [...next.palette.ancestors,...next.reuse.ancestors].every(item=>!item.animations.includes('running'));
+            return settled && JSON.stringify(first.panes)===JSON.stringify(next.panes) &&
+              JSON.stringify(first.palette.element.rect)===JSON.stringify(next.palette.element.rect) && next;
+          },'narrow docked pane and toolbar finish layout transitions');
+          console.log(JSON.stringify({phase:'settled layout',mode,width,kind,...afterLayout}));
+          assert(afterLayout.palette.isHit && afterLayout.reuse.isHit,'Settled narrow docked controls are covered or clipped');
+        }
         const before=await eventually(()=>evaluate(`(()=>{const b=${choose},a=${reuse};if(!b||!a||b.disabled||a.disabled)return false;
           const r=b.getBoundingClientRect(),p=a.getBoundingClientRect(),i=b.querySelector('svg')?.getBoundingClientRect(),s=a.querySelector('i')?.getBoundingClientRect();
           return {choosePopup:b.getAttribute('aria-haspopup'),reusePopup:a.getAttribute('aria-haspopup'),
@@ -65,6 +102,7 @@ export async function measureStartup({request,restart,evaluate,send,eventually})
         await eventually(()=>evaluate(`document.activeElement===${reuse}`),'reuse trigger survives debugger focus');
         await key('Tab',9);
         await eventually(()=>evaluate(`document.activeElement===${choose}`),'Tab advances to palette trigger');
+        if(width===900 && mode==='docked') console.log(JSON.stringify({phase:'after Tab to palette',mode,width,kind,...await geometry()}));
         await key('Enter',13);
         const opened=await eventually(()=>evaluate(`(()=>{const m=${menu};if(!m?.contains(document.activeElement))return false;const r=m.getBoundingClientRect();return {menuInside:r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,focusRole:document.activeElement.getAttribute('role')};})()`),'palette receives settled keyboard focus').catch(async error=>{
           const state=await evaluate(`({active:document.activeElement?.getAttribute('aria-label'),expanded:${choose}?.getAttribute('aria-expanded'),
