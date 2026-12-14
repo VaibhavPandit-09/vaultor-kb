@@ -32,6 +32,10 @@ If a Mac companion is requested, use the final Windows tag after resolving its s
 
 Hosted Windows checks leave WKWebView, Mac keyboard traversal, VoiceOver, and physical displays unverified. Follow the Apple Silicon signing and notarization process above only for a separately authorized Mac build.
 
+### List selection boundary / 0.32.2
+
+For a separately authorized Mac companion, resolve the final Windows tag and record its installer and feed digests. In a managed note, select from within a marked numbered item through the start of the next item. Convert to bullets from the toolbar and keyboard menu. Confirm the untouched item retains its number, the converted item keeps nesting, line breaks and inline marks, one Undo restores the original, and the converted list survives save and reopen. Check the bundled notes offline. Hosted Windows evidence leaves native Mac selection, WKWebView, signing and updater qualification open.
+
 ## 0.27.0 Mac qualification summary
 
 On Apple Silicon (macOS arm64, Temurin OpenJDK 25+36, Node v22.16.0), verified clean immutable `v0.27.0` source (`7b7cf824e5f637b0918c49e8518b11054b1211f1`). Used matching original private release key from `desktop/cache/release-signing/private.pem` matching `desktop/release-trust.json`. Rebuilt UI (`npm --prefix desktop run build`), embedded backend JAR (`npm --prefix desktop run prepare-server`), Darwin ABI helper (`libvaultor-files.dylib`) and pinned `darwin-arm64` runtime into original-key `Vaultor-0.27.0-mac-arm64.dmg` (280,750,080 bytes, SHA256 `e0f9a227c834c76a00d24eb507347c11b825360cad1e7dbe984705b1094ccf65`) and `.dmg.vaultor.json` (401 bytes, SHA256 `8d6e157cfd850ab4016e3d2432bf5a64d8a0264eb41ccf2ce4564a5da2e4586f`). Verified ad-hoc codesign (`codesign --verify --deep --strict desktop/releases/mac-arm64/Vaultor.app`), valid DMG CRC32 checksums (`hdiutil verify`), read-only mount, and Applications symlink.

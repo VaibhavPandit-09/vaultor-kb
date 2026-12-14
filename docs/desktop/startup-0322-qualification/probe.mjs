@@ -7,6 +7,15 @@ import {buildArchive,noteText} from './fixture.mjs';
 export async function measureStartup({dir,transfer,request,evaluate,send,eventually}) {
   const pinned = JSON.parse(await readFile(new URL('./startup-manifest.json',import.meta.url),'utf8'));
   for (const count of [70]) {
+    const original = await request({kind:'snapshot'});
+    const sourceNote = await request({kind:'createNote',title:'Protected source note',collection:null});
+    const content = {type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Protected source draft'}]}]};
+    await request({kind:'draft',id:sourceNote.id,baseRevision:sourceNote.revision,token:'switch-ui-regression',
+      sequence:1,title:sourceNote.title,content});
+    const originalDraft = await request({kind:'readDraft',id:sourceNote.id});
+    const external = join(dir,'external-sentinel.md');
+    const externalBytes = Buffer.from('External sentinel before workspace switch\r\n','utf8');
+    await writeFile(external,externalBytes,{flag:'wx'});
     const {archive,receipt} = buildArchive(count);
     assert.deepEqual(receipt,pinned.find(item=>item.notes===count));
     const source = join(dir,'startup-'+count+'.vaultor');
@@ -83,7 +92,19 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
       const body = await eventually(()=>evaluate(`document.querySelector(${JSON.stringify('.next-pane[data-note-id="'+row.id+'"] .tiptap')})?.textContent`),'read known restored note');
       assert.equal(body,noteText(row.title));
       assert.equal(await pointerMatches(),true);
-      console.log(JSON.stringify({restoreMs,uiSwitched:true,knownNoteBodyMatched:true}));
+      const activated = await request({kind:'snapshot'});
+      const normalizePath = path=>path.replace(/^\\\\\?\\/,'').replaceAll('\\','/').toLowerCase();
+      assert.equal(normalizePath(activated.path),normalizePath(destination));
+      assert.equal(activated.collections.length,receipt.collections);
+      const trace = await evaluate('window.__startupSwitchTrace.slice()');
+      assert(trace.some(entry=>entry.kind==='open' && entry.event==='response' && entry.result==='ok'));
+      await request({kind:'open',path:original.path});
+      const returned = await request({kind:'snapshot'});
+      assert.equal(normalizePath(returned.path),normalizePath(original.path));
+      assert.deepEqual(await request({kind:'readDraft',id:sourceNote.id}),originalDraft);
+      assert.deepEqual(await readFile(external),externalBytes);
+      console.log(JSON.stringify({restoreMs,uiSwitched:true,knownNoteBodyMatched:true,
+        restoredWorkspaceIdentityMatched:true,sourceDraftPreserved:true,externalSentinelPreserved:true}));
     } finally {
       console.log(JSON.stringify({backendPointerChanged:await pointerMatches().catch(()=>null)}));
       const state = await evaluate(`({

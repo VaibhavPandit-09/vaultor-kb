@@ -30,7 +30,6 @@ impl Storage {
         self.changes.subscribe()
     }
 
-    #[cfg(feature = "host")]
     pub async fn call_host(
         &self,
         root: &std::path::Path,
@@ -240,6 +239,53 @@ mod tests {
     fn run<T>(future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
     }
+    #[test]
+    fn restored_workspace_identity_is_read_from_the_async_runtime() {
+        let temp = tempfile::tempdir().unwrap();
+        let original = temp.path().join("original");
+        let restored = temp.path().join("restored");
+        let original_worker = Worker::start(original.clone(), None).unwrap();
+        let external = temp.path().join("external.md");
+        std::fs::write(&external, b"existing external bytes\n").unwrap();
+        let note = run(original_worker.call(Request::CreateNote {
+            title: "Open workspace note".into(),
+            collection: None,
+        }))
+        .unwrap();
+        let note_id = note["id"].as_str().unwrap().to_owned();
+        run(original_worker.call(Request::Draft {
+            id: note_id.clone(),
+            base_revision: note["revision"].as_i64().unwrap(),
+            token: "switch-regression".into(),
+            sequence: 1,
+            title: "Protected draft".into(),
+            content: serde_json::json!({"type":"doc","content":[{"type":"paragraph"}]}),
+        }))
+        .unwrap();
+        let draft = run(original_worker.call(Request::ReadDraft { id: note_id.clone() })).unwrap();
+        let fixture_worker = Worker::start(restored.clone(), None).unwrap();
+        assert!(run(fixture_worker.call(Request::Snapshot)).is_ok());
+        fixture_worker.stop();
+
+        let restored_worker = Worker::start_existing(restored.clone()).unwrap();
+        let restored_root = restored.canonicalize().unwrap();
+        let original_root = original.canonicalize().unwrap();
+        let id = run(restored_worker.storage().call_host(&restored_root, |workspace| {
+            Ok(serde_json::json!(workspace.review_generation()?))
+        }))
+        .unwrap();
+        assert!(serde_json::from_value::<uuid::Uuid>(id).is_ok());
+        assert!(run(restored_worker.storage().call_host(&original_root, |_| {
+            panic!("workspace-guarded work must not run against the wrong root");
+        }))
+        .is_err());
+        assert_eq!(
+            run(original_worker.call(Request::ReadDraft { id: note_id })).unwrap(),
+            draft
+        );
+        assert_eq!(std::fs::read(external).unwrap(), b"existing external bytes\n");
+    }
+
     #[test]
     fn isolated_preferences_do_not_write_into_unowned_folders() {
         let temp=tempfile::tempdir().unwrap();
