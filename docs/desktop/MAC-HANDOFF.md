@@ -26,6 +26,12 @@ If a companion build is requested, start from the final 0.31.0 Windows tag after
 
 If a companion build is requested, start from the final 0.32.0 Windows tag after recording the source and published Windows installer and feed digests. On Apple Silicon, follow the macOS signing and notarization procedure above. Check empty and populated Highlights at narrow and wide widths, menu contrast and keyboard access, drag cancellation and confirmation, Restore after a full restart, and byte preservation of a disposable linked Markdown original. Verify offline What's New. The exact macOS installer, updater identity and native behavior require their own qualification.
 
+### Library keyboard and Trash / 0.32.1
+
+If a Mac companion is requested, use the final Windows tag after resolving its source and recording the installer and feed digests. In an installed Mac build with disposable notes, focus a Library row and then More. Check Return and Space, Escape focus return, and the existing row and checkbox shortcuts. Check overflow placement in narrow split panes with reduced motion. Verify Empty Trash contrast in Light, Dark, and OLED, and use Escape and Cancel to confirm the trashed note is preserved. Check bundled What's New offline.
+
+Hosted Windows checks leave WKWebView, Mac keyboard traversal, VoiceOver, and physical displays unverified. Follow the Apple Silicon signing and notarization process above only for a separately authorized Mac build.
+
 ## 0.27.0 Mac qualification summary
 
 On Apple Silicon (macOS arm64, Temurin OpenJDK 25+36, Node v22.16.0), verified clean immutable `v0.27.0` source (`7b7cf824e5f637b0918c49e8518b11054b1211f1`). Used matching original private release key from `desktop/cache/release-signing/private.pem` matching `desktop/release-trust.json`. Rebuilt UI (`npm --prefix desktop run build`), embedded backend JAR (`npm --prefix desktop run prepare-server`), Darwin ABI helper (`libvaultor-files.dylib`) and pinned `darwin-arm64` runtime into original-key `Vaultor-0.27.0-mac-arm64.dmg` (280,750,080 bytes, SHA256 `e0f9a227c834c76a00d24eb507347c11b825360cad1e7dbe984705b1094ccf65`) and `.dmg.vaultor.json` (401 bytes, SHA256 `8d6e157cfd850ab4016e3d2432bf5a64d8a0264eb41ccf2ce4564a5da2e4586f`). Verified ad-hoc codesign (`codesign --verify --deep --strict desktop/releases/mac-arm64/Vaultor.app`), valid DMG CRC32 checksums (`hdiutil verify`), read-only mount, and Applications symlink.
