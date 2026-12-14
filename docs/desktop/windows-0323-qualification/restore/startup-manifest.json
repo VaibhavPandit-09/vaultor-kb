@@ -1,0 +1,18 @@
+[
+  {
+    "seed": "vaultor-next-notes-startup-v1",
+    "notes": 70,
+    "collections": 8,
+    "bytes": 30493,
+    "manifestSHA256": "ba2adbe12a663712330c8dc31a86474217af82089403eee5bfaf5b6c9163effb",
+    "archiveSHA256": "daaaf14282b1f4cd85ae60c09e0ad7421ffb554ae7dd0262ffb7fc2ec9d27dc2"
+  },
+  {
+    "seed": "vaultor-next-notes-startup-v1",
+    "notes": 5000,
+    "collections": 80,
+    "bytes": 2118080,
+    "manifestSHA256": "6ad35b5decf126e7f2c732c370d5f7c933e2f4df94eae95465eb6de306910d62",
+    "archiveSHA256": "f9a4e5d3d6cc3fdce543d43969f274f27256b6610aa811db80b1c3933b16a0bb"
+  }
+]
