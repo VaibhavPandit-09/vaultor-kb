@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   disposable-pin-proof:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'd132773b5823075fe173afae313646aca8b2da76' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '34d6f15d61d10c1755d51b11370d1ce359d9097c' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:

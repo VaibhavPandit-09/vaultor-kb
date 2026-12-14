@@ -496,9 +496,19 @@ if (process.env.VAULTOR_VERIFY_UNSIGNED_LIBRARY_MENU === 'true') {
     await openMenu();
     await app.evaluate(`[...${menu}.querySelectorAll('[role=menuitem]')].find(e=>e.textContent.includes('Open beside')).click()`);
     const opener=`[...document.querySelectorAll('button[aria-label="Organize note"]')].filter(b=>b.getClientRects().length)[1]`;
+    await eventually(()=>app.evaluate(`(()=>{const b=${opener}, slot=b?.closest('.workspace-pane-slot');
+      return Boolean(slot?.dataset.entering==='false' && slot.dataset.focused==='true' &&
+        slot.contains(document.activeElement) && document.activeElement.matches('.tiptap, [contenteditable=true]'));})()`),
+      'second editor mounted, active, and received its requested focus');
     await focus(opener);
     await enter();
-    await openMenu();
+    try {
+      await openMenu();
+    } catch (error) {
+      const state=await app.evaluate(`({active:document.activeElement?.getAttribute('aria-label'),
+        activeClass:document.activeElement?.className,paneCount:${editors},menuPresent:Boolean(${menu})})`);
+      throw Error('Second pane keyboard menu: '+JSON.stringify(state),{cause:error});
+    }
     const geometry=await app.evaluate(`(()=>{const a=${opener}.getBoundingClientRect(),b=${menu}.getBoundingClientRect();
       return {width:innerWidth,pane:${opener}.closest('.next-pane').getBoundingClientRect().width,
         inside:b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight,
