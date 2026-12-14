@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -512,6 +513,27 @@ class UiRedesignR0R4Test {
         } finally {
             gw.close()
             testRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun r2_connections_labels_paste_and_manual_pairing() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Settings").performClick()
+            composeRule.onNodeWithTag("settings_scroll").performScrollToNode(hasText("Connections"))
+            composeRule.onNodeWithText("Connections").performClick()
+            composeRule.onNodeWithTag("btn_start_pair").performClick()
+
+            composeRule.onNodeWithText("Pairing code").assertExists()
+            composeRule.onNodeWithText("Pair with code").assertIsNotEnabled()
+            composeRule.onNodeWithText("Manual entry").performClick()
+            composeRule.onNodeWithText("Host HTTPS address").assertExists()
+            composeRule.onNodeWithText("Pair with code").assertDoesNotExist()
+            composeRule.onNodeWithText("Paste code").performClick()
+            composeRule.onNodeWithText("Pairing code").assertExists()
         }
     }
 

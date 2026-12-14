@@ -189,7 +189,7 @@ fun SettingsAndToolsScreen(
                     VaultorSettingsRow(
                         icon = Icons.Default.Computer,
                         title = "Connections",
-                        subtitle = "Pair with desktop or mobile hosts via verified fingerprint or QR",
+                        subtitle = "Pair with a code or verify the host fingerprint manually",
                         value = if (savedHostsCount == 0) "None paired" else "$savedHostsCount paired",
                         onClick = onOpenConnections,
                     )

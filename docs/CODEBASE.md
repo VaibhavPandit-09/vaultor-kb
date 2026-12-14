@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-13. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-14. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1716,3 +1716,7 @@ Installed acceptance should start with a disposable workspace and the Dark empty
 ### 2026-12-13 — Windows Highlights and Trash 0.32.0 candidate
 
 Windows Next 0.32.0 stages the qualified Highlights caption and Library Trash changes with the same updater identity and matching GitHub and bundled What’s New text. The desktop and Android JNI Cargo lockfiles both reference the same shared path-package version. The Android application version, runtime logic and release controls are independent. Hosted disposable coverage at 0.31.0 is recorded in [job 151225494311](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49159714575/job/151225494311). The canonical source also carries the already-integrated shared host catalog, grants and direct editing changes since the published 0.31.0 tag. The combined Windows release therefore uses a minor version. Verify first host start, existing grants and linked-source isolation on the exact upgraded 0.32.0 install, alongside updater delivery and publication checks.
+
+### 2026-12-14 — Android Next pairing instructions
+
+Android Next Connections separates Paste code from Manual entry. Share Workspaces labels its clipboard action Copy pairing code, and the Android Help guide describes the same paths and points out the separate six-digit approval code. The pairing format, pinned TLS verification, approval and workspace grants retain their existing behavior. Feature availability is unchanged. A focused Settings-to-Connections regression covers the labels, disabled submission with empty input, and switching methods. Local source checks are recorded separately from emulator qualification.

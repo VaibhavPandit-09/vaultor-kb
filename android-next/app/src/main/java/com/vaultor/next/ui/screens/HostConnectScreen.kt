@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -332,27 +332,27 @@ fun HostConnectScreen(
                                 Tab(
                                     selected = methodTab == 0,
                                     onClick = { methodTab = 0; errorMsg = null },
-                                    text = { Text("Pairing QR") },
-                                    icon = { Icon(Icons.Default.QrCode2, null) },
+                                    text = { Text("Paste code") },
+                                    icon = { Icon(Icons.Default.ContentPaste, null) },
                                 )
                                 Tab(
                                     selected = methodTab == 1,
                                     onClick = { methodTab = 1; errorMsg = null },
-                                    text = { Text("Manual + Fingerprint") },
+                                    text = { Text("Manual entry") },
                                     icon = { Icon(Icons.Default.VerifiedUser, null) },
                                 )
                             }
 
                             if (methodTab == 0) {
                                 Text(
-                                    "Paste the vaultor-next: QR payload from your host's Share Workspaces screen. The QR includes both the host address and its trusted CA fingerprint.",
+                                    "Copy the pairing code from your host’s Share Workspaces screen and paste it here. The code carries the host address and CA fingerprint.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = c.secondaryText,
                                 )
                                 OutlinedTextField(
                                     value = qrInput,
                                     onValueChange = { qrInput = it },
-                                    label = { Text("Pairing QR payload (vaultor-next:...)") },
+                                    label = { Text("Pairing code") },
                                     minLines = 2,
                                     maxLines = 4,
                                     modifier = Modifier.fillMaxWidth(),
@@ -376,7 +376,7 @@ fun HostConnectScreen(
                                         }
                                     },
                                 ) {
-                                    Text(if (busy) "Starting…" else "Pair with QR payload")
+                                    Text(if (busy) "Starting…" else "Pair with code")
                                 }
                             } else {
                                 Text(

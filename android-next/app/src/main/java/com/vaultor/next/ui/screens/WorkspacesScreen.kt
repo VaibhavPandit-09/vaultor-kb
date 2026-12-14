@@ -144,7 +144,7 @@ fun WorkspacesScreen(
                                 Text("Welcome to Vaultor", style = MaterialTheme.typography.titleMedium, color = c.primaryText)
                             }
                             Text(
-                                "On-device workspaces remain stored privately on Android. Pair a desktop Vaultor host anytime with verified fingerprint or QR enrollment.",
+                                "On-device workspaces remain stored privately on Android. Pair a desktop Vaultor host anytime with a pairing code or a verified fingerprint.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.secondaryText,
                             )
@@ -272,7 +272,7 @@ fun WorkspacesScreen(
                                 color = c.primaryText,
                             )
                             Text(
-                                if (savedHosts.isEmpty()) "Pair your desktop Vaultor over verified TLS or QR." else "Tap refresh above or manage host workspace grants.",
+                                if (savedHosts.isEmpty()) "Pair with a code or verify the host fingerprint manually." else "Tap refresh above or manage host workspace grants.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = c.secondaryText,
                             )
