@@ -1599,3 +1599,19 @@ it('reviews Library note drops with the same recoverable Trash action as the row
   document.elementFromPoint=previousHit;
  }
 });
+
+
+it('leaves keyboard activation to Library action buttons without opening the focused note',async()=>{
+ setup();
+ const row=await screen.findByRole('button',{name:'Note 1'});
+ row.focus();
+ const actions=screen.getByRole('button',{name:'Library actions'});
+ actions.focus();
+ expect(fireEvent.keyDown(actions,{key:'Enter'})).toBe(true);
+ expect(fireEvent.keyDown(actions,{key:' '})).toBe(true);
+ expect(screen.queryByRole('textbox',{name:'Editor body'})).toBeNull();
+ fireEvent.click(actions);
+ expect(await screen.findByRole('menu',{name:'Library actions'})).toBeTruthy();
+ fireEvent.keyDown(document,{key:'Escape'});
+ await waitFor(()=>expect(document.activeElement).toBe(actions));
+});

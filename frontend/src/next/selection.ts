@@ -28,7 +28,7 @@ export function contextSelection(state: PageSelection, order: string[], id: stri
   return state.ids.includes(id) ? {...state,focus:id} : {ids:order.includes(id)?[id]:[],anchor:id,focus:id};
 }
 export function listShortcutTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && !target.closest('textarea,select,input:not([type=checkbox]),[contenteditable=true],[role=dialog],[role=menu]') && !!target.closest('[data-row-open],[data-select-resource],[data-list-focus]');
+  return target instanceof Element && !target.closest('textarea,select,button:not([data-row-open]),input:not([type=checkbox]),[contenteditable=true],[role=dialog],[role=menu]') && !!target.closest('[data-row-open],[data-select-resource],[data-list-focus]');
 }
 export function usePageSelection(scope: string, ids: string[]) {
   const order=useMemo(()=>ids,[ids]);
