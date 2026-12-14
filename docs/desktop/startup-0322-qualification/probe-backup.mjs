@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
+export async function measureStartup({dir,transfer,request,evaluate,send,eventually}) {
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQzDwCAAH9AU8Gr1pgAAAAAElFTkSuQmCC','base64');
+  const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const body='Vaultor synthetic backup round trip, saved before export.';
+  const source=(await request({kind:'snapshot'})).path;
+  const archive=join(dir,'round-trip.vaultor');
+  const restored=join(dir,'Restored workspace');
+  const pane='document.querySelector(".next-pane[data-note-id]")';
+  const editor=pane+'?.querySelector(".tiptap")';
+  const button=(label,scope='document')=>`[...${scope}.querySelectorAll('button')].find(b=>b.getClientRects().length&&
+    (b.getAttribute('aria-label')===${JSON.stringify(label)}||b.textContent.trim()===${JSON.stringify(label)}))`;
+  const dialog='document.querySelector("[role=dialog]")';
+  const click=async(expr,label)=>{
+    console.log(JSON.stringify({step:label}));
+    const pt=await eventually(()=>evaluate(`(()=>{const b=${expr};if(!b||b.disabled)return false;
+      const r=b.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);
+      return b.contains(document.elementFromPoint(x,y))&&{x,y}})()`),label);
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',...pt,button:'left',buttons:1,clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',...pt,button:'left',buttons:0,clickCount:1});
+  };
+  const samePath=(a,b)=>a.replace(/^\\\\\?\\/,'').toLowerCase()===b.replace(/^\\\\\?\\/,'').toLowerCase();
+  // Only the native file-dialog return values are automated. Other IPC goes to the installed backend.
+  assert(await evaluate(`(()=>{
+    const internals=window.__TAURI_INTERNALS__;
+    const invoke=internals.invoke;
+    const choices=[
+      ['plugin:dialog|save','Export committed workspace',${JSON.stringify(archive)}],
+      ['plugin:dialog|open','Restore workspace as new',${JSON.stringify(archive)}],
+      ['plugin:dialog|open','Choose parent folder; output uses a new folder',${JSON.stringify(dir)}],
+      ['plugin:dialog|open','Open Vaultor Next workspace',${JSON.stringify(source)}],
+    ];
+    window.__backupDialogs=[];
+    internals.invoke=function(command,args,...rest){
+      if(!command.startsWith('plugin:dialog|'))return invoke.call(this,command,args,...rest);
+      const next=choices.shift();
+      window.__backupDialogs.push([command,args?.options?.title]);
+      if(!next||command!==next[0]||args?.options?.title!==next[1])throw Error('Unexpected file-dialog request');
+      return Promise.resolve(next[2]);
+    };
+    return internals.invoke!==invoke;
+  })()`));
+  await click(button('New note'),'New note');
+  await click(editor,'focus new note');
+  await send('Input.insertText',{text:body});
+  assert(await evaluate(`(()=>{const data=new DataTransfer();
+    data.items.add(new File([Uint8Array.from(${JSON.stringify([...png])})],'backup-fixture.png',{type:'image/png'}));
+    return !${editor}.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+  })()`),'Editor handled the pasted image');
+  await click(button('Prepare images',dialog),'Add image → Prepare images');
+  await click(button('Insert ready images',dialog),'Add image → Insert ready images');
+
+  const inspect=async phase=>{
+    const image=await eventually(()=>evaluate(`(()=>{const edit=${editor},img=edit?.querySelector('img');
+      return img?.complete&&img.naturalWidth>0&&{width:img.naturalWidth,height:img.naturalHeight,
+      text:[...edit.querySelectorAll('p')].map(p=>p.textContent).join(''),src:img.src,id:${pane}.dataset.noteId};})()`),'rendered image and note: '+phase);
+    assert.equal(image.text,body);
+    assert.deepEqual([image.width,image.height],[1,1]);
+    assert(image.src.startsWith('blob:'),'Expected managed raster preview');
+    const bytes=await evaluate(`fetch(${JSON.stringify(image.src)}).then(async r=>Array.from(new Uint8Array(await r.arrayBuffer())))`);
+    assert.equal(hash(Buffer.from(bytes)),hash(png));
+    console.log(JSON.stringify({phase,id:image.id,width:image.width,height:image.height,sha256:hash(png)}));
+    return image.id;
+  };
+  const id=await inspect('original before export');
+  const save={key:'s',code:'KeyS',windowsVirtualKeyCode:83,modifiers:2};
+  await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...save});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',...save});
+  const saved=await eventually(async()=>{
+    const note=await request({kind:'read',id});
+    return JSON.stringify(note.content).includes(body)&&note.content.content?.some(n=>n.type==='image')&&note;
+  },'Ctrl+S committed body and image');
+  const title=saved.title;
+  const showTransfer=async label=>{
+    await click(button('Import and transfers'),'Import and transfers');
+    await click(button(label),label);
+    await click(button('Continue',dialog),label+' → Continue');
+  };
+  const task=async kind=>{
+    const result=await eventually(async()=>(await transfer({op:'tasks'})).find(t=>t.kind===kind&&t.finished),kind+' finished');
+    console.log(JSON.stringify({phase:kind,state:result.state,error:result.error??null}));
+    assert.equal(result.state,'completed',result.error);
+    return result;
+  };
+  await showTransfer('Export workspace…');
+  await task('workspace-export');
+  assert((await readFile(archive)).length>png.length);
+  await showTransfer('Restore archive as new…');
+  const receipt=await task('workspace-import');
+  await click(button('Activity'),'Activity');
+  await click(button('Open restored workspace',`document.querySelector(${JSON.stringify('[data-task-id="'+receipt.id+'"]')})`),'Activity → Open restored workspace');
+  await eventually(async()=>samePath((await request({kind:'snapshot'})).path,restored),'restored workspace active');
+
+  const openNote=async phase=>{
+    const row=`[...document.querySelectorAll('[data-row-open]')].find(b=>b.getAttribute('aria-label')===${JSON.stringify(title)})`;
+    await click(row,'open saved note from '+phase);
+    return inspect(phase);
+  };
+  await openNote('restored workspace');
+  await click(button('Open workspace'),'Open workspace → original source');
+  await eventually(async()=>samePath((await request({kind:'snapshot'})).path,source),'original workspace active');
+  await click(button('Library'),'Library in source workspace');
+  assert.equal(await openNote('source workspace after round trip'),id);
+  assert.deepEqual(await request({kind:'read',id}),saved);
+  assert.deepEqual(await evaluate('window.__backupDialogs.map(entry=>entry[1])'),[
+    'Export committed workspace','Restore workspace as new','Choose parent folder; output uses a new folder','Open Vaultor Next workspace',
+  ]);
+  console.log(JSON.stringify({phase:'complete',archiveBytes:(await readFile(archive)).length,sha256:hash(png)}));
+}

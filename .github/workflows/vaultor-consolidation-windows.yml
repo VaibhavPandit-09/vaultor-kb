@@ -1,4 +1,4 @@
-name: Installed Windows 0.32.4 synthetic saved-content Search
+name: Installed Windows 0.32.4 synthetic backup round trip
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '0f6479a42ab3e811571cb98144f334fb2dc2865e' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'b2e0fe3042747c95c6b47f073674ffef635e72ae' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Restore synthetic fixtures and verify saved-content Search in the official Windows app
+      - name: Verify the backup round trip in the official Windows app
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -32,8 +32,6 @@ jobs:
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $scripts = 'docs/desktop/startup-0322-qualification'
-          node "$scripts/verify.mjs"
-          if ($LASTEXITCODE -ne 0) { throw 'Synthetic archive verification failed' }
           $name = 'Vaultor-Next-0.32.4-windows-x64-setup.exe'
           $release = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.4/'
           Invoke-WebRequest ($release + $name) -OutFile (Join-Path $fixture 'first.exe')
@@ -47,6 +45,6 @@ jobs:
           $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
           python "$scripts/integrate.py" $base $harness
           if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
-          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-search.mjs").Path).AbsoluteUri
+          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-backup.mjs").Path).AbsoluteUri
           node $harness fresh $fixture $sha 0.32.4 $pin
-          if ($LASTEXITCODE -ne 0) { throw 'Installed startup qualification failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Installed backup qualification failed' }
