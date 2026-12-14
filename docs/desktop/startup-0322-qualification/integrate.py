@@ -11,7 +11,7 @@ body = """
   const { measureStartup } = await import(process.env.VAULTOR_STARTUP_PROBE_URL);
   let primaryError;
   try {
-    await measureStartup({dir,transfer,request,eventually,evaluate:source=>app.evaluate(source),
+    await measureStartup({dir,transfer,request,eventually,send:(method,args)=>app.send(method,args),evaluate:source=>app.evaluate(source),
       restart:async()=>{
         await quitNext();
         let processStart, debuggerAttachRetries=0;
