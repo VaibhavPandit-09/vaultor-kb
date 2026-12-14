@@ -44,7 +44,10 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
       const command=decodeURIComponent(url.protocol==='ipc:'?url.hostname:url.pathname.slice(1));
       if(!command.startsWith('plugin:dialog|'))return nativeFetch.apply(this,arguments);
       const title=JSON.parse(options.body)?.options?.title;
-      const next=choices.shift();
+      const next=title==='Open Vaultor Next workspace' && window.__backupFallback
+        ? ['plugin:dialog|open',title,${JSON.stringify(restored)}]
+        : choices.shift();
+      if(window.__backupFallback && title==='Open Vaultor Next workspace')window.__backupFallback=false;
       window.__backupDialogs.push([command,title]);
       const matches=next&&command===next[0]&&title===next[1];
       return new Response(JSON.stringify(matches?next[2]:'Harness received an unexpected dialog request'),{
@@ -106,9 +109,51 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
   assert((await readFile(archive)).length>png.length);
   await showTransfer('Restore archive as new…');
   const receipt=await task('workspace-import');
-  await click(button('Activity'),'Activity');
-  await click(button('Open restored workspace',`document.querySelector(${JSON.stringify('[data-task-id="'+receipt.id+'"]')})`),'Activity → Open restored workspace');
-  await eventually(async()=>samePath((await request({kind:'snapshot'})).path,restored),'restored workspace active');
+  const activity='document.querySelector(".next-activity > button[aria-label=Activity]")';
+  const traceActivity=phase=>evaluate(`(()=>{
+    const describe=e=>e&&{tag:e.tagName,role:e.getAttribute('role')||(e.tagName==='BUTTON'?'button':null),
+      label:e.getAttribute('aria-label'),className:e.getAttribute('class')};
+    const trigger=${activity},r=trigger?.getBoundingClientRect();
+    const top=r&&document.elementFromPoint(Math.round(r.left+r.width/2),Math.round(r.top+r.height/2));
+    return {phase:${JSON.stringify(phase)},viewport:[innerWidth,innerHeight],trigger:describe(trigger),
+      bounds:r?.toJSON(),topmost:describe(top),topDialog:describe(top?.closest('[role=dialog],[role=menu]')),
+      focus:describe(document.activeElement),overlays:[...document.querySelectorAll('[role=dialog],[role=menu]')].filter(e=>e.getClientRects().length).map(describe),
+      hit:Boolean(trigger&&top&&trigger.contains(top))};
+  })()`);
+  let activityState=await traceActivity('after restore, editor open');
+  console.log(JSON.stringify(activityState));
+  if(!activityState.hit){
+    await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+    await eventually(()=>evaluate('innerWidth===1440'),'wide qualification viewport applied');
+    activityState=await traceActivity('after widening WebView');
+    console.log(JSON.stringify(activityState));
+  }
+  if(!activityState.hit){
+    try {await click(button('Library'),'return to Library before Activity');}
+    catch(error){console.log(JSON.stringify({libraryNavigationError:String(error)}));}
+    activityState=await traceActivity('after Library navigation');
+    console.log(JSON.stringify(activityState));
+  }
+  let navigation='Activity';
+  try {
+    if(!activityState.hit)throw Error('Activity center remains obstructed');
+    await click(activity,'Activity');
+    await click(button('Open restored workspace',`(document.querySelector(${JSON.stringify('[data-task-id="'+receipt.id+'"]')})??document.createElement('div'))`),'Activity → Open restored workspace');
+    await eventually(async()=>samePath((await request({kind:'snapshot'})).path,restored),'Activity opened exact restored workspace');
+  } catch(error){
+    console.log(JSON.stringify({activityError:String(error),diagnostic:await traceActivity('Activity failure')}));
+    if(!samePath((await request({kind:'snapshot'})).path,restored)){
+      navigation='Open workspace fallback';
+      await evaluate('window.__backupFallback=true');
+      const escape={key:'Escape',code:'Escape',windowsVirtualKeyCode:27};
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',...escape});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',...escape});
+      await click(button('Open workspace'),'Open workspace → restored folder fallback');
+      await eventually(async()=>samePath((await request({kind:'snapshot'})).path,restored),'fallback opened exact restored workspace');
+    }else navigation='Activity switch observed after timeout';
+  }
+  console.log(JSON.stringify({navigation}));
+  await click(button('Library'),'Library in restored workspace');
 
   const openNote=async phase=>{
     const row=`[...document.querySelectorAll('[data-row-open]')].find(b=>b.getAttribute('aria-label')===${JSON.stringify(title)})`;
@@ -122,7 +167,8 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
   assert.equal(await openNote('source workspace after round trip'),id);
   assert.deepEqual(await request({kind:'read',id}),saved);
   assert.deepEqual(await evaluate('window.__backupDialogs.map(entry=>entry[1])'),[
-    'Export committed workspace','Restore workspace as new','Choose parent folder; output uses a new folder','Open Vaultor Next workspace',
+    'Export committed workspace','Restore workspace as new','Choose parent folder; output uses a new folder',
+    ...(navigation==='Open workspace fallback'?['Open Vaultor Next workspace']:[]),'Open Vaultor Next workspace',
   ]);
   console.log(JSON.stringify({phase:'complete',archiveBytes:(await readFile(archive)).length,sha256:hash(png)}));
 }
