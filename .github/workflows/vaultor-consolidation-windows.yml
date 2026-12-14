@@ -1,4 +1,4 @@
-name: Unsigned Windows restored workspace switch qualification
+name: Installed Windows 0.32.3 synthetic Library startup
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '8d9b44eab7091288ab370ce83c0f5dd5c4b4047a' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '8bb0bfbd685808885a766e6eaef606126ae7121a' && github.run_attempt == 1
     runs-on: windows-2022
-    timeout-minutes: 55
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -19,51 +19,26 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Build the exact workspace fix unsigned
-        id: build
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
-              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
-              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
-          $pin = '5500d5e681abd485eba729fbe70a24ac54c77bb6'
-          git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/startup-0322-qualification/**'
-          if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact fix' }
-          npm.cmd ci --prefix frontend
-          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
-          npm.cmd ci --prefix next
-          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency install failed' }
-          $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
-          $config.bundle.createUpdaterArtifacts = $false
-          $overlay = 'next/src-tauri/windows-workspace-unsigned.json'
-          try {
-            $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
-            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-workspace-unsigned.json
-          } finally {
-            Remove-Item -LiteralPath $overlay -ErrorAction SilentlyContinue
-          }
-          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.2_x64-setup.exe'
-          if (!(Test-Path $installer -PathType Leaf) -or (Test-Path "$installer.sig") -or
-              (Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'NotSigned') { throw 'Expected a fresh unsigned installer' }
-      - name: Qualify Activity restore, exact note and preservation on the installed fix
+      - name: Restore synthetic fixtures and measure the official installed application
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected disposable hosted execution' }
-          $pin = '5500d5e681abd485eba729fbe70a24ac54c77bb6'
+          Write-Output (Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfLogicalProcessors | ConvertTo-Json -Compress)
+          Write-Output (Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,TotalVisibleMemorySize | ConvertTo-Json -Compress)
+          $pin = 'a693f10382aa59756cb433f6f627f2a261ef5ff5'
+          $sha = '11e7a6c5dddb3e4a990156a00bbf45a3f6c10f2665c161cec53b554c93b8d815'
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $scripts = 'docs/desktop/startup-0322-qualification'
           node "$scripts/verify.mjs"
           if ($LASTEXITCODE -ne 0) { throw 'Synthetic archive verification failed' }
-          $name = 'Vaultor-Next-0.32.2-windows-x64-setup.exe'
-          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.2_x64-setup.exe'
-          Copy-Item -LiteralPath $installer -Destination (Join-Path $fixture 'first.exe')
-          $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          Write-Output "Unsigned installer SHA-256: $sha"
-          @{version='0.32.2';tag='v0.32.2';installer=$name;sha256=$sha;sourceCommit=$pin} |
+          $name = 'Vaultor-Next-0.32.3-windows-x64-setup.exe'
+          $release = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.3/'
+          Invoke-WebRequest ($release + $name) -OutFile (Join-Path $fixture 'first.exe')
+          if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Official installer digest mismatch' }
+          @{version='0.32.3';tag='v0.32.3';installer=$name;sha256=$sha;sourceCommit=$pin} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
           $base = Join-Path $fixture 'base.mjs'
           node -e 'const {execFileSync}=require("node:child_process");require("node:fs").writeFileSync(process.argv[1],execFileSync("git",["show","524db61761b4921fbd70cbfc1b529bb2896dfa97:docs/desktop/windows-0322-qualification/qualify-windows.mjs"]));' $base
@@ -73,13 +48,5 @@ jobs:
           python "$scripts/integrate.py" $base $harness
           if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
           $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe.mjs").Path).AbsoluteUri
-          node $harness fresh $fixture $sha 0.32.2 $pin
+          node $harness fresh $fixture $sha 0.32.3 $pin
           if ($LASTEXITCODE -ne 0) { throw 'Installed startup qualification failed' }
-      - name: Check async storage identity, draft and wrong-workspace refusal
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        shell: pwsh
-        env:
-          CARGO_INCREMENTAL: '0'
-        run: |
-          cargo test --locked --release --manifest-path next/src-tauri/Cargo.toml --lib restored_workspace_identity_is_read_from_the_async_runtime
-          if ($LASTEXITCODE -ne 0) { throw 'Rust workspace identity regression failed' }

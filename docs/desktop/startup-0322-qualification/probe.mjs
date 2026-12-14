@@ -4,18 +4,9 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {buildArchive,noteText} from './fixture.mjs';
 
-export async function measureStartup({dir,transfer,request,evaluate,send,eventually}) {
+export async function measureStartup({dir,transfer,request,evaluate,send,eventually,restart}) {
   const pinned = JSON.parse(await readFile(new URL('./startup-manifest.json',import.meta.url),'utf8'));
-  for (const count of [70]) {
-    const original = await request({kind:'snapshot'});
-    const sourceNote = await request({kind:'createNote',title:'Protected source note',collection:null});
-    const content = {type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Protected source draft'}]}]};
-    await request({kind:'draft',id:sourceNote.id,baseRevision:sourceNote.revision,token:'switch-ui-regression',
-      sequence:1,title:sourceNote.title,content});
-    const originalDraft = await request({kind:'readDraft',id:sourceNote.id});
-    const external = join(dir,'external-sentinel.md');
-    const externalBytes = Buffer.from('External sentinel before workspace switch\r\n','utf8');
-    await writeFile(external,externalBytes,{flag:'wx'});
+  for (const count of [5000]) {
     const {archive,receipt} = buildArchive(count);
     assert.deepEqual(receipt,pinned.find(item=>item.notes===count));
     const source = join(dir,'startup-'+count+'.vaultor');
@@ -75,7 +66,7 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
     const activePointer=join(process.env.APPDATA,'com.vaultor.next','last-workspace.json');
     const pointerMatches=async()=> {
       const path = JSON.parse(await readFile(activePointer,'utf8').catch(error=>{if(error.code==='ENOENT')return 'null';throw error;}));
-      return typeof path==='string' && path.toLowerCase().endsWith('startup-workspace-70');
+      return typeof path==='string' && path.toLowerCase().endsWith('startup-workspace-5000');
     };
     assert.equal(await pointerMatches(),false,'Restore must leave the current workspace selected');
     try {
@@ -84,7 +75,7 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
       await tap(`[...(${section}?.querySelectorAll("button")??[])].find(b=>b.textContent.trim()==="Open restored workspace")`,'open restored workspace from completed Activity');
       const row = await eventually(()=>evaluate(`(()=>{
         const current=document.querySelector('button[aria-label="Open workspace"]');
-        if(!current?.title.replaceAll('\\\\','/').endsWith('/startup-workspace-70'))return false;
+        if(!current?.title.replaceAll('\\\\','/').endsWith('/startup-workspace-5000'))return false;
         const row=[...document.querySelectorAll('[data-row-open]')].find(b=>b.getClientRects().length&&b.getAttribute('aria-label')?.startsWith('Startup fixture note '));
         return row && {id:row.dataset.rowOpen,title:row.getAttribute('aria-label')};
       })()`),'switched workspace path and rendered restored Library row');
@@ -98,18 +89,27 @@ export async function measureStartup({dir,transfer,request,evaluate,send,eventua
       assert.equal(activated.collections.length,receipt.collections);
       const trace = await evaluate('window.__startupSwitchTrace.slice()');
       assert(trace.some(entry=>entry.kind==='open' && entry.event==='response' && entry.result==='ok'));
-      await request({kind:'open',path:original.path});
-      const returned = await request({kind:'snapshot'});
-      assert.equal(normalizePath(returned.path),normalizePath(original.path));
-      assert.deepEqual(await request({kind:'readDraft',id:sourceNote.id}),originalDraft);
-      assert.deepEqual(await readFile(external),externalBytes);
-      console.log(JSON.stringify({restoreMs,uiSwitched:true,knownNoteBodyMatched:true,
-        restoredWorkspaceIdentityMatched:true,sourceDraftPreserved:true,externalSentinelPreserved:true}));
+      console.log(JSON.stringify({restorePreparationMs:restoreMs,notes:count,collections:receipt.collections,archiveSHA256:receipt.archiveSHA256}));
+      const library = '[...document.querySelectorAll("button.sidebar-nav")].find(b=>b.textContent.trim()==="Library")';
+      const noteButton = `document.querySelector(${JSON.stringify('[data-row-open="'+row.id+'"]')})`;
+      for (let sample=1;sample<=3;sample++) {
+        await tap(library,'leave Library selected before quit');
+        const timing=await restart();
+        await eventually(()=>evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'fresh process workspace ready');
+        await tap(library,'select Library in fresh process');
+        await eventually(()=>evaluate(`Boolean(${noteButton}?.getClientRects().length)`),'known Library row visible');
+        const libraryMs=performance.now()-timing.processStart;
+        await tap(noteButton,'open known note from Library');
+        const actual=await eventually(()=>evaluate(`document.querySelector(${JSON.stringify('.next-pane[data-note-id="'+row.id+'"] .tiptap')})?.textContent`),'known note body visible');
+        assert.equal(actual,noteText(row.title));
+        console.log(JSON.stringify({sample,libraryMs,knownNoteMs:performance.now()-timing.processStart,
+          debuggerReadyMs:timing.debuggerReadyMs,debuggerAttachRetries:timing.debuggerAttachRetries}));
+      }
     } finally {
       console.log(JSON.stringify({backendPointerChanged:await pointerMatches().catch(()=>null)}));
       const state = await evaluate(`({
         trace:window.__startupSwitchTrace,
-        restorePathVisible:document.querySelector('button[aria-label="Open workspace"]')?.title.replaceAll('\\\\','/').endsWith('/startup-workspace-70'),
+        restorePathVisible:document.querySelector('button[aria-label="Open workspace"]')?.title.replaceAll('\\\\','/').endsWith('/startup-workspace-5000'),
         fixtureRows:document.querySelectorAll('[data-row-open][aria-label^="Startup fixture note "]').length,
         visibleDialogs:[...document.querySelectorAll('[role=dialog]')].map(node=>node.getAttribute('aria-label'))
       })`).catch(error=>({observerError:String(error)}));
