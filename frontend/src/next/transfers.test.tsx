@@ -13,6 +13,16 @@ vi.mock('@tauri-apps/api/event',()=>({listen:async(_name:string,fn:typeof mock.e
 vi.mock('@tauri-apps/plugin-dialog',()=>({open:mock.open,save:mock.save}));
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
 afterEach(()=>{cleanup();vi.clearAllMocks();});
+it('shows a dropdown indicator on Import without starting an import when opened',async()=>{
+ mock.invoke.mockResolvedValue([]);
+ render(<EscapeManagerProvider><TransferControls collection={null} collections={[]} barrier={async f=>f()} switchWorkspace={vi.fn()} committed={vi.fn()}/></EscapeManagerProvider>);
+ const trigger=screen.getByRole('button',{name:'Import and transfers'});
+ expect(trigger.querySelector('.lucide-chevron-down')?.getAttribute('aria-hidden')).toBe('true');
+ expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+ fireEvent.click(trigger);
+ await screen.findByRole('menu',{name:'Import and transfers'});
+ expect(mock.open).not.toHaveBeenCalled();
+});
 it('reviews native selections and duplicate policy before starting a managed import',async()=>{
  mock.open.mockResolvedValue(['C:\\fixture\\note.txt']);mock.invoke.mockImplementation(async(_name:string,args:{request:{op:string}})=>args.request.op==='tasks'?[]:args.request.op==='preview'?{token:'review',files:1,directories:0,bytes:12,duplicates:1,issues:[],items:[{name:'note.txt',bytes:12,duplicate:true}]}:{id:'task'});
  const barrier=vi.fn(async(fn:()=>Promise<void>)=>fn());render(<EscapeManagerProvider><TransferControls collection={null} collections={[]} barrier={barrier} switchWorkspace={vi.fn()} committed={vi.fn()}/></EscapeManagerProvider>);
