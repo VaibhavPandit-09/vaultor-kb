@@ -1,0 +1,38 @@
+"""Apply only the local measurement adapter to the existing installed harness."""
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+anchor = "const collection = await request({kind:'createCollection',name:'Retain this collection',parentId:null});"
+assert text.count(anchor) == 1
+body = """
+{
+  const { performance } = await import('node:perf_hooks');
+  const { measureStartup } = await import(process.env.VAULTOR_STARTUP_PROBE_URL);
+  try {
+    await measureStartup({dir,transfer,request,eventually,evaluate:source=>app.evaluate(source),
+      restart:async()=>{
+        await quitNext();
+        let processStart, debuggerAttachRetries=0;
+        app=await attach(exe,false,undefined,{
+          spawned:()=>{processStart=performance.now()},
+          debuggerRetry:()=>{debuggerAttachRetries++},
+        });
+        return {processStart,debuggerAttachRetries,debuggerReadyMs:performance.now()-processStart};
+      },
+    });
+  } finally {
+    await quitNext();
+    await uninstallNext();
+  }
+  process.exit(0);
+}
+"""
+text = text.replace(anchor,body+anchor)
+text = text.replace("async function attach(executable, electron = false, webviewProfile)", "async function attach(executable, electron = false, webviewProfile, observe)")
+needle = "  const child = spawn(executable, electron ? flags.split(' ') : [], {"
+assert text.count(needle)==1
+text = text.replace(needle,"  observe?.spawned();\n"+needle)
+needle = "      const marker = await readFile(portFile,'utf8');"
+assert text.count(needle)==1
+text = text.replace(needle,"      const marker = await readFile(portFile,'utf8').catch(error=>{observe?.debuggerRetry();throw error});")
+Path(sys.argv[2]).write_text(text)
