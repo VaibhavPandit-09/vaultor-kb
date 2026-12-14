@@ -1,4 +1,4 @@
-name: Installed Windows normal Quit session differential
+name: Unsigned Windows 0.32.5 full release rehearsal
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'b5e390cff5a69cbaf455ea7a80a0b1d791261d89' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '705b49a0b5aa0f83765dede5b3bc2c68e00f15bb' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 55
     steps:
@@ -46,54 +46,53 @@ jobs:
           $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.5_x64-setup.exe'
           if (!(Test-Path $installer -PathType Leaf) -or (Test-Path "$installer.sig") -or
               (Get-AuthenticodeSignature -LiteralPath $installer).Status -ne 'NotSigned') { throw 'Expected a fresh unsigned installer' }
-
-      - name: Compare stock 0.32.4 and exact unsigned 0.32.5 through normal Quit
+      - name: Rehearse the full installed release qualification without signing
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
-              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
-              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected unsigned disposable execution' }
-          $repo = 'VaibhavPandit-09/vaultor-kb'
+              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected disposable hosted execution' }
+          $pin = '3ee5ba8733c2a30b68624b90d6662030d20165cf'
+          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
           $scripts = 'docs/desktop/startup-0322-qualification'
-          $candidate = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.5_x64-setup.exe'
-          $candidateHash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
-          $apps = @(
-            @{version='0.32.4';pin='a13cea60b6b3571df9002e2dceadeecdb515276f';hash='2194c50b884e789e1e5f5fe798b09be3c68fddad6e694fe58f123b919ea79f6e'}
-            @{version='0.32.5';pin='3ee5ba8733c2a30b68624b90d6662030d20165cf';hash=$candidateHash}
+          $name = 'Vaultor-Next-0.32.5-windows-x64-setup.exe'
+          $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.5_x64-setup.exe'
+          Copy-Item -LiteralPath $installer -Destination (Join-Path $fixture 'first.exe')
+          $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output "Unsigned installer SHA-256: $sha"
+          @{version='0.32.5';tag='v0.32.5';installer=$name;sha256=$sha;sourceCommit=$pin} |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
+          $tooling = Join-Path $PWD $scripts
+          Copy-Item -LiteralPath (Join-Path $tooling 'qualify-windows-rehearsal-full.mjs') -Destination 'next/scripts/qualify-windows.mjs'
+          Copy-Item -LiteralPath (Join-Path $tooling 'qualify-installed-highlights-trash.mjs') -Destination 'next/scripts/qualify-installed-highlights-trash.mjs'
+          $env:VAULTOR_EDITOR_PROBE_URL = ([uri](Resolve-Path "$scripts/editor/colors.mjs").Path).AbsoluteUri
+          $env:VAULTOR_VERIFY_INSTALLED_NOTES = 'true'
+          $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
+          $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
+          $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
+          $env:VAULTOR_SESSION_VERSION = '0.32.5'
+          $qualification = node next/scripts/qualify-windows.mjs fresh $fixture $sha 0.32.5 $pin
+          $exit = $LASTEXITCODE
+          $qualification | Write-Output
+          if ($exit -ne 0) { throw 'Unsigned installed rehearsal failed' }
+          $required = @(
+            'Installed Highlights and Trash: Dark geometry, narrow viewport, menu and keyboard, cancelled and confirmed drag, full restart and Restore, exact linked original bytes.',
+            'Installed Windows host preserved its TLS identity and scoped read-only grant across a full app restart.',
+            'Installed editor conversion: explicit and visually wrapped lines, preserved marks and prose, Undo/Redo, pointer conversion, durable reopen, boundary join and checked-state confirmation focus.',
+            'Installed rich conversion: both entry points, one Undo each, exact saved marks after restart, and the second shared-ID UTF-16 Highlights occurrence.',
+            'Installed structured conversion: marked Unicode case change, confirmed exact code whitespace, explicit table preview and padding, quoted TSV and one Undo.'
           )
-          $profile = Join-Path $env:APPDATA 'com.vaultor.next'
-          $install = Join-Path $env:LOCALAPPDATA 'Vaultor Next'
-          $base = Join-Path $env:RUNNER_TEMP 'session-base.mjs'
-          node -e 'const {execFileSync}=require("node:child_process");require("node:fs").writeFileSync(process.argv[1],execFileSync("git",["show","524db61761b4921fbd70cbfc1b529bb2896dfa97:docs/desktop/windows-0322-qualification/qualify-windows.mjs"]));' $base
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $base).Hash.ToLowerInvariant() -cne
-              'de125d304b47c69a8b2a835d234db6730da6da33d6c9e2ce85a22c43d7bf9ff3') { throw 'Harness hash mismatch' }
-          $harness = Join-Path $PWD 'next/scripts/measure-session-fixture.mjs'
-          python "$scripts/integrate-session.py" $base $harness
-          if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
-          $env:VAULTOR_SESSION_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-session-quit.mjs").Path).AbsoluteUri
-          $observedFailures = @()
-          foreach ($app in $apps) {
-            if ((Test-Path $profile) -or (Test-Path $install)) { throw 'Expected clean disposable install and profile' }
-            $version = $app.version
-            $fixture = Join-Path $env:RUNNER_TEMP "session-$version"
-            New-Item -ItemType Directory -Path $fixture | Out-Null
-            $name = "Vaultor-Next-$version-windows-x64-setup.exe"
-            $installer = Join-Path $fixture 'first.exe'
-            if ($version -ceq '0.32.4') {
-              Invoke-WebRequest "https://github.com/$repo/releases/download/v$version/$name" -OutFile $installer
-            } else {
-              Copy-Item -LiteralPath $candidate -Destination $installer
-            }
-            if ((Get-FileHash $installer).Hash.ToLowerInvariant() -cne $app.hash) { throw 'Installer digest mismatch' }
-            @{version=$version;tag="v$version";installer=$name;sha256=$app.hash;sourceCommit=$app.pin} |
-              ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
-            $env:VAULTOR_SESSION_VERSION = $version
-            Write-Output "Session comparison source $($app.pin) installer $($app.hash)"
-            node $harness fresh $fixture $app.hash $version $app.pin
-            $code = $LASTEXITCODE
-            if ($code -eq 3) { $observedFailures += $version }
-            elseif ($code -ne 0) { throw "Installed diagnostic did not complete for $version" }
-            Move-Item -LiteralPath $profile -Destination (Join-Path $fixture 'retired-profile')
+          foreach ($line in $required) {
+            if ($qualification -cnotcontains $line) { throw "Required installed evidence missing: $line" }
           }
-          if ($observedFailures.Count) { throw "Normal Quit did not restore Library for: $($observedFailures -join ', ')" }
+          $receipts = @($qualification | Where-Object { $_.StartsWith('{"') } | ForEach-Object { $_ | ConvertFrom-Json })
+          $titlebar = @($receipts | Where-Object { $_.installedTitlebar -eq $true })
+          $handoff = @($receipts | Where-Object { $_.titlebarLibraryHandoff -eq $true })
+          $notes = @($receipts | Where-Object { $_.installedNotesOfflineWebView -eq $true })
+          if ($titlebar.Count -ne 1 -or $titlebar[0].sourceCommit -cne $pin -or $titlebar[0].installerSHA256 -cne $sha -or
+              $handoff.Count -ne 1 -or !$handoff[0].visibleBeforeRestart -or !$handoff[0].visibleAfterRestart -or
+              $notes.Count -ne 1 -or !$notes[0].historyLinkPresent) { throw 'Required exact installed rehearsal receipts are missing' }
+          foreach ($key in @('normalQuitSessionPassed','cleanStartupLibrary','highlightsTrashLibraryPrecondition')) {
+            if (@($receipts | Where-Object { $_.$key -eq $true }).Count -ne 1) { throw "Missing independent check: $key" }
+          }
