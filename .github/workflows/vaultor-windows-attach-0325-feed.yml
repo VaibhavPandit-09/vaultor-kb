@@ -1,0 +1,80 @@
+name: Attach verified Windows 0.32.5 feed to private draft
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-attach-0325-feed.yml]
+permissions:
+  contents: read
+jobs:
+  attach:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'dfe3615c23663f640f00110748c7e02a960f097a' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    environment: Vaultor_windows_release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: docs/desktop/attach-qualified-draft.py
+          sparse-checkout-cone-mode: false
+      - name: Attach the verified feed to the exact draft after stock update proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, os, pathlib, runpy, subprocess
+          helper = runpy.run_path('docs/desktop/attach-qualified-draft.py')
+          repo = helper['REPO']
+          require = helper['require']
+          draft = 481574554
+          name = helper['INSTALLER']
+          filename = 'vaultor-next-windows-update.json'
+          expected = json.loads('{"SHA256SUMS":["fb756382ca2ca6f02b2dc9d31cefbe7e6c57da790d420099d907e7e37c9b8317",316],"Vaultor-Next-0.32.5-windows-x64-setup.exe":["46137b9b9d342942807810a7aa7646afda887fdcfdaa0de401d3ab04cdb2d00b",22427424],"Vaultor-Next-0.32.5-windows-x64-setup.exe.sig":["afa3cb8ccea612dd9a08165de43ca171bc678a01fc4ee26fcd1ba222d546e605",444],"verification-manifest.json":["f351ed9bb69ec5fb591a550ccdd5e1743228d7125483b7744c28d1184b581ae6",2295]}')
+
+          def read_api(path, binary=False):
+              headers = ['-H','Accept: application/octet-stream'] if binary else []
+              return subprocess.check_output(['gh','api',*headers,f'repos/{repo}/'+path])
+
+          def checked(expectations):
+              state = helper['read_draft'](draft)
+              helper['validate_draft'](draft, state)
+              actual = {asset['name']: [asset['digest'].removeprefix('sha256:'),asset['size']] for asset in state['assets']}
+              require(len(state['assets']) == len(expectations) and actual == expectations, 'Unexpected draft asset set')
+
+          checked(expected)
+          run = json.loads(read_api('actions/runs/49308175155'))
+          job = json.loads(read_api('actions/jobs/151718205329'))
+          require(run['head_sha'] == 'dfe3615c23663f640f00110748c7e02a960f097a' and run['head_branch'] == 'codex/vaultor-next-m1'
+                  and run['run_attempt'] == 1 and run['conclusion'] == 'success' and job['run_id'] == run['id']
+                  and job['head_sha'] == run['head_sha'] and job['conclusion'] == 'success',
+                  'Exact stock updater qualification is required')
+          raw = read_api('releases/assets/880050692',binary=True)
+          require(hashlib.sha256(raw).hexdigest() == expected[name+'.sig'][0] and len(raw) == expected[name+'.sig'][1],
+                  'Qualified detached signature changed')
+          body = dict(version='0.32.5',platforms={'windows-x86_64':dict(signature=raw.decode('ascii').strip(),
+                      url=f'https://github.com/{repo}/releases/download/v0.32.5/{name}')})
+          payload = (json.dumps(body,separators=(',',':'))+'\n').encode()
+          digest = hashlib.sha256(payload).hexdigest()
+          require(digest == '4e1978052adbc306672d9acf9741678020ad9a731905eb0b90fd5a1fe3af084f', 'Feed bytes differ from the exact stock updater proof')
+          path = pathlib.Path(os.environ['RUNNER_TEMP'])/filename
+          decoded = json.loads(payload)
+          require(decoded == {'version':'0.32.5','platforms':{'windows-x86_64':{
+              'url':'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.5/Vaultor-Next-0.32.5-windows-x64-setup.exe',
+              'signature':raw.decode('ascii').strip()}}}, 'Unexpected feed semantics')
+          print(json.dumps({'verifiedBeforeUpload':digest,'bytes':len(payload),'draft':draft}), flush=True)
+          path.write_bytes(payload)
+          response = helper['send_asset'](draft,filename,path)
+          require(response['name'] == filename and response['digest'] == 'sha256:'+digest
+                  and response['size'] == len(payload), 'Feed upload differs from verified bytes')
+          expected[filename] = [digest,len(payload)]
+          checked(expected)
+          print(json.dumps({'privateDraftFeedSHA256':digest,'bytes':len(payload),'draft':draft}))
+          PYTHON
