@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/consolidation-qualification' &&
-      github.event.before == 'e12ed582d65d2e62fa3c28f5191d450e52a45db9' &&
+      github.event.before == '506ab5b48f024fd5b0a83d33052e1aef4edc04ae' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12

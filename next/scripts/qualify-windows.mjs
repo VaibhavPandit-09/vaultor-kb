@@ -470,10 +470,17 @@ if (process.env.VAULTOR_VERIFY_VISIBLE_LINKED_RECOVERY === 'true') {
     assert(registered.id);
     await quitNext();
     app=await attach(exe);
+    await eventually(()=>app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"),'workspace ready before opening linked sources');
+    assert((await request({kind:'linked',request:{op:'sources'}})).some(s=>s.id===registered.id),'Registered fixture missing after reopening');
     await click('Linked sources');
-    const expand=label('Expand Visible linked recovery');
-    await eventually(()=>app.evaluate(`Boolean(${expand}||${label('Collapse Visible linked recovery')})`),'linked source in the Library');
-    if(await app.evaluate(`Boolean(${expand})`))await clickExpr(expand,'expand synthetic linked folder');
+    const folder=`[...document.querySelectorAll('button[data-linked-source][aria-expanded]')].find(b=>b.getClientRects().length && b.dataset.linkedSource===${JSON.stringify(registered.id)})`;
+    try {
+      await eventually(()=>app.evaluate(`Boolean(${folder})`),'registered linked source in the Library');
+    } catch (error) {
+      const state=await app.evaluate(`({ready:!!document.querySelector('[data-session-ready=true]'),sources:[...document.querySelectorAll('button[data-linked-source]')].map(b=>({visible:!!b.getClientRects().length,selected:b.getAttribute('aria-expanded')})),visibleText:document.body.innerText.slice(0,600)})`);
+      throw Error('Linked Sources did not show the registered fixture: '+JSON.stringify(state),{cause:error});
+    }
+    if(await app.evaluate(`${folder}.getAttribute('aria-expanded')==='false'`))await clickExpr(folder,'expand synthetic linked folder');
     await click(filename);
     await editorText(original);
     await edit(first);
