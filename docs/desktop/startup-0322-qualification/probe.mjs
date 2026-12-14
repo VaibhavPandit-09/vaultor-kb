@@ -29,7 +29,7 @@ export async function measureStartup({request,restart,evaluate,send,eventually})
   await click(`document.querySelector(${JSON.stringify('[data-row-open="'+note.id+'"]')})`,'open disposable note from Library');
   const editor='document.querySelector(\'.workspace-pane-slot[data-focused=true]:not([hidden]) .tiptap\')';
   await eventually(()=>evaluate(`Boolean(${editor}?.editor)`),'mounted editor');
-  const select=()=>evaluate(`(()=>{const e=${editor}; e.focus(); e.editor.commands.setTextSelection({from:1,to:6}); return e.editor.state.selection.to===6})()`);
+  const select=()=>evaluate(`(()=>{const e=${editor}; e.focus(); e.editor.commands.setTextSelection(1); e.editor.commands.setTextSelection({from:1,to:6}); return e.editor.state.selection.to===6})()`);
   for(const mode of ['contextual','docked']){
     if(mode==='docked'){
       await size(1440);
@@ -100,6 +100,17 @@ export async function measureStartup({request,restart,evaluate,send,eventually})
         if(mode==='contextual'){
           await key('Escape',27);
           await eventually(()=>evaluate(`!${scope} && document.activeElement===${editor}`),'leaving contextual toolbar dismisses it and returns to the note');
+          const stayedDismissed=await evaluate(`(()=>{
+            const e=${editor}, {from,to}=e.editor.state.selection;
+            if(from===to)return false;
+            e.editor.commands.setTextSelection({from,to});
+            return {from,to};
+          })()`);
+          assert(stayedDismissed,'Escape retained a text selection');
+          assert(await evaluate(`!${scope}`),'the unchanged selection must stay dismissed');
+          assert(await select());
+          await eventually(()=>evaluate(`Boolean(${scope})`),'changing selection brings back the contextual toolbar');
+
         }
         console.log(JSON.stringify({mode,width,kind,before,opened,focusReturned:returns.trigger,escapeLeftContentUnchanged:true,choice,reuseMatched:true,undoRestoredContent:true,contextualExitDismissed:mode==='contextual'}));
       }
