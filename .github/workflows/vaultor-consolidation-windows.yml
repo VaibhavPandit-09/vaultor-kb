@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '2679ef521f03e8960dde43f94fda7768348ead97' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '94f611d0436fbaeeeda78e7effc276f9426c1410' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 55
     steps:
@@ -27,7 +27,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
-          $pin = 'b3849e2bbf963c8c6b3b83c60f981430cab96251'
+          $pin = '3fb238b74936f4750b7378fa0f2e13ea62e3c62e'
           git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/startup-0322-qualification/**'
           if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact fix' }
           npm.cmd ci --prefix frontend
@@ -52,7 +52,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected disposable hosted execution' }
-          $pin = 'b3849e2bbf963c8c6b3b83c60f981430cab96251'
+          $pin = '3fb238b74936f4750b7378fa0f2e13ea62e3c62e'
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $scripts = 'docs/desktop/startup-0322-qualification'
@@ -70,6 +70,6 @@ jobs:
           $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
           python "$scripts/integrate-backup.py" $base $harness
           if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
-          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-titlebar.mjs").Path).AbsoluteUri
+          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-titlebar-native.mjs").Path).AbsoluteUri
           node $harness fresh $fixture $sha 0.32.4 $pin
           if ($LASTEXITCODE -ne 0) { throw 'Installed menu qualification failed' }

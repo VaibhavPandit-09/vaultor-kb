@@ -328,7 +328,8 @@ export default function NextApp() {
     setHighlightsOpen(false);
     requestAnimationFrame(()=>{
       const trigger=highlightsTrigger.current;
-      focusWithoutScroll(trigger?.getClientRects().length?trigger:mainElement.current?.querySelector<HTMLButtonElement>('.next-toolbar-actions [aria-label="Application menu"]'));
+      const applicationMenu=mainElement.current?.querySelector<HTMLButtonElement>('.next-toolbar-actions [aria-label="Application menu"]')??null;
+      focusWithoutScroll(trigger?.getClientRects().length?trigger:applicationMenu);
     });
   };
   const [highlightJump,setHighlightJump]=useState<{paneId:string;target:HighlightTarget}>();
