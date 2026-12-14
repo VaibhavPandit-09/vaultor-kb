@@ -9,6 +9,7 @@ body = """
 {
   const { performance } = await import('node:perf_hooks');
   const { measureStartup } = await import(process.env.VAULTOR_STARTUP_PROBE_URL);
+  let primaryError;
   try {
     await measureStartup({dir,transfer,request,eventually,evaluate:source=>app.evaluate(source),
       restart:async()=>{
@@ -21,9 +22,13 @@ body = """
         return {processStart,debuggerAttachRetries,debuggerReadyMs:performance.now()-processStart};
       },
     });
+  } catch (error) {
+    primaryError=error;
+    console.error(error);
+    throw error;
   } finally {
-    await quitNext();
-    await uninstallNext();
+    try {await quitNext(); await uninstallNext();}
+    catch (cleanupError) {if(!primaryError) throw cleanupError; console.error(cleanupError);}
   }
   process.exit(0);
 }
