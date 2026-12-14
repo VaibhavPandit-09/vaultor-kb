@@ -56,7 +56,10 @@ function nearestSharedList($from:ResolvedPos,$to:ResolvedPos){
 function convertItems(state:EditorState, kind:ListKind|'paragraphs', depth:number):ConversionPlan|null {
   const {$from,$to,from,to}=state.selection;
   const list=$from.node(depth), container=$from.node(depth-1), index=$from.index(depth-1);
-  const first=$from.index(depth),last=$to.index(depth);
+  const first=$from.index(depth),end=$to.index(depth);
+  // A selection ending at the next item's first text position only touches its boundary.
+  const trailingBoundary=first<end&&$to.depth===depth+2&&$to.index(depth+1)===0&&$to.parentOffset===0;
+  const last=trailingBoundary?end-1:end;
   if(list.type.name===kind)return null;
   const items=list.content.content.slice(first,last+1);
   const wrap=(from:number,to:number)=>{
@@ -74,8 +77,9 @@ function convertItems(state:EditorState, kind:ListKind|'paragraphs', depth:numbe
   // Preserve exact character selection when converting the item type. The
   // replacement item nodes keep the original nested blocks and node sizes.
   const itemStart=$from.start(depth)+size(list.content.content.slice(0,first));
+  const selectionEnd=trailingBoundary?$to.before(depth+1):to;
   const selection:[number,number]|undefined=prose?undefined:[
-    size(before)+1+from-itemStart,size(before)+1+to-itemStart,
+    size(before)+1+from-itemStart,size(before)+1+selectionEnd-itemStart,
   ];
   const plan=section(container,$from.start(depth-1),index,index,middle,before,after,selection);
   if(plan&&items.some(node=>node.type.name==='taskItem'&&node.attrs.checked)){
