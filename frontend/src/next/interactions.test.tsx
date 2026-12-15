@@ -47,6 +47,53 @@ function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=
  return render(<EscapeManagerProvider><NextApp/></EscapeManagerProvider>);
 }
 afterEach(cleanup);
+it('recovers a Synced Library draft and resolves it without implicitly syncing', async () => {
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ let note: {session:string;path:string;markdown:string;local:string;conflict:string|null;cachedMarkdown:string|null;conflictReview:string|null}|null=null;
+ let connected=false;
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='synced_library_setup_available')return true;
+  if(name==='synced_library_fixture_available')return false;
+  if(name!=='synced_library_setup')return fallback(name,args);
+  const request=args?.request as {op:string;markdown?:string};
+  if(request.op==='openNote')note={session:'editor',path:'Journal/plan.md',markdown:'# Saved draft',local:'queued',conflict:null,cachedMarkdown:null,conflictReview:null};
+  if(request.op==='connect')connected=true;
+  if(request.op==='save'&&note)note={...note,markdown:request.markdown!};
+  if(request.op==='pullBranch'&&note)note={...note,conflict:'changed',cachedMarkdown:'# Remote',conflictReview:'seen'};
+  if(request.op==='resolve'&&note)note={...note,conflict:null,cachedMarkdown:null,conflictReview:null};
+  return {branch:'review',paths:['Journal/plan.md'],note,authorization:{
+   status:connected?'connected':'disconnected',connectionHandle:connected?'grant':null,authorization:null
+  }};
+ });
+ try {
+  setup();
+  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  await dialog.findByText('Cached branch: review');
+  fireEvent.change(dialog.getByLabelText('Cached note'),{target:{value:'Journal/plan.md'}});
+  const editor=await dialog.findByRole('textbox',{name:'Markdown'}) as HTMLTextAreaElement;
+  expect(editor.value).toBe('# Saved draft');
+  fireEvent.change(editor,{target:{value:'# Updated offline'}});
+  fireEvent.keyDown(editor,{key:'s',ctrlKey:true});
+  await dialog.findByText('Saved locally. Waiting to sync.');
+  fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
+  await dialog.findByText('Selected branch: review');
+  fireEvent.click(dialog.getByRole('button',{name:'Pull',exact:true}));
+  await dialog.findByText(/repository copy changed/);
+  fireEvent.click(dialog.getByText('Review cached repository copy'));
+  expect(dialog.getByText('# Remote')).toBeTruthy();
+  fireEvent.click(dialog.getByRole('button',{name:'Keep my edit…'}));
+  fireEvent.click(dialog.getByRole('button',{name:'Confirm keep local'}));
+  await waitFor(()=>expect((dialog.getByRole('button',{name:'Sync this note'}) as HTMLButtonElement).disabled).toBe(false));
+  expect(editor.value).toBe('# Updated offline');
+  expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
+
 it('connects a sample repo from Library, saves offline, and reviews a conflict after reconnecting',async()=>{
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;

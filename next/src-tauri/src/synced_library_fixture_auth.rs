@@ -130,7 +130,7 @@ impl FixtureAuth {
         {
             return Err(Error::StaleHandle);
         }
-        self.http.approved = true;
+        self.http.approve();
         Ok(())
     }
 
@@ -207,7 +207,7 @@ impl FixtureAuth {
 }
 
 #[derive(Default)]
-struct Simulated {
+pub struct Simulated {
     approved: bool,
     revoked: bool,
     lose_refresh_reply: bool,
@@ -215,6 +215,8 @@ struct Simulated {
 }
 
 impl Simulated {
+    pub fn approve(&mut self) { self.approved = true; }
+
     fn token_pair(&mut self) -> Value {
         self.serial += 1;
         json!({
