@@ -155,6 +155,42 @@ fn close_next(window: tauri::WebviewWindow, quit: bool, tray: tauri::State<'_, T
     windows_shell::close_to_tray(&window)
 }
 
+type SyncFixture = vaultor_next::synced_library_fixture::Fixture;
+
+struct DesktopSyncFixture {
+    database: Option<std::path::PathBuf>,
+    bridge: Arc<std::sync::Mutex<SyncFixture>>,
+}
+
+#[tauri::command]
+fn synced_library_fixture_available(fixture: tauri::State<'_, DesktopSyncFixture>) -> bool {
+    fixture.database.is_some()
+}
+
+#[tauri::command]
+async fn synced_library_fixture(
+    workspace: String,
+    request: vaultor_next::synced_library_fixture::Request,
+    fixture: tauri::State<'_, DesktopSyncFixture>,
+    owner: tauri::State<'_, DesktopOwner>,
+) -> Result<vaultor_next::synced_library_fixture::View, String> {
+    let database = fixture.database.clone().ok_or("The local sync fixture is disabled.")?;
+    let (identity, root) = owner.active_info();
+    let identity = identity.ok_or("Open a disposable workspace first.")?;
+    if !root.as_ref().is_some_and(|path| path.to_string_lossy() == workspace) {
+        return Err("The active workspace changed. Reopen the sync fixture.".into());
+    }
+    let bridge = fixture.bridge.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        bridge.lock().map_err(|_| "The local sync fixture is unavailable.")?
+            .execute(&database, identity, request)
+    }).await.map_err(|_| "The local sync fixture is unavailable.")?;
+    if owner.active_info() != (Some(identity), root) {
+        return Err("The active workspace changed. Reopen the sync fixture.".into());
+    }
+    result
+}
+
 #[tauri::command]
 async fn workspace(
     request: Request,
@@ -740,6 +776,13 @@ fn main() {
                 .as_ref()
                 .and_then(|path| std::path::Path::new(path).parent())
                 .unwrap_or(&data);
+            let fixture_database = (override_root.as_ref().is_some_and(|path| std::path::Path::new(path).is_absolute())
+                && std::env::var("VAULTOR_NEXT_SYNC_FIXTURE").is_ok_and(|value| value == "1"))
+                .then(|| profile_root.join("synced-library-fixture.sqlite"));
+            app.manage(DesktopSyncFixture {
+                database: fixture_database,
+                bridge: Arc::default(),
+            });
             let access_dir = profile_root.join("host-access");
             let pool = Arc::new(OwnerPool::new());
             #[cfg(feature = "host")]
@@ -891,6 +934,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace,
+            synced_library_fixture_available,
+            synced_library_fixture,
             #[cfg(feature = "host")]
             desktop_host::hosting,
             transfer,

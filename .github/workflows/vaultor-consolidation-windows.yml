@@ -1,4 +1,4 @@
-name: Installed Windows 0.32.5 synthetic Markdown portability
+name: Installed Windows Synced Library fixture
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -6,10 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'e541ab204c7ee7fa6329c7980a972b5ba9cc2ac1' && github.run_attempt == 1
+  fixture:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'ebe39033d19d8944abfd142c910ae8e8f4112bfe' && github.run_attempt == 1
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -19,34 +19,61 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Verify the Markdown portability in the official Windows app
+      - name: Build the exact experimental Windows fixture unsigned
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
-              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected disposable hosted execution' }
-          Write-Output (Get-CimInstance Win32_Processor | Select-Object -First 1 Name,NumberOfLogicalProcessors | ConvertTo-Json -Compress)
-          Write-Output (Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,TotalVisibleMemorySize | ConvertTo-Json -Compress)
-          $pin = '3ee5ba8733c2a30b68624b90d6662030d20165cf'
-          $sha = '46137b9b9d342942807810a7aa7646afda887fdcfdaa0de401d3ab04cdb2d00b'
-          $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-startup'
+              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
+          $pin = 'bf03c10496460a96f3a528de8fa48f2ad8d0078c'
+          git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/synced-library-qualification/**'
+          if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact source' }
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency install failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency install failed' }
+          Push-Location next
+          try {
+            $overlay = 'src-tauri/synced-library-unsigned.json'
+            @{
+              productName = 'Vaultor Synced Library Fixture'
+              mainBinaryName = 'vaultor-next'
+              bundle = @{
+                active = $true
+                targets = @('nsis')
+                icon = @('icons/icon.ico')
+                createUpdaterArtifacts = $false
+                windows = @{ nsis = @{ installMode = 'currentUser'; installerIcon = 'icons/icon.ico' } }
+              }
+            } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
+            npm.cmd exec tauri build -- --config $overlay --bundles nsis
+            if ($LASTEXITCODE -ne 0) { throw 'Experimental Windows packaging failed' }
+          } finally {
+            Remove-Item -LiteralPath $overlay -ErrorAction SilentlyContinue
+            Pop-Location
+          }
+          node scripts/validate-help.mjs --next-dist frontend/dist-next
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Help verification failed' }
+      - name: Install and exercise the disposable Library fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pin = 'bf03c10496460a96f3a528de8fa48f2ad8d0078c'
+          $installer = @(Get-ChildItem -LiteralPath 'next/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
+          if ($installer.Count -ne 1 -or (Test-Path ($installer[0].FullName + '.sig')) -or
+              (Get-AuthenticodeSignature -LiteralPath $installer[0].FullName).Status -ne 'NotSigned') { throw 'Expected one unsigned NSIS installer' }
+          $sha = (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $fixture = Join-Path $env:RUNNER_TEMP ('vaultor-sync-' + [guid]::NewGuid())
           New-Item -ItemType Directory -Path $fixture | Out-Null
-          $scripts = 'docs/desktop/startup-0322-qualification'
-          $name = 'Vaultor-Next-0.32.5-windows-x64-setup.exe'
-          $release = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.5/'
-          Invoke-WebRequest ($release + $name) -OutFile (Join-Path $fixture 'first.exe')
-          if ((Get-FileHash (Join-Path $fixture 'first.exe')).Hash.ToLowerInvariant() -cne $sha) { throw 'Official installer digest mismatch' }
-          @{version='0.32.5';tag='v0.32.5';installer=$name;sha256=$sha;sourceCommit=$pin} |
-            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
-          $base = Join-Path $fixture 'base.mjs'
-          node -e 'const {execFileSync}=require("node:child_process");require("node:fs").writeFileSync(process.argv[1],execFileSync("git",["show","524db61761b4921fbd70cbfc1b529bb2896dfa97:docs/desktop/windows-0322-qualification/qualify-windows.mjs"]));' $base
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $base).Hash.ToLowerInvariant() -cne
-              'de125d304b47c69a8b2a835d234db6730da6da33d6c9e2ce85a22c43d7bf9ff3') { throw 'Harness hash mismatch' }
-          $harness = Join-Path $PWD 'next/scripts/measure-startup-fixture.mjs'
-          python "$scripts/integrate-backup.py" $base $harness
-          if ($LASTEXITCODE -ne 0) { throw 'Harness integration failed' }
-          $env:VAULTOR_STARTUP_PROBE_URL = ([uri](Resolve-Path "$scripts/probe-markdown-inventory.mjs").Path).AbsoluteUri
-          npm.cmd ci --prefix frontend --ignore-scripts
-          if ($LASTEXITCODE -ne 0) { throw "Independent Markdown parser install failed" }
-          node $harness fresh $fixture $sha 0.32.5 $pin
-          if ($LASTEXITCODE -ne 0) { throw 'Installed Markdown portability check failed' }
+          $target = Join-Path $fixture 'install'
+          Write-Output "Source $pin, unsigned installer SHA-256 $sha"
+          $process = Start-Process -Wait -PassThru -FilePath $installer[0].FullName -ArgumentList "/S /D=$target"
+          if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
+          try {
+            node docs/desktop/synced-library-qualification/installed-fixture.mjs $target $fixture $pin $sha
+            if ($LASTEXITCODE -ne 0) { throw 'Installed Synced Library check failed' }
+          } finally {
+            $uninstaller = Join-Path $target 'uninstall.exe'
+            if (Test-Path -LiteralPath $uninstaller) { Start-Process -Wait -FilePath $uninstaller -ArgumentList '/S' }
+          }

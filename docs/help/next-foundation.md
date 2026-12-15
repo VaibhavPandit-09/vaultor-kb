@@ -24,6 +24,12 @@ Browse pages, sidebar lists, Settings and dialogs scroll vertically within their
 
 Managed and linked-note titles use the original scroll-driven note heading. Linked notes keep an always-available External source disclosure, explicit Save and source review controls. Organization can be expanded explicitly; save status, resource actions and Close remain available in the title band. This reconciliation does not change autosave, recovery or linked Markdown's explicit Save.
 
+### Local Synced Library fixture
+
+If your experimental build was launched with the disposable sync fixture enabled, open **Sync fixture** from Library and choose a sample note. **Save locally** protects the Markdown on this device. Save before switching samples or closing the fixture. **Pull fixture** refreshes the local simulated provider's snapshot. **Sync fixture** attempts a simulated write. If you simulate going offline, the last cached state and any local edits remain available. If you simulate a conflicting edit, compare the cached fixture copy without losing your own text.
+
+These samples are separate from workspace notes. Stable installations do not expose this fixture.
+
 ## Open Notes and journeys
 
 Use available panes is the default opening policy for a workspace without a saved choice. Direct opens, including Open Notes and linked documents, use a free configured slot before replacing the selected pane. At capacity, the selected pane is reused and its displaced session remains in Open Notes. Reopening a visible note focuses its existing session and keeps its journey and reading position. Following a link or explicitly targeting a pane keeps that destination. The opening choice is saved with the workspace and survives restart. Existing saved Reuse selected pane choices are preserved; older values do not identify whether the choice was deliberate.
