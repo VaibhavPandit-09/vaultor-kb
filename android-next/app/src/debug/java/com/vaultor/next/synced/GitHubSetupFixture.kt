@@ -1,5 +1,6 @@
 package com.vaultor.next.synced
 
+import com.vaultor.next.BuildConfig
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -19,7 +20,11 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
 
     override fun useWrongRepository(enabled: Boolean) { wrongRepository.set(enabled) }
     override fun removeReviewHead(enabled: Boolean) { deletedReview.set(enabled) }
-    override fun operation(networkAvailable: () -> Boolean) = GitHubSetupHttps.fixture(this, networkAvailable)
+    override fun operation(networkAvailable: () -> Boolean): GitHubSetupHttps {
+        check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
+        val client = GitHubHttpsCall.defaultClient.newBuilder().addInterceptor(this).build()
+        return GitHubSetupHttps(GitHubHttpsCall(client), networkAvailable)
+    }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()

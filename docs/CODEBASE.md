@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Android Synced Library release-mode qualification
+
+The Android-only QA workflow checks ordinary unsigned ARM64 packages with deployment pins absent and with synthetic public identifiers. The audit verifies the actual package identity, ABI and native setup symbols and scans for fixture-only material. Debug transports live in the debug source set. An installed release-mode guard test opens ordinary Library and directly checks that JNI refuses setup before creating a cache when pins are absent. This scope leaves Help availability unchanged. See [Android Synced Library release-mode qualification](android/ANDROID.md#synced-library-release-mode-qualification) for the deployment contract and remaining live checks.
+
+
 ### 2026-12-15 — Android Synced Library durable Markdown editor
 
 The regular Library’s GitHub Synced Library route remembers a verified branch, lists its scoped cache and opens the native raw Markdown editor. Save persists to the shared outbox without networking, Pull refreshes the snapshot, and explicit per-note Sync checks authorization and the original branch before committing. Conflict review displays saved local text and current remote bytes. The focused installed fixture uses real guest network loss and process restart along with disposable OAuth and GitHub replies. Product Help availability remains unchanged until live qualification.

@@ -18,6 +18,9 @@ android {
     namespace = "com.vaultor.next"
     compileSdk = 37
     ndkVersion = "27.1.12297006"
+    if (findProperty("vaultorSyncedLibraryReleaseGateTest") == "true") {
+        testBuildType "release"
+    }
 
     defaultConfig {
         applicationId = "com.vaultor.app.next"

@@ -1,14 +1,12 @@
 package com.vaultor.next.synced
 
 import androidx.annotation.Keep
-import com.vaultor.next.BuildConfig
-import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** One bounded provider operation for an already verified native grant. */
-internal class GitHubGraphqlHttps private constructor(
+internal class GitHubGraphqlHttps(
     private val calls: GitHubHttpsCall,
     private val bearer: String,
 ) {
@@ -28,12 +26,6 @@ internal class GitHubGraphqlHttps private constructor(
         fun forVerifiedGrant(bearer: String): GitHubGraphqlHttps {
             require(tokenPattern.matches(bearer)) { "Invalid GitHub grant." }
             return GitHubGraphqlHttps(GitHubHttpsCall(), bearer)
-        }
-
-        fun forSyntheticFixture(interceptor: Interceptor): GitHubGraphqlHttps {
-            check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
-            val client = GitHubHttpsCall.defaultClient.newBuilder().addInterceptor(interceptor).build()
-            return GitHubGraphqlHttps(GitHubHttpsCall(client), "vaultor-fixture")
         }
 
         internal fun post(

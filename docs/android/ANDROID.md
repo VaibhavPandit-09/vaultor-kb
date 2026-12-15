@@ -87,3 +87,23 @@ Use current reader/Review/import/export/source-boundary/update tests against dis
 For the M26-C alpha.28 → alpha.29 transition, use `mobile/scripts/test-production-upgrade.mjs` with the exact published predecessor APK, the production APK, its instrumentation APK and a new emulator serial. Set `ANDROID_HOME` and `VAULTOR_BUILD_BUNDLE` to the SDK and verified original 0.27.0 Java host bundle. The script creates a disposable host and workspace, verifies the candidate through the predecessor app, and checks protected state after install-over and restart. Run on both API 36 and API 37. [M26-C qualification](../plans/VAULTOR-NEXT-M26-C.md).
 
 test-reading.ps1 supports explicit emulator-5554/5556 and the disposable HTTPS reader fixture; -Install installs staged release/test APKs without clearing data, and -Stage all runs services, reading/media/journeys/cold restore/OS/reduced motion/legacy recovery. Build-release.ps1 checks TypeScript before original-key compilation and staged APK verification. [R6](../development/qualification/R6.md), [R7–R9](../development/qualification/R7-R9.md) and [R10](../development/qualification/R10.md) retain actual installed results and corrected failures. Versioned ledgers under releases/ describe that release or candidate only; old stop gates and editing UI are not current instructions.
+
+
+### Synced Library release-mode qualification
+
+Vaultor Android Next uses the same compile-time deployment pins as the [Windows setup contract](https://github.com/VaibhavPandit-09/vaultor-kb/blob/b31cc8385c9462251955c32b72acdb94b7377d5d/docs/architecture/SYNCED-LIBRARY.md#setup-contract-for-android).
+
+| Pin | Exact value required for an approved deployment |
+| --- | --- |
+| `VAULTOR_SYNC_GITHUB_CLIENT_ID` | Public client identifier of the dedicated GitHub App with device flow enabled |
+| `VAULTOR_SYNC_GITHUB_ACCOUNT_ID` | Numeric GitHub user ID the grant must verify |
+| `VAULTOR_SYNC_GITHUB_APP_ID` | Numeric ID of the dedicated GitHub App |
+| `VAULTOR_SYNC_GITHUB_INSTALLATION_ID` | Numeric ID of the installation scoped to the selected private repository |
+| `VAULTOR_SYNC_GITHUB_REPOSITORY_ID` | Immutable numeric repository ID |
+| `VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID` | GraphQL node ID of that same repository |
+
+Build the ARM64 JNI library for `aarch64-linux-android` with Cargo `--locked --release --features github-sync`, then package `android-next` with `-PabiFilters=arm64-v8a -PvaultorSyncedLibraryFixture=false :app:assembleRelease`. Compile pins at the native Cargo step. Setup stays hidden and refuses to start unless all six pins are valid, the feature is compiled in and a local workspace lease is active. The native fixture feature explicitly disables live setup. The renderer cannot override the deployment or read a device code, access token or refresh token. The visible user code is distinct from the native device code. The GitHub App requires no reusable client secret on either client.
+
+Owner-independent checks use `build_synced_library_release_gate.sh` with `arm64-v8a unconfigured` and `arm64-v8a configured`; the configured profile accepts only built-in compile-only identifiers. Both outputs are ordinary unsigned release-mode APKs. Package inspection checks the production application ID, ABI, JNI gate and configured write provider, and scans for known fixture-only endpoint and token literals. The installed guard test uses only the unconfigured APK and an ephemeral signer. The runner records the guest ABI list and native bridge before picking an installable ABI. ARM64 package inspection, any translated or x86_64 emulator launch, and a physical ARM64 launch are distinct evidence. Keep qualification APKs in the runner or private scratch space.
+
+Before enabling live setup, coordinate one separately approved, disposable GitHub App installation and private Markdown repository with Windows. Use selected-repository access, Contents read/write and Metadata read. With the approved pins, test real device approval, account and installation binding, branch enumeration and ref revalidation, refresh rotation and grant revocation on both platforms. Exercise Android-to-Windows and Windows-to-Android edits against the same repository, verifying exact Markdown bytes, offline recovery, explicit Sync, no writes during Pull or reconnect, and visible conflicts under concurrent edits. Verify the Android production path on a physical ARM64 phone. The earlier disposable offline/restart and collision results remain evidence for those scenarios with synthetic GitHub replies.

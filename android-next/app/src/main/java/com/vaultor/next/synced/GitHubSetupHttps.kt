@@ -1,15 +1,13 @@
 package com.vaultor.next.synced
 
 import androidx.annotation.Keep
-import com.vaultor.next.BuildConfig
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 
 /** Closed list of OAuth and grant-verification requests available to the native setup service. */
 @Keep
-internal class GitHubSetupHttps private constructor(
+internal class GitHubSetupHttps(
     private val calls: GitHubHttpsCall,
     private val networkAvailable: () -> Boolean,
 ) {
@@ -83,10 +81,5 @@ internal class GitHubSetupHttps private constructor(
 
         fun production() = GitHubSetupHttps(GitHubHttpsCall()) { true }
 
-        fun fixture(interceptor: Interceptor, networkAvailable: () -> Boolean): GitHubSetupHttps {
-            check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
-            val client = GitHubHttpsCall.defaultClient.newBuilder().addInterceptor(interceptor).build()
-            return GitHubSetupHttps(GitHubHttpsCall(client), networkAvailable)
-        }
     }
 }

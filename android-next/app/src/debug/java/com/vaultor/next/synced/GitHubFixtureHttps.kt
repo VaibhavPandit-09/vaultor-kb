@@ -1,5 +1,7 @@
 package com.vaultor.next.synced
 
+import com.vaultor.next.BuildConfig
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Response
@@ -9,8 +11,9 @@ import okio.Buffer
 import okio.BufferedSource
 import java.io.IOException
 
-internal fun fixtureHttpsFailure(mode: String): GitHubGraphqlHttps =
-    GitHubGraphqlHttps.forSyntheticFixture { chain ->
+internal fun fixtureHttpsFailure(mode: String): GitHubGraphqlHttps {
+    check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
+    val interceptor = Interceptor { chain ->
         val request = chain.request()
         check(request.url.toString() == "https://api.github.com/graphql")
         check(request.method == "POST" && request.body?.isOneShot() == true)
@@ -43,3 +46,6 @@ internal fun fixtureHttpsFailure(mode: String): GitHubGraphqlHttps =
             .body(body)
             .build()
     }
+    val client = GitHubHttpsCall.defaultClient.newBuilder().addInterceptor(interceptor).build()
+    return GitHubGraphqlHttps(GitHubHttpsCall(client), "vaultor-fixture")
+}
