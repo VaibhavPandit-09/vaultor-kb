@@ -155,7 +155,7 @@ sealed interface AppRoute {
     data class ConflictReview(val op: PendingSyncOp) : AppRoute
     data object AndroidHost : AppRoute
     data object WritingSettings : AppRoute
-    data class SyncedLibraryFixture(val workspaceId: String) : AppRoute
+    data class SyncedLibraryFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -782,8 +782,8 @@ fun VaultorNextApp(
 
                 is AppRoute.SyncedLibraryFixture -> {
                     if (activeWorkspace.id == route.workspaceId) {
-                        key(route.workspaceId) {
-                            SyncedLibraryFixtureScreen(route.workspaceId, onBack = { popRoute() })
+                        key(route.workspaceUuid) {
+                            SyncedLibraryFixtureScreen(route.workspaceUuid, onBack = { popRoute() })
                         }
                     }
                 }
@@ -1037,12 +1037,15 @@ fun VaultorNextApp(
                                                             onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
                                                         )
                                                     }
-                                                    if (BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE && !activeWorkspace.isHosted) {
+                                                    if (BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE && workspaceReady && !activeWorkspace.isHosted) {
                                                         DropdownMenuItem(
                                                             text = { Text("Synced Library fixture") },
                                                             onClick = {
                                                                 libOverflowOpen = false
-                                                                pushRoute(AppRoute.SyncedLibraryFixture(activeWorkspace.id))
+                                                                val workspaceId = activeWorkspace.id
+                                                            localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                pushRoute(AppRoute.SyncedLibraryFixture(workspaceId, uuid))
+                                                            }
                                                             },
                                                         )
                                                     }
