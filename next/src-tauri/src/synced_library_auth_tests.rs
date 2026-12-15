@@ -293,12 +293,17 @@ fn lost_refresh_response_keeps_old_pair_unusable_and_requires_new_authorization(
         Err(Error::Unavailable)
     ));
     assert!(vault.entry.is_none());
-    assert_eq!(auth.view(&clock).status, Status::Revoked);
+    assert_eq!(auth.view(&clock).status, Status::ReconnectRequired);
     assert!(matches!(
         auth.with_access(handle, &mut interrupted, &mut vault, &clock, |_, _| ()),
         Err(Error::StaleHandle)
     ));
     assert_eq!(interrupted.refreshes, 1);
+
+    let mut restarted = Authorization::new(trust());
+    restarted.resume(&mut vault, &clock).unwrap();
+    assert_eq!(restarted.view(&clock).status, Status::ReconnectRequired);
+    assert!(restarted.view(&clock).connection_handle.is_none());
 }
 
 #[test]

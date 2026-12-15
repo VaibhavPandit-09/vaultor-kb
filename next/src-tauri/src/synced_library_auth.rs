@@ -63,6 +63,7 @@ pub enum Status {
     Connected,
     Cancelled,
     Expired,
+    ReconnectRequired,
     Revoked,
 }
 
@@ -370,13 +371,12 @@ impl Authorization {
     /// each online attempt, including before the repo-scoped adapter is constructed.
     pub fn resume(&mut self, vault: &mut impl Vault, clock: &impl Clock) -> Result<(), Error> {
         if self.handle.is_none() && self.pending.is_none() && self.status == Status::Disconnected {
-            if let Some(tokens) = read_tokens(vault, &self.trust.key())? {
-                if tokens.refresh_expiry <= clock.now().unix_seconds {
-                    self.revoke(vault)?;
-                } else {
+            match read_tokens(vault, &self.trust.key())? {
+                Some(tokens) if tokens.refresh_expiry > clock.now().unix_seconds => {
                     self.handle = Some(Uuid::new_v4());
                     self.status = Status::Connected;
                 }
+                _ => self.require_reconnect(vault)?,
             }
         }
         Ok(())
@@ -396,6 +396,12 @@ impl Authorization {
         result
     }
 
+    fn require_reconnect(&mut self, vault: &mut impl Vault) -> Result<(), Error> {
+        let result = self.disconnect(vault);
+        self.status = Status::ReconnectRequired;
+        result
+    }
+
     /// Native-side access only. The callback is bound to the trusted repository.
     pub fn with_access<R>(
         &mut self,
@@ -410,19 +416,19 @@ impl Authorization {
         }
         let key = self.trust.key();
         let Some(mut tokens) = read_tokens(vault, &key)? else {
-            self.revoke(vault)?;
+            self.require_reconnect(vault)?;
             return Err(Error::Denied);
         };
         let now = clock.now().unix_seconds;
         if tokens.refresh_expiry <= now {
-            self.revoke(vault)?;
+            self.require_reconnect(vault)?;
             return Err(Error::Denied);
         }
         if tokens.access_expiry <= now.saturating_add(30) {
             // Refresh is single-use. Remove the old durable pair before sending the request so
             // a crash or lost response cannot cause the old refresh token to be replayed.
             self.handle = None;
-            self.status = Status::Revoked;
+            self.status = Status::ReconnectRequired;
             vault.remove(&key)?;
             let response = request(
                 http,
