@@ -1,0 +1,88 @@
+package com.vaultor.next.synced
+
+import androidx.annotation.Keep
+import com.vaultor.next.BuildConfig
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+
+/** Closed list of OAuth and grant-verification requests available to the native setup service. */
+@Keep
+internal class GitHubSetupHttps private constructor(private val calls: GitHubHttpsCall) {
+    suspend fun <T> run(operation: () -> T): T = calls.run(operation)
+
+    fun exchange(operation: Int, installation: String, form: ByteArray, access: ByteArray?): ByteArray? {
+        try {
+            val request = Request.Builder()
+                .header("Accept", "application/json")
+                .header("User-Agent", "Vaultor-Android")
+            when (operation) {
+                DEVICE, TOKEN -> {
+                    if (access != null || installation.isNotEmpty() || form.size !in 1..4096) return null
+                    request.url(if (operation == DEVICE) DEVICE_URL else TOKEN_URL)
+                        .post(GitHubHttpsCall.oneShot(form, FORM))
+                }
+                ACCOUNT, INSTALLATIONS, REPOSITORIES -> {
+                    if (form.isNotEmpty() || !isAccessToken(access)) return null
+                    val url = when (operation) {
+                        ACCOUNT -> ACCOUNT_URL
+                        INSTALLATIONS -> INSTALLATIONS_URL
+                        else -> {
+                            if (!installation.matches(INSTALLATION_ID)) return null
+                            INSTALLATIONS_URL.newBuilder()
+                                .addPathSegment(installation)
+                                .addPathSegment("repositories")
+                                .build()
+                        }
+                    }
+                    if (operation != REPOSITORIES && installation.isNotEmpty()) return null
+                    request.url(url)
+                        .header("Authorization", "Bearer ${requireNotNull(access).decodeToString()}")
+                        .header("X-GitHub-Api-Version", "2026-03-10")
+                        .get()
+                }
+                else -> return null
+            }
+            return calls.execute(request.build(), MAX_OAUTH_REPLY)
+        } finally {
+            form.fill(0)
+            access?.fill(0)
+        }
+    }
+
+    fun graph(json: ByteArray, access: ByteArray, maximum: Int): ByteArray? =
+        try {
+            if (isAccessToken(access)) GitHubGraphqlHttps.post(calls, access.decodeToString(), json, maximum)
+            else null
+        } finally {
+            access.fill(0)
+        }
+
+    companion object {
+        private const val DEVICE = 0
+        private const val TOKEN = 1
+        private const val ACCOUNT = 2
+        private const val INSTALLATIONS = 3
+        private const val REPOSITORIES = 4
+        private const val MAX_OAUTH_REPLY = 64 * 1024
+        private val DEVICE_URL = "https://github.com/login/device/code".toHttpUrl()
+        private val TOKEN_URL = "https://github.com/login/oauth/access_token".toHttpUrl()
+        private val ACCOUNT_URL = "https://api.github.com/user".toHttpUrl()
+        private val INSTALLATIONS_URL = "https://api.github.com/user/installations?per_page=2".toHttpUrl()
+        private val INSTALLATION_ID = Regex("[1-9][0-9]{0,19}")
+        private val ACCESS_TOKEN = Regex("ghu_[A-Za-z0-9_]{1,512}")
+        private val FORM = "application/x-www-form-urlencoded".toMediaType()
+
+        private fun isAccessToken(access: ByteArray?): Boolean =
+            access != null && access.size in 5..516 && ACCESS_TOKEN.matches(access.decodeToString())
+
+        fun production() = GitHubSetupHttps(GitHubHttpsCall())
+
+        fun fixture(interceptor: Interceptor): GitHubSetupHttps {
+            check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
+            val client = GitHubHttpsCall.defaultClient.newBuilder().addInterceptor(interceptor).build()
+            return GitHubSetupHttps(GitHubHttpsCall(client))
+        }
+    }
+}

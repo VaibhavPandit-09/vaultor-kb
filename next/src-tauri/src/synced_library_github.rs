@@ -7,6 +7,16 @@ use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use std::collections::HashSet;
 
+const SETUP: &str = r#"query SyncedSetup($repo: ID!, $after: String) {
+    viewer { login }
+    node(id: $repo) { ... on Repository { id visibility viewerPermission nameWithOwner
+        defaultBranchRef { name }
+        refs(refPrefix: "refs/heads/", first: 50, after: $after) {
+            nodes { name prefix }
+            pageInfo { hasNextPage endCursor }
+        }
+    } }
+}"#;
 const HEAD: &str = r#"query SyncedHead($repo: ID!, $ref: String!) {
     node(id: $repo) { ... on Repository { id visibility viewerPermission
         branch: ref(qualifiedName: $ref) { id name prefix
@@ -71,6 +81,34 @@ pub enum HttpError {
 
 /// Bind an already verified, single-repository GitHub App grant to its global node ID
 /// and exact branch. The native caller owns grant verification, rotation and revocation.
+/// Display metadata only, obtained with the currently verified grant.
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupCatalog {
+    pub account: String,
+    pub repository: String,
+    pub default_branch: Option<String>,
+    pub branches: Vec<String>,
+}
+
+fn label(value: &Value) -> Result<String, Error> {
+    value.as_str()
+        .filter(|text| !text.is_empty() && text.len() <= 255 && !text.chars().any(char::is_control))
+        .map(str::to_owned)
+        .ok_or(Error::InvalidResponse)
+}
+
+fn branch_name(value: &Value) -> Result<String, Error> {
+    value.as_str().filter(|name| valid_branch(name)).map(str::to_owned).ok_or(Error::InvalidResponse)
+}
+
+fn valid_branch(branch: &str) -> bool {
+    !branch.is_empty()
+        && branch.len() <= 255
+        && !branch.starts_with("refs/")
+        && !branch.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
 pub struct Github<T> {
     http: T,
     repository_id: String,
@@ -136,13 +174,7 @@ struct GraphqlError {
 
 impl<T: GraphqlHttp> Github<T> {
     pub fn new(http: T, repository_id: String, branch: String) -> Result<Self, Error> {
-        if !valid_node(&repository_id)
-            || branch.is_empty()
-            || branch.len() > 255
-            || branch.starts_with("refs/")
-            || branch
-                .chars()
-                .any(|ch| ch.is_whitespace() || ch.is_control())
+        if !valid_node(&repository_id) || !valid_branch(&branch)
         {
             return Err(Error::WrongScope);
         }
@@ -152,6 +184,66 @@ impl<T: GraphqlHttp> Github<T> {
             branch,
             head: None,
         })
+    }
+
+    /// Use only inside the native authorization callback. No writes or outbox changes.
+    pub fn setup(http: T, repository_id: String) -> Result<SetupCatalog, Error> {
+        let mut provider = Self::new(http, repository_id, "main".into())?;
+        let mut after: Option<String> = None;
+        let mut cursors = HashSet::new();
+        let mut branches = Vec::new();
+        let mut seen = HashSet::new();
+        let mut identity = None;
+        for _ in 0..10 {
+            let data = provider.query(SETUP, json!({"repo":provider.repository_id, "after":after}))?;
+            let repo = &data["node"];
+            provider.verify_repository(repo)?;
+            let account = label(&data["viewer"]["login"])?;
+            let repository = label(&repo["nameWithOwner"])?;
+            let default = match repo.get("defaultBranchRef") {
+                Some(Value::Null) => None,
+                Some(branch) => Some(branch_name(&branch["name"])?),
+                None => return Err(Error::InvalidResponse),
+            };
+            let page_identity = (account, repository, default);
+            if identity.as_ref().is_some_and(|first| first != &page_identity) {
+                return Err(Error::InvalidResponse);
+            }
+            let refs = &repo["refs"];
+            let nodes = refs["nodes"].as_array().ok_or(Error::InvalidResponse)?;
+            if nodes.len() > 50 {
+                return Err(Error::Limit);
+            }
+            for node in nodes {
+                let name = branch_name(&node["name"])?;
+                if node["prefix"].as_str() != Some("refs/heads/") || !seen.insert(name.clone()) {
+                    return Err(Error::InvalidResponse);
+                }
+                branches.push(name);
+            }
+            let page = &refs["pageInfo"];
+            match page["hasNextPage"].as_bool() {
+                Some(false) => {
+                    let (account, repository, default_branch) = page_identity;
+                    if default_branch.as_ref().is_some_and(|name| !seen.contains(name)) {
+                        return Err(Error::InvalidResponse);
+                    }
+                    return Ok(SetupCatalog { account, repository, default_branch, branches });
+                }
+                Some(true) if !nodes.is_empty() => {
+                    let cursor = page["endCursor"].as_str()
+                        .filter(|value| !value.is_empty() && value.len() <= 1024)
+                        .ok_or(Error::InvalidResponse)?;
+                    if !cursors.insert(cursor.to_owned()) {
+                        return Err(Error::InvalidResponse);
+                    }
+                    after = Some(cursor.into());
+                    identity = Some(page_identity);
+                }
+                _ => return Err(Error::InvalidResponse),
+            }
+        }
+        Err(Error::Limit)
     }
 
     fn check_scope(&self, scope: &Repository) -> Result<(), Error> {
@@ -211,6 +303,11 @@ impl<T: GraphqlHttp> Github<T> {
     fn read_repository(&mut self, query: &str, variables: Value) -> Result<Value, Error> {
         let mut data = self.query(query, variables)?;
         let node = data.get_mut("node").ok_or(Error::InvalidResponse)?.take();
+        self.verify_repository(&node)?;
+        Ok(node)
+    }
+
+    fn verify_repository(&self, node: &Value) -> Result<(), Error> {
         if node["id"].as_str() != Some(&self.repository_id)
             || node["visibility"].as_str() != Some("PRIVATE")
             || !matches!(
@@ -220,7 +317,7 @@ impl<T: GraphqlHttp> Github<T> {
         {
             return Err(Error::AccessDenied);
         }
-        Ok(node)
+        Ok(())
     }
 
     fn object<O: DeserializeOwned>(&mut self, query: &str, oid: &str) -> Result<O, Error> {

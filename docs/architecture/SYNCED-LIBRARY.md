@@ -45,7 +45,13 @@ The opt-in Android Library authorization route uses the shared Rust state machin
 
 Android seals the access and refresh pair using the existing AES-GCM Android Keystore store and a dedicated key alias. Each encrypted file includes the full scope digest within its authenticated contents. Files are app-private, excluded from backup, and separate from the SQLite cache and outbox. Restart issues a fresh native handle. The shared state machine removes the old pair before a single-use refresh and stores the replacement after verifying the grant. Interrupted refresh or verified revocation leaves cached Markdown and pending changes accessible. Reauthorization can open the cache but publishing requires explicit Sync.
 
-Live Android operation still needs an authorized native App and repository picker and the fixed-endpoint OAuth and REST transport alongside the existing GraphQL HTTPS transport. Qualification must use a separately approved disposable private repository. The Android fixture uses simulated OAuth and API replies while exercising the real Android Keystore.
+Android setup uses native HTTPS for device code creation, token exchange and refresh, and GitHub account, installation and repository verification. Requests only target the fixed GitHub endpoints and cannot replay or follow redirects. Live setup stays hidden when any native deployment pin is absent or the disposable fixture is compiled in. Qualification must use a separately approved disposable private repository. The Android fixture uses simulated OAuth and API replies while exercising the real Android Keystore.
+
+### Android production setup contract
+
+Android setup uses the same six compile-time pins as Windows: `VAULTOR_SYNC_GITHUB_CLIENT_ID`, `VAULTOR_SYNC_GITHUB_ACCOUNT_ID`, `VAULTOR_SYNC_GITHUB_APP_ID`, `VAULTOR_SYNC_GITHUB_INSTALLATION_ID`, `VAULTOR_SYNC_GITHUB_REPOSITORY_ID`, and `VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID`. These are deployment identifiers. A native workspace lease and opaque connection handle fence setup commands. Only display metadata reaches Compose. The platform browser opens only GitHub's fixed verification page after a user action. The Keystore vault for live setup and the debug fixture use distinct app-private directories.
+
+After the shared service verifies the pinned private writable grant, Android calls the shared `Github::setup` catalog. It reads at most ten pages of fifty heads. Selection refreshes the catalog and checks the exact current branch head. Failed selection retains the previous selection. Setup does not open a Markdown cache, publish, or change the destination of any existing outbox operation. The branch selection is process-local until live cache and editor integration is authorized.
 
 ### Provider contract implemented
 

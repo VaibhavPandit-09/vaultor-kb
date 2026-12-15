@@ -6,7 +6,7 @@ use jni::{
     JNIEnv,
 };
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::Mutex};
+use std::{cell::RefCell, path::Path, sync::Mutex};
 use uuid::Uuid;
 use vaultor_next::{
     synced_library_auth::{Error, Vault, View as AuthorizationView},
@@ -257,8 +257,9 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGitH
         let mut holder = FIXTURE
             .lock()
             .map_err(|_| "Authorization fixture is unavailable.")?;
+        let callbacks = RefCell::new(&mut env);
         let mut vault = AndroidGrantVault {
-            env: &mut env,
+            env: &callbacks,
             store: &store,
         };
         if holder

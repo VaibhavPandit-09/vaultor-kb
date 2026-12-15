@@ -24,6 +24,9 @@ object VaultorRust {
         requestJson: String,
         vault: Any,
     ): String
+    external fun nativeGitHubSetupAvailable(): Boolean
+    external fun nativeGitHubSetup(lease: Long, request: String, client: Any, vault: Any): String
+    external fun nativeGitHubSetupFixture(lease: Long, request: String, client: Any, vault: Any): String
     external fun nativeWorkspaceRequest(handle: Long, requestJson: String): String
 
     external fun nativeImportManagedMedia(handle: Long, filename: String, data: ByteArray): String

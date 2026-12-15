@@ -610,8 +610,10 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
 mod synced_fixture;
 #[cfg(feature = "synced-library-fixture")]
 mod github_authorization_fixture;
-#[cfg(feature = "synced-library-fixture")]
+#[cfg(feature = "github-sync")]
 mod github_grant_vault;
 
 #[cfg(feature = "github-sync")]
 mod github_http;
+#[cfg(feature = "github-sync")]
+mod github_setup;

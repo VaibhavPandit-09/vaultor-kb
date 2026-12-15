@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Android native GitHub setup transport
+
+Android setup calls the shared device authorization and paginated repository catalog through a constrained OkHttp client and JNI. It uses the same native deployment pins as Windows, an active workspace lease, the app-private Keystore vault and opaque connection handles. Setup exposes verified account and branch metadata without accessing or changing note databases. The installed debug fixture injects synthetic OAuth, REST and GraphQL replies at the Android HTTPS boundary. Live qualification and Markdown editor integration remain separate. Product Help and feature availability remain unchanged pending an approved deployment.
+
+
 ### 2026-12-15 — Android fixture Gradle repository routing
 
 The Android plugin resolver routes Android and AndroidX plugin groups directly to Google Maven while keeping Kotlin on the existing repositories. The fixture workflow checks pinned plugin resolution before the native build after two hosted resolution failures. Product behavior, dependency versions and Help are unchanged.

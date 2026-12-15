@@ -63,6 +63,10 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
         workspaceUuid.takeIf { activeWorkspace?.id == descriptorId }
 
     @Synchronized
+    internal fun nativeWorkspaceLease(descriptorId: String): Long? =
+        handle.takeIf { it != 0L && activeWorkspace?.id == descriptorId }
+
+    @Synchronized
     override fun openWorkspace(descriptor: WorkspaceDescriptor) {
         close()
         val folder = File(baseDir, descriptor.localFolder.ifBlank { descriptor.name }).apply { mkdirs() }
