@@ -1,0 +1,195 @@
+# Registration alone does not authorize a protected dispatch.
+name: Vaultor Android protected signing
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact qualified Android product source
+        type: string
+        required: true
+      unsigned_sha256:
+        description: Exact unsigned APK SHA-256 from qualified run
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: vaultor-android-protected-signing
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'branch' &&
+      github.ref == 'refs/heads/release/android-next'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      source: ${{ steps.pin.outputs.source }}
+      digest: ${{ steps.pin.outputs.digest }}
+    steps:
+      - name: Verify Android control and qualification receipt
+        id: pin
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_SOURCE: ${{ inputs.source_sha }}
+          INPUT_DIGEST: ${{ inputs.unsigned_sha256 }}
+        run: |
+          test "$GITHUB_REPOSITORY" = VaibhavPandit-09/vaultor-kb
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/vaultor-android-next-protected.yml@refs/heads/release/android-next"
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF_TYPE" = branch
+          test "$GITHUB_REF" = refs/heads/release/android-next
+          expected_source='1173ad05fe60b9d2385776663b16b16c4681bce6'
+          expected_digest='b91515d943a26bbed48ae13055cc611f195943670de6b24f68cf1d58fe288988'
+          run_id='49486986013'
+          job_id='152344029322'
+          [[ "$expected_source" =~ ^[a-f0-9]{40}$ && "$expected_digest" =~ ^[a-f0-9]{64}$ ]]
+          test "$INPUT_SOURCE" = "$expected_source"
+          test "$INPUT_DIGEST" = "$expected_digest"
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/actions/workflows/452317233" --jq .state)" = disabled_manually
+          gh api "$api/actions/runs/$run_id" |
+            jq -e --arg source "$expected_source" '
+              .event == "push" and .head_branch == "codex/android-arm64-release-qa"
+              and .head_sha == $source and .path == ".github/workflows/android-arm64-release-qa.yml"
+              and .status == "completed" and .conclusion == "success"
+            ' >/dev/null
+          gh api "$api/actions/jobs/$job_id" |
+            jq -e --argjson run "$run_id" '
+              .run_id == $run and .name == "qualify" and .conclusion == "success"
+              and any(.steps[]; .name == "Build and verify exact ARM64 candidate without signing" and .conclusion == "success")
+            ' >/dev/null
+          # Avoid GitHub implicitly creating an unprotected environment on job evaluation.
+          environment="$api/environments/Vaultor_Android_Release"
+          gh api "$environment" |
+            jq -e '
+              .name == "Vaultor_Android_Release"
+              and .deployment_branch_policy.custom_branch_policies == true
+              and any(.protection_rules[]; .type == "required_reviewers"
+                and .prevent_self_review == true and (.reviewers | length) > 0)
+            ' >/dev/null
+          gh api "$environment/deployment-branch-policies?per_page=100" |
+            jq -e '.total_count == 1 and .branch_policies[0].name == "release/android-next"
+              and .branch_policies[0].type == "branch"' >/dev/null
+          printf 'source=%s\ndigest=%s\n' "$expected_source" "$expected_digest" >> "$GITHUB_OUTPUT"
+
+  protected-sign:
+    needs: gate
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'branch' &&
+      github.ref == 'refs/heads/release/android-next'
+    environment: Vaultor_Android_Release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_VERSION: 1.99.1
+      NDK_VERSION: 27.1.12297006
+    steps:
+      - name: Verify approved Android channel before build
+        env:
+          UPDATE_MANIFEST: ${{ vars.VAULTOR_ANDROID_TEST_UPDATE_MANIFEST_URL }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/release/android-next
+          test "$UPDATE_MANIFEST" = "https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.gate.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Bootstrap official Android command-line tools
+        run: |
+          sdk="$RUNNER_TEMP/vaultor-android-sdk"
+          archive="$RUNNER_TEMP/vaultor-commandlinetools.zip"
+          curl --fail --show-error --silent --location --retry 2 \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$archive"
+          echo "004febf4fc1c08a429c3a8bb9811ce5b48c69652  $archive" | sha1sum --check
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/24.0"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/24.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+      - name: Install official build packages
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' "ndk;$NDK_VERSION"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+      - name: Rebuild confined unsigned input and enforce approved digest
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.source }}
+          APPROVED_DIGEST: ${{ needs.gate.outputs.digest }}
+        run: |
+          out="$RUNNER_TEMP/signing-input"
+          bash android-next/scripts/build-public-android-candidate.sh "$SOURCE_SHA" "$out"
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$APPROVED_DIGEST"
+      - name: Verify production signer and sign without retaining APK
+        env:
+          VAULTOR_ANDROID_PINNED_SOURCE_SHA: ${{ needs.gate.outputs.source }}
+          VAULTOR_ANDROID_UNSIGNED_SHA256: ${{ needs.gate.outputs.digest }}
+          VAULTOR_ANDROID_KEYSTORE_B64: ${{ secrets.VAULTOR_ANDROID_KEYSTORE_B64 }}
+          VAULTOR_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.VAULTOR_ANDROID_KEYSTORE_PASSWORD }}
+          VAULTOR_ANDROID_KEY_ALIAS: ${{ vars.VAULTOR_ANDROID_KEY_ALIAS }}
+          VAULTOR_ANDROID_SIGNER_SHA256: ${{ vars.VAULTOR_ANDROID_SIGNER_SHA256 }}
+        run: |
+          # Sign with the reviewed inline step. Do not run checked-out product or build scripts with secrets.
+          test "$VAULTOR_ANDROID_KEY_ALIAS" = vaultor-android-release
+          [[ "$VAULTOR_ANDROID_SIGNER_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$(cat "$RUNNER_TEMP/signing-input/source-sha.txt")" = "$VAULTOR_ANDROID_PINNED_SOURCE_SHA"
+          unsigned="$RUNNER_TEMP/signing-input/unsigned.apk"
+          test -f "$unsigned" && test ! -L "$unsigned"
+          actual=$(sha256sum "$unsigned")
+          test "${actual%% *}" = "$VAULTOR_ANDROID_UNSIGNED_SHA256"
+          test -n "$VAULTOR_ANDROID_KEYSTORE_B64" && test -n "$VAULTOR_ANDROID_KEYSTORE_PASSWORD"
+          umask 077
+          signer=$(mktemp -d "$RUNNER_TEMP/android-signer.XXXXXXXX")
+          trap 'rm -rf -- "$signer"' EXIT
+          printf '%s' "$VAULTOR_ANDROID_KEYSTORE_B64" | base64 --decode > "$signer/key.p12"
+          unset VAULTOR_ANDROID_KEYSTORE_B64
+          cert=$(keytool -exportcert -storetype PKCS12 -keystore "$signer/key.p12" \
+            -alias "$VAULTOR_ANDROID_KEY_ALIAS" -storepass:env VAULTOR_ANDROID_KEYSTORE_PASSWORD | sha256sum)
+          test "${cert%% *}" = "$VAULTOR_ANDROID_SIGNER_SHA256"
+          sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          "$sdk/apksigner" sign --ks "$signer/key.p12" --ks-type PKCS12 \
+            --ks-key-alias "$VAULTOR_ANDROID_KEY_ALIAS" --ks-pass env:VAULTOR_ANDROID_KEYSTORE_PASSWORD \
+            --key-pass env:VAULTOR_ANDROID_KEYSTORE_PASSWORD --out "$signer/candidate.apk" "$unsigned"
+          unset VAULTOR_ANDROID_KEYSTORE_PASSWORD
+          rm -f "$signer/key.p12"
+          "$sdk/apksigner" verify --verbose --print-certs "$signer/candidate.apk" > "$signer/certificate.txt"
+          actual=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "$signer/certificate.txt")
+          test "$actual" = "$VAULTOR_ANDROID_SIGNER_SHA256"
+          "$sdk/zipalign" -c -P 16 4 "$signer/candidate.apk"
+          package=$("$sdk/aapt" dump badging "$signer/candidate.apk")
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='42' versionName='0[.]2[.]0' " <<< "$package"
+          grep -Fx "sdkVersion:'36'" <<< "$package"
+          grep -Fx "native-code: 'arm64-v8a'" <<< "$package"
+          if grep -Fq application-debuggable <<< "$package"; then exit 1; fi
+          signed=$(sha256sum "$signer/candidate.apk")
+          printf 'Verified Android signer=%s source=%s unsigned_sha256=%s signed_sha256=%s\n' \
+            "$actual" "$VAULTOR_ANDROID_PINNED_SOURCE_SHA" "$VAULTOR_ANDROID_UNSIGNED_SHA256" "${signed%% *}"
+      - name: Remove candidate build output
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/signing-input"
