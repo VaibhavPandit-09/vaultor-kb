@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Wire the local Synced Library desktop fixture
+
+The experimental desktop Library can open a workspace-scoped synthetic provider with explicit Open, Save, Pull and Sync. It reports offline cache, protected edits and conflicts separately; production builds keep the fixture disabled. The [shared contract](architecture/SYNCED-LIBRARY.md) and Next Help describe the qualification boundary and status meanings. The focused Library renderer and real SQLite command bridge checks passed. Packaged Windows and Android remain unverified.
+
 ### 2026-12-15 — Protect edits made during a Synced Library write
 
 The shared Synced Library Open and Save entry points keep newer bytes in a device-local protected draft while a predecessor is in flight. A pinned acknowledgment promotes the draft using the observed remote base. The provider entry point performs at most one expected-head commit per attempt. Four focused synthetic-client tests passed on Linux. Native UI, Help, managed notes and linked Markdown are unaffected. See the [Synced Library contract](architecture/SYNCED-LIBRARY.md).

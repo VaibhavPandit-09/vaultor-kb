@@ -152,6 +152,12 @@ pub enum SyncStatus {
     Conflict(Conflict),
 }
 
+pub struct LocalStatus {
+    pub pending: bool,
+    pub protected: bool,
+    pub conflict: Option<Conflict>,
+}
+
 pub struct Library<'db> {
     db: &'db mut Connection,
     scope_id: i64,
@@ -445,6 +451,25 @@ impl<'db> Library<'db> {
         Ok(outcome)
     }
 
+    /// Inspect the last observed state without freezing an edit or attempting a write.
+    pub fn local_status(&mut self, path: &str) -> Result<LocalStatus, Error> {
+        validate_path(path)?;
+        let tx = self.db.transaction()?;
+        let edit = queued(&tx, self.scope_id, path)?;
+        let protected = draft(&tx, self.scope_id, path)?.is_some();
+        let conflict = if let Some(edit) = &edit {
+            let remote = note(&tx, self.scope_id, path)?;
+            divergence(edit, remote.as_ref())
+        } else {
+            None
+        };
+        Ok(LocalStatus {
+            pending: edit.is_some(),
+            protected,
+            conflict,
+        })
+    }
+
     pub fn pending_paths(&self) -> Result<Vec<String>, Error> {
         let mut statement = self
             .db
@@ -528,16 +553,17 @@ impl<'db> Library<'db> {
         };
         let current = version(&tx, self.scope_id)?.ok_or(Error::NoSnapshot)?;
         let remote = note(&tx, self.scope_id, path)?;
-        let decision = match (edit.base_blob.as_deref(), remote.as_ref()) {
-            (_, Some((_, bytes))) if *bytes == edit.markdown => Plan::AlreadyPresent,
-            (Some(base), Some((blob, _))) if base != blob => {
-                Plan::Conflict(Conflict::RemoteChanged)
-            }
-            (Some(_), None) => Plan::Conflict(Conflict::RemoteDeleted),
-            (None, Some(_)) => Plan::Conflict(Conflict::RemoteCreated),
-            _ => Plan::Write {
+        let decision = if remote
+            .as_ref()
+            .is_some_and(|(_, bytes)| *bytes == edit.markdown)
+        {
+            Plan::AlreadyPresent
+        } else if let Some(conflict) = divergence(&edit, remote.as_ref()) {
+            Plan::Conflict(conflict)
+        } else {
+            Plan::Write {
                 expected_head: current.commit,
-            },
+            }
         };
         if matches!(decision, Plan::Write { .. }) {
             tx.execute(
@@ -603,6 +629,16 @@ impl<'db> Library<'db> {
         }
         tx.commit()?;
         Ok(true)
+    }
+}
+
+fn divergence(edit: &QueuedEdit, remote: Option<&(String, Vec<u8>)>) -> Option<Conflict> {
+    match (edit.base_blob.as_deref(), remote) {
+        (_, Some((_, bytes))) if *bytes == edit.markdown => None,
+        (Some(base), Some((blob, _))) if base != blob => Some(Conflict::RemoteChanged),
+        (Some(_), None) => Some(Conflict::RemoteDeleted),
+        (None, Some(_)) => Some(Conflict::RemoteCreated),
+        _ => None,
     }
 }
 

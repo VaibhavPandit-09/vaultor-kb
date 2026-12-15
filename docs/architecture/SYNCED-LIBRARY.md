@@ -1,6 +1,6 @@
 # Synced Library
 
-The shared Rust checkpoint is in [synced_library.rs](../../next/src-tauri/src/synced_library.rs). The native shared entry points are open, explicit Save, pull and a bounded sync attempt. No platform UI or GitHub transport is wired yet. The intended first version lets Windows and Android read, search and edit offline against ordinary Markdown in a separate private repository. A separately authorized AI client can commit to the same repository. Those commits follow the same revision checks as any other remote edit.
+The shared Rust checkpoint is in [synced_library.rs](../../next/src-tauri/src/synced_library.rs). The native shared entry points are open, explicit Save, pull and a bounded sync attempt. Desktop wires them to a disposable local fixture. GitHub transport and Android UI remain future work. The intended first version lets Windows and Android read, search and edit offline against ordinary Markdown in a separate private repository. A separately authorized AI client can commit to the same repository. Those commits follow the same revision checks as any other remote edit.
 
 ## Local store and synchronization
 
@@ -11,6 +11,22 @@ The shared Rust checkpoint is in [synced_library.rs](../../next/src-tauri/src/sy
 - `Library::sync_once` pulls by pinned commit and attempts at most one server write using the fresh expected head. A head rejection or unknown response ends the attempt and requires another pull before replan. A pinned snapshot already matching the queued payload can acknowledge without creating a commit. The platform should serialize sync attempts for each repository and branch on its device and keep provider I/O off the UI thread. Save may run against a separate SQLite connection while waiting for a reply.
 - A different blob, remote deletion of an edited path or concurrent creation surfaces an explicit conflict. Keep the local edit and saved remote state available for review. No automatic merge, deletion, resurrection or forced write. Local delete, rename, resolution actions and search projection still need implementation and qualification.
 - Store and send the original Markdown bytes, including BOM, line endings and unknown syntax. Start with a raw Markdown editing path. A rich-text path must prove round-trip preservation or explain why that note can only be edited as Markdown. Git paths are database keys in this checkpoint. An adapter must enforce supported object modes and refuse unsafe paths before any filesystem materialization. There is no clone, checkout or background polling here.
+
+## Desktop fixture and portable command contract
+
+Start an experimental desktop build with an absolute disposable `VAULTOR_NEXT_WORKSPACE` and `VAULTOR_NEXT_SYNC_FIXTURE=1`. Library shows **Sync fixture**. The production app identifier ignores the workspace override, so the fixture stays disabled there. The provider and cache use `synced-library-fixture.sqlite` in the disposable profile outside the workspace directory. Only generated sample Markdown enters that database. Network access, credentials, real provider configuration, workspace databases and linked originals are outside the fixture.
+
+| Command | Request and effect |
+| --- | --- |
+| Open | Supply one sample identifier. The bridge returns an opaque, workspace-scoped session and the latest editable bytes. Opening a different sample ends the previous session. |
+| Save | Supply the session and raw Markdown. The editor reports success only after persistence. Keeps the queued operation immutable during ambiguous writes and protects any newer Save separately. The fixture editor accepts UTF-8 LF Markdown up to 64 KiB. |
+| Pull | Supply the session. Refreshes the verified cache and reads conflict status without attempting a write. Offline returns the last successful cache plus pending local edits. |
+| Sync | Supply the session. Pulls and attempts at most one expected-head write. A rejected or ambiguous write returns retry state. |
+| Scenario | Fixture only. Simulates offline, reconnect, a competing edit or a lost confirmation in the local fixture database. |
+
+The response reports local state (`cached`, `queued`, `protectedDraft`), offline status separately, an optional conflict (`changed`, `deleted`, `created`) and the latest observed attempt (`none`, `confirmed`, `retry`). Confirmation refers to one operation. A newer promoted draft can still be queued. On conflict the editor continues displaying its local text, with cached provider text available separately if present. The fixture rejects commands from another workspace or an older editor session. The desktop UI blocks sample/workspace changes while its request or unsaved text is outstanding.
+
+A later Android caller can map these semantics to its native workspace identity and shared `Library` methods without adopting Tauri's path parameter, fixture scenarios, or controls. Its native service owns opaque session validation, background scheduling, account grants and handling workspace switches. The fixture is only a qualification entry point. No Android registration, release or signing changes are needed here.
 
 ## GitHub adapter and authorization
 
@@ -27,3 +43,5 @@ For single-file writes validate GitHub's branch, repository and commit/blob IDs 
 Four Linux Rust tests on the production module with the repository versions of bundled SQLite dependencies cover database reopen, raw-byte replay, write planning and acknowledgment, edit/create/delete conflicts, atomic rollback, an out-of-order fetch and workspace separation. Full desktop and Android entry points, GitHub calls, native credential stores and packaged behavior require later qualification.
 
 Four additional focused tests exercised the shared Open/Save/pull/sync entry points using Windows- and Android-shaped client fixtures on Linux. They covered competing writes, rejected CAS, an accepted write with a lost reply, a newer local draft across database reopen, stale local Save refusal, remote deletion, and offline/revoked access. The fixtures use separate local stores and a deterministic synthetic provider. They did not run either native app.
+
+Desktop fixture coverage is split between a Library renderer test with mocked Tauri IPC and a Rust command-bridge test with real fixture SQLite and serialized requests. The full Library interaction suite passed 86 tests, the focused Rust package passed 9, and the Help suite passed 17. Both frontend bundles built and the Next bundle passed Help verification. This Linux host lacks GTK and WebKitGTK development packages for a full Tauri build. A packaged Windows run and actual WebView2 keyboard interaction remain unverified.

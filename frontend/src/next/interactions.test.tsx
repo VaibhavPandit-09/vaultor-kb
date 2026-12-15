@@ -10,7 +10,8 @@ const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:stri
  if(command==='native_resource'&&args?.action==='clipboardReadResource')return 'test-receipt';
  return '';
 }));
-vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke}));
+const fixtureRuntime=vi.hoisted(()=>({enabled:false}));
+vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke,isTauri:()=>fixtureRuntime.enabled}));
 const hostEvents=vi.hoisted(()=>({changed:undefined as ((event:{payload:string})=>void)|undefined}));
 vi.mock('@tauri-apps/api/event',()=>({listen:async(name:string,callback:(event:{payload:string})=>void)=>{
  if(name==='next-host-workspace-changed')hostEvents.changed=callback;
@@ -46,6 +47,46 @@ function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=
  return render(<EscapeManagerProvider><NextApp/></EscapeManagerProvider>);
 }
 afterEach(cleanup);
+it('opens the local sync fixture from Library, protects unsaved input, and shows cached conflict state',async()=>{
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ const queued={session:'case',markdown:'# kept locally',offline:true,local:'protectedDraft',conflict:null,cachedMarkdown:null,attempt:'none'};
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='synced_library_fixture_available')return true;
+  if(name==='synced_library_fixture'){
+   if(args?.request?.op==='open')return {...queued,markdown:'# sample',local:'cached'};
+   if(args?.request?.op==='save')return queued;
+   if(args?.request?.op==='pull')return {...queued,offline:false,conflict:'changed',cachedMarkdown:'# competing edit'};
+  }
+  return fallback(name,args);
+ });
+ try {
+  setup();
+  const opener=await screen.findByRole('button',{name:'Open Synced Library fixture'});
+  opener.focus();
+  fireEvent.click(opener);
+  const dialog=screen.getByRole('dialog',{name:'Synced Library fixture'});
+  fireEvent.change(within(dialog).getByLabelText('Sample note'),{target:{value:'plan'}});
+  const body=await within(dialog).findByRole('textbox',{name:'Markdown'});
+  expect(within(dialog).getByRole('status').textContent).toContain('Offline simulation');
+  fireEvent.change(body,{target:{value:'# kept locally'}});
+  expect((within(dialog).getByLabelText('Sample note') as HTMLSelectElement).disabled).toBe(true);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Close modal'}));
+  expect(within(dialog).getByRole('alert').textContent).toContain('Save locally');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Save locally'}));
+  await within(dialog).findByText(/Newer draft protected/);
+  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_fixture',{workspace:'fixture',request:{op:'save',session:'case',markdown:'# kept locally'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Pull fixture'}));
+  await within(dialog).findByText(/fixture copy changed/);
+  expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
+  fireEvent.keyDown(window,{key:'Escape'});
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Synced Library fixture'})).toBeNull());
+  await waitFor(()=>expect(document.activeElement).toBe(opener));
+ }finally{
+  fixtureRuntime.enabled=false;
+  nativeInvoke.mockImplementation(fallback);
+ }
+});
 it('does not intercept Save while composing or using AltGraph',async()=>{
  setup();await screen.findByRole('button',{name:'Note 1'});
  for(const init of [{isComposing:true},{keyCode:229}])expect(fireEvent.keyDown(window,{key:'s',ctrlKey:true,...init})).toBe(true);
