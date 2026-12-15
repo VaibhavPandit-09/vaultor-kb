@@ -14,7 +14,7 @@ host = ["dep:axum", "dep:axum-server", "dep:futures-util", "dep:getrandom", "dep
 tls-ca = ["dep:rcgen", "dep:x509-parser", "dep:zeroize"]
 qualification-feed = ["desktop"]
 synced-library-fixture = []
-github-sync = ["dep:base64", "dep:sha1", "reqwest?/blocking"]
+github-sync = ["dep:base64", "dep:sha1"]
 synced-library-qualification = ["github-sync"]
 
 [[bin]]
@@ -81,7 +81,7 @@ strip = true
 
 [target."cfg(windows)".dependencies]
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy", "zip"], optional = true }
-reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"], optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "system-proxy"], optional = true }
 windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_Common"] }
 notify = { git = "https://github.com/notify-rs/notify.git", rev = "d01dc40", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Memory", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
