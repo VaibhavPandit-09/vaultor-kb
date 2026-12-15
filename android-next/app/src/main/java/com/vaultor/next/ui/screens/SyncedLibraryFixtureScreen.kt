@@ -34,9 +34,12 @@ import org.json.JSONObject
 import java.io.File
 
 @Composable
-internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit) {
+internal fun SyncedLibraryFixtureScreen(workspaceId: String, mockGithub: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val database = remember(context) { File(context.noBackupFilesDir, "synced-library-fixture.sqlite") }
+    val database = remember(context, mockGithub) {
+        val name = if (mockGithub) "synced-library-github-fixture.sqlite" else "synced-library-fixture.sqlite"
+        File(context.noBackupFilesDir, name)
+    }
     val scope = rememberCoroutineScope()
     var view by remember(workspaceId) { mutableStateOf<JSONObject?>(null) }
     var markdown by remember(workspaceId) { mutableStateOf("") }
@@ -49,17 +52,39 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit)
     fun send(op: String, field: String? = null, value: String? = null) {
         if (busy) return
         val request = JSONObject().put("op", op)
-        if (op == "open") request.put("sample", "plan")
-        else request.put("session", view?.getString("session") ?: return)
+        when (op) {
+            "open" -> request.put("sample", "plan")
+            "connect" -> request.put("repository", "notesSandbox")
+            else -> request.put("session", view?.getString("session") ?: return)
+        }
         field?.let { request.put(it, value) }
         busy = true
         message = null
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    VaultorRust.unwrapOk(
-                        VaultorRust.nativeSyncedFixture(database.absolutePath, workspaceId, request.toString()),
+                    fun execute(command: JSONObject): JSONObject = VaultorRust.unwrapOk(
+                        VaultorRust.nativeSyncedFixture(
+                            database.absolutePath, workspaceId, command.toString(), mockGithub,
+                        ),
                     ).getJSONObject("ok")
+
+                    if (mockGithub && op == "open") {
+                        val selection = execute(JSONObject().put("op", "status"))
+                        if (selection.isNull("branch")) {
+                            execute(JSONObject().put("op", "connect").put("repository", "notesSandbox"))
+                            execute(JSONObject().put("op", "selectBranch").put("branch", "main"))
+                        }
+                    }
+
+                    val response = execute(request)
+                    if (mockGithub) {
+                        response.getJSONObject("note")
+                            .put("offline", response.getString("connection") == "offline")
+                            .put("authorizationRequired", response.getString("connection") == "revoked")
+                    } else {
+                        response
+                    }
                 }
                 view = result
                 markdown = result.getString("markdown")
@@ -89,8 +114,11 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit)
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Library") }
-        Text("Synced Library fixture", style = MaterialTheme.typography.titleLarge)
-        Text("Sample Markdown only. This fixture uses a simulated provider.")
+        Text(
+            if (mockGithub) "Synced Library GitHub fixture" else "Synced Library fixture",
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(if (mockGithub) "Sample Markdown with simulated GitHub replies." else "Sample Markdown only. This fixture uses a simulated provider.")
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (saved == null) {
             Button(onClick = { send("open") }, enabled = !busy) { Text(if (busy) "Opening…" else "Open sample") }
@@ -99,7 +127,7 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit)
             val authorizationRequired = saved.getBoolean("authorizationRequired")
             Text(when {
                 offline -> "Offline"
-                authorizationRequired -> "Reconnect required · Authorization expired"
+                authorizationRequired -> if (mockGithub) "Reconnect required · Access revoked" else "Reconnect required · Authorization expired"
                 else -> "Online"
             })
             Text(if (dirty) "Unsaved editor changes" else when (saved.getString("local")) {
@@ -127,15 +155,19 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit)
             Button(onClick = { send("save", "markdown", markdown) }, enabled = dirty && !busy) {
                 Text("Save Markdown")
             }
+            val reconnect = offline || authorizationRequired
             TextButton(
-                onClick = { send("scenario", "condition", if (offline || authorizationRequired) "online" else "offline") },
+                onClick = {
+                    if (mockGithub && reconnect) send("connect")
+                    else send("scenario", "condition", if (reconnect) "online" else "offline")
+                },
                 enabled = !dirty && !busy,
-            ) { Text(if (offline || authorizationRequired) "Simulate reconnect" else "Simulate offline") }
+            ) { Text(if (reconnect) "Simulate reconnect" else "Simulate offline") }
             TextButton(onClick = { send("sync") }, enabled = !dirty && !busy) { Text("Sync sample") }
             TextButton(
-                onClick = { send("scenario", "condition", "expireAuthorization") },
+                onClick = { send("scenario", "condition", if (mockGithub) "revoke" else "expireAuthorization") },
                 enabled = !dirty && !busy && !offline && !authorizationRequired,
-            ) { Text("Simulate expired authorization") }
+            ) { Text(if (mockGithub) "Simulate access revocation" else "Simulate expired authorization") }
             TextButton(
                 onClick = { send("scenario", "condition", "loseConfirmation") },
                 enabled = !dirty && !busy && !offline && !authorizationRequired,

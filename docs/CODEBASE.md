@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Android Synced Library GitHub protocol fixture
+
+Android's opt-in debug Library can open sample Markdown through the shared `github-sync` adapter and the handoff's socket-free GraphQL responder. JNI scopes the mock cache and outbox to the persisted Android workspace UUID in a separate app-private database. The focused hosted test drives offline Save, denied access, reconnect, lost write confirmation and replay. Its read-only SQLite probes check exact bytes and a single mock commit. Host compilation and device qualification are tracked by the Android fixture workflow; Android native HTTPS, device-flow and protected credential storage remain to be integrated. Product Help and the feature catalogue are unchanged because the route exists only in the opt-in debug build.
+
 ### 2026-12-15 — Normalize the newly created workspace in the desktop sync fixture guard
 
 Installed Windows refused a fixture command using the active workspace's canonical snapshot path when startup had recorded that root before its directory existed. The fixture now canonicalizes the owner-controlled root after startup and still rejects a stale workspace or editor session. A focused Rust guard test covers the pre-creation root and a different workspace. Regular Library and Help behavior are unaffected.
@@ -1735,8 +1739,8 @@ Windows Next 0.32.0 stages the qualified Highlights caption and Library Trash ch
 
 ### Android Synced Library fixture entry point
 
-The opt-in Android debug Library menu opens a raw Markdown sample backed by the pinned shared Synced Library SQLite fixture. Explicit Save persists the outbox before acknowledging the edit. Reopening the activity starts a new editor session against the retained workspace-scoped cache. The fixture shows local Markdown alongside the cached remote version when a simulated competing edit conflicts. The database is app-private and excluded from device backups. The JNI Cargo feature and Gradle debug opt-in are required together. No GitHub provider, credentials, release UI or product Help availability is added.
+The opt-in Android debug Library menu opens a raw Markdown sample backed by the pinned shared Synced Library SQLite fixture. Explicit Save persists the outbox before acknowledging the edit. Reopening the activity starts a new editor session against the retained workspace-scoped cache. The fixture shows local Markdown alongside the cached remote version when a simulated competing edit conflicts. The database is app-private and excluded from device backups. The JNI Cargo feature and Gradle debug opt-in are required together. This original fixture uses a direct synthetic SQLite provider. The separate GitHub qualification route uses the shared adapter with mock HTTP.
 
 ### Android Synced Library process-restart fixture
 
-The debug-only fixture adds synthetic expired authorization and lost confirmation controls. An expired fixture grant preserves the last successful cache and queued edits while explicit Sync reports retry. Reconnect permits another expected-head attempt. The host-side emulator check drives Library → Synced Library, confirms new app PIDs after force-stop, and inspects only the synthetic SQLite store to distinguish one applied write from a duplicated replay. The common GitHub adapter is not part of this Android slice.
+The debug-only fixture adds synthetic expired authorization and lost confirmation controls. An expired fixture grant preserves the last successful cache and queued edits while explicit Sync reports retry. Reconnect permits another expected-head attempt. The host-side emulator check drives Library → Synced Library, confirms new app PIDs after force-stop, and inspects only the synthetic SQLite store to distinguish one applied write from a duplicated replay. This process-restart evidence covers the original synthetic SQLite provider.

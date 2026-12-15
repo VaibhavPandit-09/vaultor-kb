@@ -24,6 +24,10 @@ mod search;
 pub mod synced_library;
 #[cfg(any(feature = "desktop", feature = "synced-library-fixture", test))]
 pub mod synced_library_fixture;
+#[cfg(feature = "github-sync")]
+pub mod synced_library_github;
+#[cfg(any(feature = "synced-library-qualification", all(test, feature = "github-sync")))]
+pub mod synced_library_github_fixture;
 pub mod transfers;
 pub mod worker;
 #[cfg(feature = "host")]

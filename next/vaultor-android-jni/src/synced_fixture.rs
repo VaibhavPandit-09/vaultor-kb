@@ -1,27 +1,18 @@
 use super::{get_string, wrap_result};
 use jni::{
     objects::{JClass, JString},
-    sys::jstring,
+    sys::{jboolean, jstring, JNI_FALSE},
     JNIEnv,
 };
-use serde_json::Value;
 use std::{path::Path, sync::Mutex};
 use uuid::Uuid;
-use vaultor_next::synced_library_fixture::{Fixture, Request};
+use vaultor_next::{
+    synced_library_fixture::{Fixture, Request},
+    synced_library_github_fixture,
+};
 
 static FIXTURE: Mutex<Option<Fixture>> = Mutex::new(None);
-
-fn execute(
-    fixture: &mut Fixture,
-    database: &Path,
-    workspace: &str,
-    json: &str,
-) -> Result<Value, String> {
-    let workspace = Uuid::parse_str(workspace).map_err(|_| "Invalid fixture workspace identity.")?;
-    let request: Request = serde_json::from_str(json).map_err(|_| "Invalid sync fixture request.")?;
-    let view = fixture.execute(database, workspace, request)?;
-    serde_json::to_value(view).map_err(|_| "Could not read the sync fixture response.".into())
-}
+static GITHUB_FIXTURE: Mutex<Option<synced_library_github_fixture::Fixture>> = Mutex::new(None);
 
 #[no_mangle]
 pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeSyncedFixture(
@@ -30,18 +21,29 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeSync
     database: JString,
     workspace: JString,
     request: JString,
+    github: jboolean,
 ) -> jstring {
     let result = (|| {
         let database = get_string(&mut env, database)?;
         let workspace = get_string(&mut env, workspace)?;
         let request = get_string(&mut env, request)?;
-        let mut holder = FIXTURE.lock().map_err(|_| "Sync fixture is unavailable.")?;
-        execute(
-            holder.get_or_insert_with(Fixture::default),
-            Path::new(&database),
-            &workspace,
-            &request,
-        )
+        let database = Path::new(&database);
+        let workspace =
+            Uuid::parse_str(&workspace).map_err(|_| "Invalid fixture workspace identity.")?;
+        let view = if github != JNI_FALSE {
+            let request = serde_json::from_str(&request).map_err(|_| "Invalid GitHub fixture request.")?;
+            let mut holder = GITHUB_FIXTURE.lock().map_err(|_| "GitHub fixture is unavailable.")?;
+            let fixture = holder.get_or_insert_with(synced_library_github_fixture::Fixture::default);
+            serde_json::to_value(fixture.execute(database, workspace, request)?)
+        } else {
+            let request: Request =
+                serde_json::from_str(&request).map_err(|_| "Invalid sync fixture request.")?;
+            let mut holder = FIXTURE.lock().map_err(|_| "Sync fixture is unavailable.")?;
+            serde_json::to_value(
+                holder.get_or_insert_with(Fixture::default).execute(database, workspace, request)?,
+            )
+        };
+        view.map_err(|_| "Could not read the sync fixture response.".into())
     })();
     wrap_result(&mut env, result)
 }

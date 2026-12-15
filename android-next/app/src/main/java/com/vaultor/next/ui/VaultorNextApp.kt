@@ -155,7 +155,11 @@ sealed interface AppRoute {
     data class ConflictReview(val op: PendingSyncOp) : AppRoute
     data object AndroidHost : AppRoute
     data object WritingSettings : AppRoute
-    data class SyncedLibraryFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
+    data class SyncedLibraryFixture(
+        val workspaceId: String,
+        val workspaceUuid: String,
+        val mockGithub: Boolean,
+    ) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -783,7 +787,7 @@ fun VaultorNextApp(
                 is AppRoute.SyncedLibraryFixture -> {
                     if (activeWorkspace.id == route.workspaceId) {
                         key(route.workspaceUuid) {
-                            SyncedLibraryFixtureScreen(route.workspaceUuid, onBack = { popRoute() })
+                            SyncedLibraryFixtureScreen(route.workspaceUuid, route.mockGithub, onBack = { popRoute() })
                         }
                     }
                 }
@@ -1038,16 +1042,21 @@ fun VaultorNextApp(
                                                         )
                                                     }
                                                     if (BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE && workspaceReady && !activeWorkspace.isHosted) {
-                                                        DropdownMenuItem(
-                                                            text = { Text("Synced Library fixture") },
-                                                            onClick = {
-                                                                libOverflowOpen = false
-                                                                val workspaceId = activeWorkspace.id
-                                                            localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
-                                                                pushRoute(AppRoute.SyncedLibraryFixture(workspaceId, uuid))
-                                                            }
-                                                            },
-                                                        )
+                                                        for ((title, mockGithub) in listOf(
+                                                            "Synced Library fixture" to false,
+                                                            "Synced Library GitHub fixture" to true,
+                                                        )) {
+                                                            DropdownMenuItem(
+                                                                text = { Text(title) },
+                                                                onClick = {
+                                                                    libOverflowOpen = false
+                                                                    val workspaceId = activeWorkspace.id
+                                                                    localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                        pushRoute(AppRoute.SyncedLibraryFixture(workspaceId, uuid, mockGithub))
+                                                                    }
+                                                                },
+                                                            )
+                                                        }
                                                     }
                                                     DropdownMenuItem(
                                                         text = { Text("Linked Markdown files") },

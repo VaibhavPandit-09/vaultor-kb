@@ -14,7 +14,7 @@ strip = "symbols"
 panic = "abort"
 
 [features]
-synced-library-fixture = ["vaultor-next/synced-library-fixture"]
+synced-library-fixture = ["vaultor-next/synced-library-fixture", "vaultor-next/synced-library-qualification"]
 
 [dependencies]
 vaultor-next = { path = "../src-tauri", default-features = false, features = ["host", "tls-ca"] }
