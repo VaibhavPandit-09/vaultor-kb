@@ -90,6 +90,19 @@ struct Session {
     editor: EditorNote,
 }
 
+/// Startup may capture the root before the worker creates its directory. Normalize only the
+/// owner-controlled root and compare it to the canonical path sent by the workspace snapshot.
+pub fn require_workspace(active_root: &Path, snapshot_path: &str) -> Result<(), String> {
+    if active_root
+        .canonicalize()
+        .is_ok_and(|path| path.to_string_lossy() == snapshot_path)
+    {
+        Ok(())
+    } else {
+        Err("The active workspace changed. Reopen the sync fixture.".into())
+    }
+}
+
 #[derive(Default)]
 pub struct Fixture {
     session: Option<Session>,
@@ -413,6 +426,23 @@ impl Provider for LocalProvider {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn fixture_accepts_canonical_snapshot_after_workspace_creation() {
+        let directory = tempfile::tempdir().unwrap();
+        let parent = directory.path().join("parent");
+        std::fs::create_dir(&parent).unwrap();
+        let startup_path = parent.join("..").join("new-workspace");
+        let other = directory.path().join("old-workspace");
+        assert!(require_workspace(&startup_path, &startup_path.to_string_lossy()).is_err());
+        std::fs::create_dir(&startup_path).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let snapshot = startup_path.canonicalize().unwrap();
+        assert_ne!(startup_path, snapshot);
+        assert!(require_workspace(&startup_path, &snapshot.to_string_lossy()).is_ok());
+        let stale = other.canonicalize().unwrap();
+        assert!(require_workspace(&startup_path, &stale.to_string_lossy()).is_err());
+    }
 
     #[test]
     fn desktop_fixture_commands_keep_protected_markdown_scoped_across_switch_and_reopen() {

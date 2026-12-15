@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Normalize the newly created workspace in the desktop sync fixture guard
+
+Installed Windows refused a fixture command using the active workspace's canonical snapshot path when startup had recorded that root before its directory existed. The fixture now canonicalizes the owner-controlled root after startup and still rejects a stale workspace or editor session. A focused Rust guard test covers the pre-creation root and a different workspace. Regular Library and Help behavior are unaffected.
+
 ### 2026-12-15 — Wire the local Synced Library desktop fixture
 
 The experimental desktop Library can open a workspace-scoped synthetic provider with explicit Open, Save, Pull and Sync. It reports offline cache, protected edits and conflicts separately; production builds keep the fixture disabled. The [shared contract](architecture/SYNCED-LIBRARY.md) and Next Help describe the qualification boundary and status meanings. The focused Library renderer and real SQLite command bridge checks passed. Packaged Windows and Android remain unverified.
