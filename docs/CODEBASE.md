@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Android Synced Library device authorization and Keystore fixture
+
+The separate opt-in Library authorization route reuses the shared GitHub App device flow with deterministic OAuth and scope replies. Its repository-scoped access and refresh pair use a dedicated Android Keystore key and authenticated, atomic files outside both backups and note storage. The installed qualification journey checks approval cancellation and expiry, process restart, refresh rotation, interrupted refresh, revocation, and explicit Sync after reconnect. User Help and Feature Catalogue are unchanged because the route is debug-only. Live OAuth/REST transport and approved App and scope selection remain separate.
+
+
 ### 2026-12-15 — Android native Synced Library HTTPS boundary
 
 An operation-scoped HTTPS transport sends the shared Rust adapter's GraphQL requests through JNI to Android's platform trust. It permits the fixed GitHub GraphQL URL, bounds request and response sizes and elapsed time, and cancels in-flight work when the calling scope closes. Redirects and automatic write replay are disabled. The opt-in debug Library injects interrupted, denied, redirected and oversized replies to check that SQLite retains the last good cache and pending Markdown. The targeted workflow checks the installed x86_64 fixture and independently compiles the ARM64 JNI library without mock features. Live device authorization, grant binding and Keystore storage are separate. Product Help and Feature Catalogue remain unchanged because this checkpoint exposes no live connection control.
@@ -538,7 +543,7 @@ An operation-scoped HTTPS transport sends the shared Rust adapter's GraphQL requ
 
 ### 2026-12-15 — Android Synced Library GitHub protocol fixture
 
-Android's opt-in debug Library can open sample Markdown through the shared `github-sync` adapter and the handoff's socket-free GraphQL responder. JNI scopes the mock cache and outbox to the persisted Android workspace UUID in a separate app-private database. The focused hosted test drives offline Save, denied access, reconnect, lost write confirmation and replay. Its read-only SQLite probes check exact bytes and a single mock commit. The portable Cargo feature omits the Windows-only HTTP client. Android target dependency resolution passes with `--locked`. Device qualification is tracked by the Android fixture workflow; This checkpoint used mock HTTP. Device authorization and protected credential storage remain to be integrated. Product Help and the feature catalogue are unchanged because the route exists only in the opt-in debug build.
+Android's opt-in debug Library can open sample Markdown through the shared `github-sync` adapter and the handoff's socket-free GraphQL responder. JNI scopes the mock cache and outbox to the persisted Android workspace UUID in a separate app-private database. The focused hosted test drives offline Save, denied access, reconnect, lost write confirmation and replay. Its read-only SQLite probes check exact bytes and a single mock commit. The portable Cargo feature omits the Windows-only HTTP client. Android target dependency resolution passes with `--locked`. Device qualification is tracked by the Android fixture workflow. This checkpoint used mock HTTP. Device authorization and protected credential storage remain to be integrated. Product Help and the feature catalogue are unchanged because the route exists only in the opt-in debug build.
 
 ### 2026-12-15 — Normalize the newly created workspace in the desktop sync fixture guard
 

@@ -18,6 +18,12 @@ object VaultorRust {
         mockGithub: Boolean,
         transport: Any? = null,
     ): String
+    external fun nativeGitHubAuthorizationFixture(
+        databasePath: String,
+        workspaceId: String,
+        requestJson: String,
+        vault: Any,
+    ): String
     external fun nativeWorkspaceRequest(handle: Long, requestJson: String): String
 
     external fun nativeImportManagedMedia(handle: Long, filename: String, data: ByteArray): String

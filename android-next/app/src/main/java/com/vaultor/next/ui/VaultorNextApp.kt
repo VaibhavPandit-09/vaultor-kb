@@ -122,6 +122,7 @@ import com.vaultor.next.ui.screens.HostConnectScreen
 import com.vaultor.next.ui.screens.LibraryScreen
 import com.vaultor.next.BuildConfig
 import com.vaultor.next.ui.screens.SyncedLibraryFixtureScreen
+import com.vaultor.next.ui.screens.GitHubAuthorizationFixtureScreen
 import com.vaultor.next.ui.screens.LinkedMarkdownScreen
 import com.vaultor.next.ui.screens.NoteEditorScreen
 import com.vaultor.next.ui.screens.OfflineSyncScreen
@@ -160,6 +161,7 @@ sealed interface AppRoute {
         val workspaceUuid: String,
         val mockGithub: Boolean,
     ) : AppRoute
+    data class GitHubAuthorizationFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -792,6 +794,14 @@ fun VaultorNextApp(
                     }
                 }
 
+                is AppRoute.GitHubAuthorizationFixture -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.workspaceUuid) {
+                            GitHubAuthorizationFixtureScreen(route.workspaceUuid, onBack = { popRoute() })
+                        }
+                    }
+                }
+
                 is AppRoute.LinkedMarkdown -> LinkedMarkdownScreen(
                     linkedStore = linkedStore,
                     onPickMarkdownFile = onLaunchLinkedMarkdownPicker,
@@ -1057,6 +1067,16 @@ fun VaultorNextApp(
                                                                 },
                                                             )
                                                         }
+                                                        DropdownMenuItem(
+                                                            text = { Text("Synced Library GitHub authorization") },
+                                                            onClick = {
+                                                                libOverflowOpen = false
+                                                                val workspaceId = activeWorkspace.id
+                                                                localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                    pushRoute(AppRoute.GitHubAuthorizationFixture(workspaceId, uuid))
+                                                                }
+                                                            },
+                                                        )
                                                     }
                                                     DropdownMenuItem(
                                                         text = { Text("Linked Markdown files") },

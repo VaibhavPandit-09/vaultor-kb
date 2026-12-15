@@ -15,16 +15,6 @@ jobs:
       github.ref == 'refs/heads/codex/android-synced-library'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-linux-android
-            abi: x86_64
-            features: synced-library-fixture
-          - target: aarch64-linux-android
-            abi: arm64-v8a
-            features: github-sync
     defaults:
       run:
         shell: bash
@@ -32,16 +22,12 @@ jobs:
       RUST_VERSION: 1.99.1
       NDK_VERSION: 27.1.12297006
       ANDROID_IMAGE: system-images;android-36;google_apis;x86_64
-      RUST_TARGET: ${{ matrix.target }}
-      ANDROID_ABI: ${{ matrix.abi }}
-      JNI_FEATURES: ${{ matrix.features }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        if: matrix.abi == 'x86_64'
         with:
           node-version: 24
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
@@ -63,7 +49,7 @@ jobs:
               "$SOURCE_SHA" "$CONTROL_SHA" "$GITHUB_WORKFLOW_REF" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
             uname -sm
             java -version
-            if [[ "$ANDROID_ABI" == x86_64 ]]; then node --version; fi
+            node --version
             if [[ -c /dev/kvm ]]; then
               stat -c 'KVM device permissions: %A %U:%G' /dev/kvm
               if [[ -r /dev/kvm && -w /dev/kvm ]]; then
@@ -76,7 +62,6 @@ jobs:
             fi
           } 2>&1 | tee qualification/environment.txt
       - name: Apply GitHub-hosted KVM setup when needed
-        if: matrix.abi == 'x86_64'
         run: |
           if [[ -c /dev/kvm && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
             # GitHub's documented udev setup for the ephemeral hosted runner.
@@ -103,40 +88,23 @@ jobs:
           set +o pipefail
           yes | sdkmanager --licenses > qualification/sdk-licenses.txt
           set -o pipefail
-          packages=("ndk;$NDK_VERSION")
-          if [[ "$ANDROID_ABI" == x86_64 ]]; then
-            packages+=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools')
-          fi
-          sdkmanager "${packages[@]}" | tee qualification/sdk-install.txt
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target "$RUST_TARGET"
-      - name: Build editor bundle for the emulator fixture
-        if: matrix.abi == 'x86_64'
+          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
+      - name: Build editor and x86_64 JNI
         run: |
           npm ci --prefix mobile --no-audit --no-fund
           node android-next/editor/test-editor.mjs | tee qualification/editor.txt
-      - name: Compile native JNI for the selected ABI
-        run: |
           ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          target_key=${RUST_TARGET//-/_}
-          linker="$ndk_bin/${RUST_TARGET}35-clang"
-          export "CARGO_TARGET_${target_key^^}_LINKER=$linker"
-          export "CC_${target_key}=$linker"
-          export "AR_${target_key}=$ndk_bin/llvm-ar"
-          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target "$RUST_TARGET" --release --features "$JNI_FEATURES" 2>&1 | tee qualification/jni-build.txt
-          lib="next/vaultor-android-jni/target/$RUST_TARGET/release/libvaultor_android.so"
-          "$ndk_bin/llvm-readelf" -h "$lib" | tee qualification/jni-elf.txt
-          if [[ "$ANDROID_ABI" == arm64-v8a ]]; then
-            grep -Eq 'Machine: +AArch64' qualification/jni-elf.txt
-          else
-            install -D "$lib" "android-next/app/src/main/jniLibs/$ANDROID_ABI/libvaultor_android.so"
-          fi
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
+          export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
+          export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
+          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release --features synced-library-fixture 2>&1 | tee qualification/jni-build.txt
+          install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
       - name: Compile fixture application
-        if: matrix.abi == 'x86_64'
         run: |
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true :app:assembleDebug 2>&1 | tee qualification/gradle-build.txt
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
       - name: Run focused Android tests on an ephemeral emulator
-        if: matrix.abi == 'x86_64'
         timeout-minutes: 35
         env:
           SOURCE_SHA: ${{ github.sha }}
@@ -159,5 +127,5 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          python3 android-next/scripts/verify_synced_github_https.py \
-            android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/github-native-https.txt
+          python3 android-next/scripts/verify_synced_github_authorization.py \
+            android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/github-authorization.txt

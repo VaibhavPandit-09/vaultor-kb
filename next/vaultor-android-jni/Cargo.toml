@@ -15,7 +15,7 @@ panic = "abort"
 
 [features]
 github-sync = ["vaultor-next/github-sync"]
-synced-library-fixture = ["github-sync", "vaultor-next/synced-library-fixture", "vaultor-next/synced-library-qualification"]
+synced-library-fixture = ["github-sync", "dep:zeroize", "vaultor-next/synced-library-fixture", "vaultor-next/synced-library-qualification"]
 
 [dependencies]
 vaultor-next = { path = "../src-tauri", default-features = false, features = ["host", "tls-ca"] }
@@ -27,3 +27,4 @@ serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync"] }
 uuid = { version = "1", features = ["v4"] }
+zeroize = { version = "1", optional = true }

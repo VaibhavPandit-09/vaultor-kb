@@ -13,9 +13,9 @@ MARKER = "AndroidGithubOfflineFixture"
 DATABASE = "no_backup/synced-library-github-fixture.sqlite"
 
 
-def state():
+def state(database=DATABASE):
     data = subprocess.check_output(
-        ["adb", "exec-out", "run-as", PACKAGE, "cat", DATABASE], timeout=15
+        ["adb", "exec-out", "run-as", PACKAGE, "cat", database], timeout=15
     )
     with tempfile.TemporaryDirectory() as directory:
         snapshot = Path(directory) / "fixture.sqlite"

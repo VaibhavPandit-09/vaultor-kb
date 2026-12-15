@@ -2,9 +2,10 @@
 
 use crate::synced_library::{Conflict, EditorNote, Library, Scope, SyncError, SyncStatus};
 use crate::synced_library_github::{
-    mock::{Branch, Link, MockHttp, MOCK_REPO_ID},
+    mock::{Link, MockHttp, MOCK_REPO_ID},
     Error as GithubError, Github, GraphqlHttp, HttpError, HttpResponse,
 };
+pub use crate::synced_library_github::mock::Branch;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;

@@ -26,6 +26,10 @@ pub mod synced_library;
 pub mod synced_library_fixture;
 #[cfg(feature = "github-sync")]
 pub mod synced_library_github;
+#[cfg(feature = "github-sync")]
+pub mod synced_library_auth;
+#[cfg(feature = "synced-library-qualification")]
+pub mod synced_library_fixture_auth;
 #[cfg(any(feature = "synced-library-qualification", all(test, feature = "github-sync")))]
 pub mod synced_library_github_fixture;
 pub mod transfers;

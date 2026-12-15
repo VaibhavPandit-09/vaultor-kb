@@ -14,7 +14,7 @@ host = ["dep:axum", "dep:axum-server", "dep:futures-util", "dep:getrandom", "dep
 tls-ca = ["dep:rcgen", "dep:x509-parser", "dep:zeroize"]
 qualification-feed = ["desktop"]
 synced-library-fixture = []
-github-sync = ["dep:base64", "dep:sha1"]
+github-sync = ["dep:base64", "dep:sha1", "dep:zeroize"]
 synced-library-qualification = ["github-sync"]
 
 [[bin]]
@@ -62,7 +62,7 @@ time = { version = "0.3", features = ["formatting"], optional = true }
 tokio-util = { version = "0.7", features = ["rt"], optional = true }
 rcgen = { version = "0.14", features = ["x509-parser", "zeroize"], optional = true }
 x509-parser = { version = "0.18", optional = true }
-zeroize = { version = "1", optional = true }
+zeroize = { version = "1", features = ["derive"], optional = true }
 mdns-sd = { version = "0.22.0", optional = true }
 qrcode = { version = "0.14", default-features = false, optional = true }
 typst-as-lib = "=0.15.5"
