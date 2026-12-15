@@ -25,6 +25,7 @@ The [Windows Next 0.28.0 candidate](desktop/releases/v0.28.0.md) records the pla
 ## Architecture and security
 
 - [WORKSPACES](architecture/WORKSPACES.md): Workspace identity, isolated contexts, adoption, selection and grants.
+- [Synced Library](architecture/SYNCED-LIBRARY.md): Shared snapshot and outbox contract and the planned GitHub authorization boundary.
 - [PLATFORM](architecture/PLATFORM.md): Shared/native transport, epochs, capability and platform boundaries.
 - [MULTI-DEVICE](architecture/MULTI-DEVICE.md): Saved-change streams, conditional reconciliation and conflict limits.
 - [COMPANIONS](architecture/COMPANIONS.md): Immutable host checkpoints, source authority, hashes/ranges, expiry and bounded manifest cache.

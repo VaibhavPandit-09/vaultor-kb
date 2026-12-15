@@ -21,6 +21,7 @@ mod m4_tests;
 #[cfg(test)]
 mod m5_tests;
 mod search;
+pub mod synced_library;
 pub mod transfers;
 pub mod worker;
 #[cfg(feature = "host")]
