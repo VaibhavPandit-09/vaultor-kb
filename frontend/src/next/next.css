@@ -454,10 +454,3 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 }
 .next-import-review>div { align-items:start; padding-inline:4px; }
 .next-import-choice select { min-width:0; }
-
-.next-sync-fixture{display:grid;gap:8px}
-.next-sync-fixture-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
-.next-sync-fixture-status{border-inline-start:2px solid var(--border);padding-inline-start:8px}
-.next-sync-fixture textarea,.next-sync-fixture select{background:var(--card);color:var(--foreground);border:1px solid var(--border);border-radius:6px;padding:6px}
-.next-sync-fixture textarea{width:100%;min-width:0;resize:vertical;font-family:monospace}
-.next-sync-fixture pre{white-space:pre-wrap;overflow-wrap:anywhere}

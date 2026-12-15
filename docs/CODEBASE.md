@@ -531,53 +531,9 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
-### 2026-12-15 — Add a Windows Synced Library lost-acknowledgement qualification seam
+### 2026-12-15 — Keep Library Trash keyboard focus after Restore
 
-A separately gated qualification binary can withhold one verified receipt for the pinned disposable repository, branch, path and parent. An empty marker prevents reuse across restart. Focused simulated HTTP checks cover rejection, invalid receipts, nonmatching targets and reconciliation after reopening the outbox. Ordinary builds and user Help are unaffected. [Qualification handoff](desktop/synced-library-qualification/LIVE-HANDOFF.md#windows-lost-acknowledgement-qualification).
-
-### 2026-12-15 — Edit and recover Windows Synced Library drafts
-
-Windows now uses the scoped SQLite cache and outbox from the Library Markdown source editor. Branch selection persists, local Save survives unplugged sessions, and only explicit Sync can publish. Conflict choices compare the reviewed snapshot and local operation before changing the queue. The [Synced Library contract](architecture/SYNCED-LIBRARY.md#durable-windows-editing-and-recovery) documents the raw-byte and native grant boundaries.
-
-### 2026-12-15 — Discover branches under the verified Synced Library grant
-
-Library setup verifies the configured private repository and shows its account, default and paginated branch choices. Windows exposes setup only with a complete native deployment pin. The [shared setup contract](architecture/SYNCED-LIBRARY.md#setup-contract-for-android) defines the read-only catalog and branch scope. The production editor and outbox remain disabled.
-
-### 2026-12-15 — Explain an incomplete Synced Library snapshot in Library
-
-The fixture reports a snapshot verification failure and keeps the last good cache and queued edits available. Next Help documents the Pull retry. The provider atomicity test, native error-mapping test and Library renderer test cover retention and feedback.
-
-### 2026-12-15 — Distinguish an interrupted Synced Library refresh from revocation
-
-The desktop fixture offers explicit reconnect after a lost refresh reply or unavailable stored grant. Cached notes and queued edits stay accessible; authorization alone does not publish them. The focused Rust authorization and bridge tests cover the reconnect state, handle invalidation and the queued draft. Next Help describes the distinction. See the [cross-device acceptance plan](architecture/SYNCED-LIBRARY.md#live-windows-and-android-acceptance).
-
-### 2026-12-15 — Add the Synced Library native device authorization boundary
-
-The native OAuth service validates the exact selected GitHub account, App, installation and private writable repository. It issues opaque session handles and rotates device-flow tokens in a separate current-user DPAPI vault on Windows. The [Synced Library fixture](architecture/SYNCED-LIBRARY.md) exercises the flow with simulated credentials. Cached notes and the outbox are independent from authorization. Sixteen focused Rust tests and one Library renderer test passed. Next Help records the simulated approval path.
-
-### 2026-12-15 — Exercise the GitHub adapter through the desktop fixture
-
-The Library fixture now connects a generated repository, selects a branch, and routes Pull and Sync through the real GitHub adapter with simulated HTTP replies. Disconnect and mock revocation keep cached Markdown and local edits. The mock entry point requires a dedicated qualification build feature. See the [desktop and native credential contracts](architecture/SYNCED-LIBRARY.md) and updated Next Help.
-
-### 2026-12-15 — Add the shared GitHub Synced Library provider
-
-The optional Rust adapter verifies pinned private GitHub tree and blob snapshots. A single-file write uses the exact expected branch head and retains the SQLite outbox on ambiguous outcomes. The [Synced Library contract](architecture/SYNCED-LIBRARY.md) covers the mock HTTP evidence and live qualification requirements. The desktop fixture and bundled Help still describe the local-only UI.
-
-### 2026-12-15 — Normalize the newly created workspace in the desktop sync fixture guard
-
-Installed Windows refused a fixture command using the active workspace's canonical snapshot path when startup had recorded that root before its directory existed. The fixture now canonicalizes the owner-controlled root after startup and still rejects a stale workspace or editor session. A focused Rust guard test covers the pre-creation root and a different workspace. Regular Library and Help behavior are unaffected.
-
-### 2026-12-15 — Wire the local Synced Library desktop fixture
-
-The experimental desktop Library can open a workspace-scoped synthetic provider with explicit Open, Save, Pull and Sync. It reports offline cache, protected edits and conflicts separately; production builds keep the fixture disabled. The [shared contract](architecture/SYNCED-LIBRARY.md) and Next Help describe the qualification boundary and status meanings. The focused Library renderer and real SQLite command bridge checks passed. Packaged Windows and Android remain unverified.
-
-### 2026-12-15 — Protect edits made during a Synced Library write
-
-The shared Synced Library Open and Save entry points keep newer bytes in a device-local protected draft while a predecessor is in flight. A pinned acknowledgment promotes the draft using the observed remote base. The provider entry point performs at most one expected-head commit per attempt. Four focused synthetic-client tests passed on Linux. Native UI, Help, managed notes and linked Markdown are unaffected. See the [Synced Library contract](architecture/SYNCED-LIBRARY.md).
-
-### 2026-12-15 — Add the shared Synced Library storage boundary
-
-The device-local Rust store atomically replaces a pinned Markdown snapshot and preserves queued edits separately. The [Synced Library contract](architecture/SYNCED-LIBRARY.md) records exact-base writes, conflict and replay behavior, provider and credential responsibilities, and work still needed before exposing the feature. Four focused Rust tests passed with bundled SQLite. The checkpoint has no app entry point or Help/catalogue impact.
+After Restore removes the focused row, Next returns focus to the remaining Trash list or its empty list container. The renderer regression drives the keyboard context menu and checks the empty-list fallback. Help describes this behavior. Lifecycle storage and feature availability are unchanged.
 
 ### 2026-12-07 — Keep background refresh attached to its workspace
 

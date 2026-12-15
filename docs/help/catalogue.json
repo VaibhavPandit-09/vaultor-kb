@@ -2120,7 +2120,6 @@
         "Review a managed note while live feedback is off, highlight the exact finding and apply an undoable suggestion",
         "Ignore a live writing finding in one note or add a spelling word to a personal or workspace dictionary",
         "Review competing saved and protected versions",
-        "Open a cached Synced Library note, save it locally, and explicitly sync or resolve a conflict on the original branch",
         "Browse thousands of notes and organize collection memberships",
         "Select a resource page with Ctrl Shift Space and Ctrl+A",
         "Organize notes from Library or a split editor using context menus and searchable destinations",
@@ -2237,7 +2236,6 @@
         }
       },
       "limitations": [
-        "The Synced Library fixture requires a disposable desktop qualification build. It uses simulated GitHub replies and preserves sample edits offline, on disconnect and on simulated loss of access.",
         "Windows Next workspaces are separate from Electron. Compatible Electron ZIP versions 1–8 have documented scope and evidence limits. Original Electron databases and linked ZIP versions 9–10 require the original application.",
         "Draft protection follows a debounced SQLite receipt; unsent edits are not crash durable.",
         "Android alpha.29 can pair with a compatible Next engineering host. QR, nearby discovery and manual CA-pinned pairing require owner approval and a workspace grant. Real Wi-Fi and physical-device acceptance are pending.",

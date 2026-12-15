@@ -1,7 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod preview;
-#[cfg(windows)]
-mod desktop_sync_setup;
 #[cfg(feature = "host")]
 mod desktop_host;
 #[cfg(windows)]
@@ -155,109 +153,6 @@ fn close_next(window: tauri::WebviewWindow, quit: bool, tray: tauri::State<'_, T
         return Ok(());
     }
     windows_shell::close_to_tray(&window)
-}
-
-#[cfg(windows)]
-#[derive(Default)]
-struct DesktopSyncSetup {
-    session: Arc<std::sync::Mutex<Option<desktop_sync_setup::Session>>>,
-    simulated_root: Option<std::path::PathBuf>,
-}
-
-#[tauri::command]
-fn synced_library_setup_available(app: tauri::AppHandle) -> bool {
-    #[cfg(windows)]
-    { app.state::<DesktopSyncSetup>().simulated_root.is_some() || desktop_sync_setup::trust(uuid::Uuid::nil()).is_some() }
-    #[cfg(not(windows))]
-    { let _ = app; false }
-}
-
-#[cfg(windows)]
-#[tauri::command]
-async fn synced_library_setup(
-    app: tauri::AppHandle,
-    workspace: String,
-    request: desktop_sync_setup::Request,
-    connection_handle: Option<uuid::Uuid>,
-    setup: tauri::State<'_, DesktopSyncSetup>,
-    owner: tauri::State<'_, DesktopOwner>,
-) -> Result<desktop_sync_setup::Response, String> {
-    let (identity, root) = owner.active_info();
-    let active_root = root.clone().ok_or("Open a workspace first.")?;
-    let workspace_id = identity.ok_or("Open a workspace first.")?;
-    let simulated_root = setup.simulated_root.clone();
-    let simulate = simulated_root.is_some();
-    let mut trust = desktop_sync_setup::trust(workspace_id);
-    #[cfg(feature = "synced-library-qualification")]
-    if simulate {
-        trust = Some(desktop_sync_setup::mock_trust(workspace_id));
-    }
-    let trust = trust.take().ok_or("Synced Library is unavailable for this installation.")?;
-    let vault = if let Some(root) = simulated_root {
-        root
-    } else {
-        app.path().app_data_dir().map_err(|_| "The Windows credential store is unavailable.")?
-            .join("synced-library")
-    };
-    #[cfg(feature = "synced-library-lost-ack-qualification")]
-    let lost_ack = desktop_sync_setup::lost_ack(&app.config().identifier, &active_root, &vault, &trust);
-    let setup = setup.session.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        if !active_root.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
-            return Err("The active workspace changed. Reopen Synced Library setup.".into());
-        }
-        let mut session = setup.lock().map_err(|_| "Synced Library setup is unavailable.")?;
-        if session.as_ref().is_none_or(|current| current.workspace != trust.workspace) {
-            *session = Some(desktop_sync_setup::Session::new(trust, &vault, simulate)?);
-        }
-        let session = session.as_mut().expect("setup initialized");
-        #[cfg(feature = "synced-library-lost-ack-qualification")]
-        { session.lost_ack = lost_ack; }
-        session.execute(request, connection_handle)
-    }).await.map_err(|_| "Synced Library setup is unavailable.")?;
-    if owner.active_info() != (identity, root) {
-        return Err("The active workspace changed. Reopen Synced Library setup.".into());
-    }
-    result
-}
-
-#[cfg(feature = "synced-library-qualification")]
-struct DesktopSyncFixture {
-    database: Option<std::path::PathBuf>,
-    bridge: Arc<std::sync::Mutex<vaultor_next::synced_library_fixture::Fixture>>,
-}
-
-#[tauri::command]
-fn synced_library_fixture_available(app: tauri::AppHandle) -> bool {
-    #[cfg(feature = "synced-library-qualification")]
-    { app.state::<DesktopSyncFixture>().database.is_some() }
-    #[cfg(not(feature = "synced-library-qualification"))]
-    { let _ = app; false }
-}
-
-#[cfg(feature = "synced-library-qualification")]
-#[tauri::command]
-async fn synced_library_fixture(
-    workspace: String,
-    request: vaultor_next::synced_library_fixture::Request,
-    connection_handle: Option<uuid::Uuid>,
-    fixture: tauri::State<'_, DesktopSyncFixture>,
-    owner: tauri::State<'_, DesktopOwner>,
-) -> Result<vaultor_next::synced_library_fixture::View, String> {
-    let database = fixture.database.clone().ok_or("The local sync fixture is disabled.")?;
-    let (identity, root) = owner.active_info();
-    let identity = identity.ok_or("Open a disposable workspace first.")?;
-    let active_root = root.clone().ok_or("Open a disposable workspace first.")?;
-    let bridge = fixture.bridge.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        vaultor_next::synced_library_fixture::require_workspace(&active_root, &workspace)?;
-        bridge.lock().map_err(|_| "The local sync fixture is unavailable.")?
-            .execute(&database, identity, request, connection_handle)
-    }).await.map_err(|_| "The local sync fixture is unavailable.")?;
-    if owner.active_info() != (Some(identity), root) {
-        return Err("The active workspace changed. Reopen the sync fixture.".into());
-    }
-    result
 }
 
 #[tauri::command]
@@ -845,30 +740,6 @@ fn main() {
                 .as_ref()
                 .and_then(|path| std::path::Path::new(path).parent())
                 .unwrap_or(&data);
-            #[cfg(windows)]
-            app.manage(DesktopSyncSetup {
-                session: Arc::default(),
-                simulated_root: {
-                    #[cfg(feature = "synced-library-qualification")]
-                    {
-                        (override_root.as_ref().is_some_and(|path| std::path::Path::new(path).is_absolute())
-                            && std::env::var("VAULTOR_NEXT_SYNC_EDITOR_TEST").is_ok_and(|value| value == "1"))
-                            .then(|| profile_root.join("synced-library-editor-qualification"))
-                    }
-                    #[cfg(not(feature = "synced-library-qualification"))]
-                    { None }
-                },
-            });
-            #[cfg(feature = "synced-library-qualification")]
-            {
-                let fixture_database = (override_root.as_ref().is_some_and(|path| std::path::Path::new(path).is_absolute())
-                    && std::env::var("VAULTOR_NEXT_SYNC_FIXTURE").is_ok_and(|value| value == "1"))
-                    .then(|| profile_root.join("synced-library-github-fixture.sqlite"));
-                app.manage(DesktopSyncFixture {
-                    database: fixture_database,
-                    bridge: Arc::default(),
-                });
-            }
             let access_dir = profile_root.join("host-access");
             let pool = Arc::new(OwnerPool::new());
             #[cfg(feature = "host")]
@@ -1020,12 +891,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace,
-            synced_library_setup_available,
-            #[cfg(windows)]
-            synced_library_setup,
-            synced_library_fixture_available,
-            #[cfg(feature = "synced-library-qualification")]
-            synced_library_fixture,
             #[cfg(feature = "host")]
             desktop_host::hosting,
             transfer,

@@ -21,17 +21,6 @@ mod m4_tests;
 #[cfg(test)]
 mod m5_tests;
 mod search;
-pub mod synced_library;
-#[cfg(feature = "desktop")]
-pub mod desktop_sync_notes;
-#[cfg(feature = "github-sync")]
-pub mod synced_library_github;
-#[cfg(feature = "github-sync")]
-pub mod synced_library_auth;
-#[cfg(any(feature = "synced-library-qualification", all(test, feature = "github-sync")))]
-pub mod synced_library_fixture;
-#[cfg(any(feature = "synced-library-qualification", all(test, feature = "github-sync")))]
-pub mod synced_library_fixture_auth;
 pub mod transfers;
 pub mod worker;
 #[cfg(feature = "host")]
