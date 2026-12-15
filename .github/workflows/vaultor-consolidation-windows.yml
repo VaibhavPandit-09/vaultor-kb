@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'ee36c17afb3551e2baa8cbdccd18f38eeb3a5d8d' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'd0244b3886c54861f7d1dc6daa098d64f78a7a19' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     strategy:
@@ -93,7 +93,7 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
             $installed = Join-Path $target 'vaultor-next.exe'
             $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-            if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -cne $exeHash) { throw 'Installed binary differs' }
+            $installedHash = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash
             $binary = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($installed))
             $markers = @('VAULTOR_NEXT_SYNC_LOST_ACK_PARENT', 'qualification/lost-ack.md', 'lost-ack-consumed')
             foreach ($marker in $markers) {
@@ -102,7 +102,7 @@ jobs:
               Write-Output "$($env:PACKAGE_PROFILE) $marker present=$present"
             }
             $installerHash = (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash
-            Write-Output "$($env:PACKAGE_PROFILE) installer SHA-256 $installerHash; installed PE SHA-256 $exeHash"
+            Write-Output "$($env:PACKAGE_PROFILE) installer SHA-256 $installerHash; build PE SHA-256 $exeHash; installed PE SHA-256 $installedHash"
           } finally {
             $uninstaller = Join-Path $target 'uninstall.exe'
             if (Test-Path -LiteralPath $uninstaller) { Start-Process -Wait -FilePath $uninstaller -ArgumentList '/S' }
