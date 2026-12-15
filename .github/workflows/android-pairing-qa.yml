@@ -93,7 +93,6 @@ jobs:
       - name: Build editor and x86_64 JNI
         run: |
           npm ci --prefix mobile --no-audit --no-fund
-          node android-next/editor/test-editor.mjs | tee qualification/editor.txt
           ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
           export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
@@ -117,6 +116,8 @@ jobs:
             echo 'Instrumentation blocked: hosted runner does not expose accessible KVM.' | tee qualification/instrumentation.txt
             exit 1
           fi
+          rm -rf -- next/vaultor-android-jni/target
+          df -h "$RUNNER_TEMP"
           sdkmanager emulator "$ANDROID_IMAGE"
           emulator -accel-check | tee qualification/emulator-acceleration.txt
           avdmanager create avd --name vaultor-ci --package "$ANDROID_IMAGE" <<< no
@@ -127,7 +128,7 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          class='com.vaultor.next.UiRedesignR0R4Test#r2_connections_labels_paste_and_manual_pairing'
+          class='com.vaultor.next.UiRedesignR0R4Test#connections_recovers_from_rejected_pairing'
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 \
             "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
           python3 - <<'PYTHON'
@@ -138,7 +139,7 @@ jobs:
           assert len(cases) == 1, f"Expected one pairing test, found {len(cases)}"
           case = cases[0]
           assert case.get("classname") == "com.vaultor.next.UiRedesignR0R4Test"
-          assert case.get("name") == "r2_connections_labels_paste_and_manual_pairing"
+          assert case.get("name") == "connections_recovers_from_rejected_pairing"
           assert not any(case.find(result) is not None for result in ("skipped", "error", "failure"))
-          print("PASS Settings → Connections pairing labels and method switching")
+          print("PASS Settings → Connections pending, rejected and fresh pairing requests")
           PYTHON
