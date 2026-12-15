@@ -90,9 +90,9 @@ def main(apk):
     assert ambiguous[0]["notes"]["plan.md"].encode() == edit
     assert ambiguous[0]["notes"]["checklist.md"] == original[0]["notes"]["checklist.md"]
     assert ambiguous[1:] == pending[1:]
-    click("Simulate reconnect")
+    # This reply is ambiguous, while the connection remains online. The next
+    # explicit Sync must pull and acknowledge the already applied operation.
     wait_for("text", "Online")
-    assert state() == ambiguous
     click("Sync sample")
     wait_for("text", "Sync confirmed")
     confirmed = state()
