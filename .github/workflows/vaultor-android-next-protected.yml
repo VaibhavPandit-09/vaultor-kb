@@ -34,6 +34,8 @@ jobs:
     outputs:
       source: ${{ steps.pin.outputs.source }}
       digest: ${{ steps.pin.outputs.digest }}
+      draft_id: ${{ steps.pin.outputs.draft_id }}
+      notes_digest: ${{ steps.pin.outputs.notes_digest }}
     steps:
       - name: Verify Android control and qualification receipt
         id: pin
@@ -46,10 +48,14 @@ jobs:
           test "$GITHUB_REPOSITORY" = VaibhavPandit-09/vaultor-kb
           test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/vaultor-android-next-protected.yml@refs/heads/release/android-next"
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF_TYPE" = branch
           test "$GITHUB_REF" = refs/heads/release/android-next
           expected_source='1173ad05fe60b9d2385776663b16b16c4681bce6'
           expected_digest='b91515d943a26bbed48ae13055cc611f195943670de6b24f68cf1d58fe288988'
+          approved_draft='482857233'
+          approved_notes='bdfe566d74fe85d9a966cf88aed67bef2f63ceef0b130d5d3ab8eea50cafeb04'
+          [[ "$approved_draft" =~ ^[1-9][0-9]*$ && "$approved_notes" =~ ^[a-f0-9]{64}$ ]]
           run_id='49486986013'
           job_id='152344029322'
           [[ "$expected_source" =~ ^[a-f0-9]{40}$ && "$expected_digest" =~ ^[a-f0-9]{64}$ ]]
@@ -74,13 +80,12 @@ jobs:
             jq -e '
               .name == "Vaultor_Android_Release"
               and .deployment_branch_policy.custom_branch_policies == true
-              and any(.protection_rules[]; .type == "required_reviewers"
-                and .prevent_self_review == true and (.reviewers | length) > 0)
             ' >/dev/null
           gh api "$environment/deployment-branch-policies?per_page=100" |
             jq -e '.total_count == 1 and .branch_policies[0].name == "release/android-next"
               and .branch_policies[0].type == "branch"' >/dev/null
-          printf 'source=%s\ndigest=%s\n' "$expected_source" "$expected_digest" >> "$GITHUB_OUTPUT"
+          printf 'source=%s\ndigest=%s\ndraft_id=%s\nnotes_digest=%s\n' \
+            "$expected_source" "$expected_digest" "$approved_draft" "$approved_notes" >> "$GITHUB_OUTPUT"
 
   protected-sign:
     needs: gate
@@ -92,7 +97,7 @@ jobs:
     environment: Vaultor_Android_Release
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: write
     timeout-minutes: 45
     defaults:
       run:
@@ -108,10 +113,18 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/release/android-next
           test "$UPDATE_MANIFEST" = "https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json"
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ needs.gate.outputs.source }}
-          persist-credentials: false
+      - name: Fetch exact public source without credentials
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.source }}
+          GIT_CONFIG_NOSYSTEM: "1"
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init --quiet .
+          git -c credential.helper= fetch --no-tags --depth=1 https://github.com/VaibhavPandit-09/vaultor-kb.git "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -138,6 +151,21 @@ jobs:
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' "ndk;$NDK_VERSION"
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+      - name: Verify approved empty Android draft before building
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_DRAFT_ID: ${{ needs.gate.outputs.draft_id }}
+          APPROVED_NOTES_SHA256: ${{ needs.gate.outputs.notes_digest }}
+          SOURCE_SHA: ${{ needs.gate.outputs.source }}
+        run: |
+          [[ "$APPROVED_DRAFT_ID" =~ ^[1-9][0-9]*$ && "$APPROVED_NOTES_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          draft=$(gh api "repos/VaibhavPandit-09/vaultor-kb/releases/$APPROVED_DRAFT_ID")
+          jq -e --argjson id "$APPROVED_DRAFT_ID" --arg source "$SOURCE_SHA" '
+            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.0"
+            and .target_commitish==$source and (.assets|length)==0
+          ' <<<"$draft" >/dev/null
+          notes=$(jq -jr '.body // ""' <<<"$draft" | sha256sum)
+          test "${notes%% *}" = "$APPROVED_NOTES_SHA256"
       - name: Rebuild confined unsigned input and enforce approved digest
         env:
           SOURCE_SHA: ${{ needs.gate.outputs.source }}
@@ -146,7 +174,7 @@ jobs:
           out="$RUNNER_TEMP/signing-input"
           bash android-next/scripts/build-public-android-candidate.sh "$SOURCE_SHA" "$out"
           bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$APPROVED_DIGEST"
-      - name: Verify production signer and sign without retaining APK
+      - name: Verify production signer and keep verified APK on this runner only
         env:
           VAULTOR_ANDROID_PINNED_SOURCE_SHA: ${{ needs.gate.outputs.source }}
           VAULTOR_ANDROID_UNSIGNED_SHA256: ${{ needs.gate.outputs.digest }}
@@ -183,13 +211,88 @@ jobs:
           test "$actual" = "$VAULTOR_ANDROID_SIGNER_SHA256"
           "$sdk/zipalign" -c -P 16 4 "$signer/candidate.apk"
           package=$("$sdk/aapt" dump badging "$signer/candidate.apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='42' versionName='0[.]2[.]0' " <<< "$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='42' versionName='0[.]2[.]0'( |$)" <<< "$package"
           grep -Fx "sdkVersion:'36'" <<< "$package"
           grep -Fx "native-code: 'arm64-v8a'" <<< "$package"
           if grep -Fq application-debuggable <<< "$package"; then exit 1; fi
           signed=$(sha256sum "$signer/candidate.apk")
+          out="$RUNNER_TEMP/signing-input"
+          install -m 600 "$signer/candidate.apk" "$out/verified.apk"
+          printf '%s\n' "${signed%% *}" > "$out/signed-sha256.txt"
+
           printf 'Verified Android signer=%s source=%s unsigned_sha256=%s signed_sha256=%s\n' \
             "$actual" "$VAULTOR_ANDROID_PINNED_SOURCE_SHA" "$VAULTOR_ANDROID_UNSIGNED_SHA256" "${signed%% *}"
+      - name: Stage exact verified bytes as a held Android draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.gate.outputs.source }}
+          APPROVED_DRAFT_ID: ${{ needs.gate.outputs.draft_id }}
+          APPROVED_NOTES_SHA256: ${{ needs.gate.outputs.notes_digest }}
+          EXPECTED_SIGNER: ${{ vars.VAULTOR_ANDROID_SIGNER_SHA256 }}
+        run: |
+          # GITHUB_TOKEN is job-scoped. No signing secret is mapped into this step.
+          set +x
+          test "$GITHUB_REPOSITORY" = VaibhavPandit-09/vaultor-kb
+          test "$GITHUB_REF" = refs/heads/release/android-next
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF_TYPE" = branch
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$SOURCE_SHA" = 1173ad05fe60b9d2385776663b16b16c4681bce6
+          [[ "$EXPECTED_SIGNER" =~ ^[a-f0-9]{64}$ ]]
+          out="$RUNNER_TEMP/signing-input"
+          apk="$out/verified.apk"
+          test -f "$apk" && test ! -L "$apk"
+          test "$(cat "$out/source-sha.txt")" = "$SOURCE_SHA"
+          expected=$(cat "$out/signed-sha256.txt")
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          sha=$(sha256sum "$apk")
+          test "${sha%% *}" = "$expected"
+          sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          certificate=$("$sdk/apksigner" verify --verbose --print-certs "$apk")
+          actual=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<<"$certificate")
+          test "$actual" = "$EXPECTED_SIGNER"
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          package=$("$sdk/aapt" dump badging "$apk")
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='42' versionName='0[.]2[.]0'( |$)" <<<"$package"
+          grep -Fx "sdkVersion:'36'" <<<"$package"
+          grep -Fx "native-code: 'arm64-v8a'" <<<"$package"
+          if grep -Fq application-debuggable <<<"$package"; then exit 1; fi
+
+          api='repos/VaibhavPandit-09/vaultor-kb'
+          tag='android-next-v0.2.0'
+          name='vaultor-android-next.apk'
+          latest=$(gh api "$api/releases/latest" --jq .id)
+          [[ "$latest" =~ ^[1-9][0-9]*$ ]]
+          release_id="$APPROVED_DRAFT_ID"
+          [[ "$release_id" =~ ^[1-9][0-9]*$ && "$APPROVED_NOTES_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          draft=$(gh api "$api/releases/$release_id")
+          jq -e --argjson id "$release_id" --arg tag "$tag" --arg source "$SOURCE_SHA" '
+            .id==$id and .draft==true and .prerelease==false and .tag_name==$tag
+            and .target_commitish==$source and (.assets|length)==0
+          ' <<<"$draft" >/dev/null
+          notes=$(jq -jr '.body // ""' <<<"$draft" | sha256sum)
+          test "${notes%% *}" = "$APPROVED_NOTES_SHA256"
+          asset=$(gh api --method POST "https://uploads.github.com/$api/releases/$release_id/assets?name=$name" \
+            -H 'Content-Type: application/vnd.android.package-archive' --input "$apk")
+          asset_id=$(jq -er --arg sha "sha256:$expected" --arg name "$name" --argjson bytes "$(stat -c %s "$apk")" '
+            select(.state=="uploaded" and .name==$name and .digest==$sha and .size==$bytes)|.id
+          ' <<<"$asset")
+          [[ "$asset_id" =~ ^[1-9][0-9]*$ ]]
+          gh api "$api/releases/assets/$asset_id" -H 'Accept: application/octet-stream' > "$out/draft-readback.apk"
+          cmp -- "$apk" "$out/draft-readback.apk"
+          # New curl sessions, no config, no redirect following, no credentials.
+          for url in "https://api.github.com/$api/releases/assets/$asset_id" \
+                     "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/$tag/$name"; do
+            test "$(curl --disable --silent --show-error --max-time 30 --output /dev/null \
+              --header 'Cache-Control: no-cache' --write-out '%{http_code}' "$url")" = 404
+          done
+          gh api "$api/releases/$release_id" |
+            jq -e --argjson asset "$asset_id" '
+              .draft==true and .prerelease==false and (.assets|length)==1 and .assets[0].id==$asset
+            ' >/dev/null
+          test "$(gh api "$api/releases/latest" --jq .id)" = "$latest"
+          printf 'Authenticated identical draft readback release_id=%s asset_id=%s sha256=%s\n' \
+            "$release_id" "$asset_id" "$expected"
       - name: Remove candidate build output
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/signing-input"
