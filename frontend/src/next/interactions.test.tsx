@@ -897,12 +897,14 @@ it('searches active notes from Trash and finds a restored note again',async()=>{
  expect(screen.queryByRole('button',{name:'Note 2'})).toBeNull();
  openTrash();
  const row=await screen.findByRole('button',{name:'Note 2'});
- fireEvent.contextMenu(row);
+ row.focus();
+ fireEvent.keyDown(row,{key:'ContextMenu'});
  fireEvent.click(await screen.findByRole('menuitem',{name:'Restore resources'}));
  const review=await screen.findByRole('dialog',{name:'Restore resources'});
  expect(trashed).toBe(true);
  fireEvent.click(within(review).getByRole('button',{name:'Confirm'}));
  await waitFor(()=>expect(screen.queryByRole('button',{name:'Note 2'})).toBeNull());
+ await waitFor(()=>expect(document.activeElement?.matches('[data-list-focus]')).toBe(true));
  workspaceSearch();
  fireEvent.change(screen.getByRole('searchbox',{name:'Search items'}),{target:{value:'Note 2'}});
  fireEvent.click(await screen.findByRole('button',{name:'Note 2'}));
