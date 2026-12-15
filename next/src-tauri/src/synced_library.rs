@@ -20,6 +20,7 @@ pub enum Error {
     NoSnapshot,
     SnapshotChanged,
     PendingEdit,
+    StaleEditor,
 }
 
 impl From<rusqlite::Error> for Error {
@@ -52,6 +53,7 @@ pub struct QueuedEdit {
     pub base_commit: String,
     pub base_blob: Option<String>,
     pub markdown: Vec<u8>,
+    write_planned: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -71,9 +73,89 @@ pub enum Plan {
     Conflict(Conflict),
 }
 
+/// Editable bytes and the opaque revision the editor must return when saving.
+pub struct EditorNote {
+    path: String,
+    origin: EditorOrigin,
+    pub markdown: Option<Vec<u8>>,
+}
+
+enum EditorOrigin {
+    Saved(SnapshotVersion),
+    Local(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LocalSave {
+    Unchanged,
+    Queued,
+    Protected,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Repository {
+    pub provider: String,
+    pub id: String,
+    pub branch: String,
+}
+
+pub struct SnapshotNote {
+    pub path: String,
+    pub blob: String,
+    pub markdown: Vec<u8>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Publish {
+    Applied,
+    HeadChanged,
+    OutcomeUnknown,
+}
+
+/// The adapter owns authorization, object validation and bounds. The only write operation
+/// is an atomic compare-and-commit against the specified repository, branch and head.
+pub trait Provider {
+    type Error;
+
+    fn head(&mut self, repository: &Repository) -> Result<String, Self::Error>;
+    fn notes_at(
+        &mut self,
+        repository: &Repository,
+        commit: &str,
+    ) -> Result<Vec<SnapshotNote>, Self::Error>;
+    fn compare_and_commit(
+        &mut self,
+        repository: &Repository,
+        expected_head: &str,
+        path: &str,
+        markdown: &[u8],
+    ) -> Result<Publish, Self::Error>;
+}
+
+#[derive(Debug)]
+pub enum SyncError<E> {
+    Local(Error),
+    Provider(E),
+}
+
+impl<E> From<Error> for SyncError<E> {
+    fn from(error: Error) -> Self {
+        Self::Local(error)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SyncStatus {
+    Idle,
+    Confirmed,
+    RefreshRequired,
+    Conflict(Conflict),
+}
+
 pub struct Library<'db> {
     db: &'db mut Connection,
     scope_id: i64,
+    repository: Repository,
 }
 
 impl<'db> Library<'db> {
@@ -106,6 +188,15 @@ impl<'db> Library<'db> {
                 base_commit TEXT NOT NULL, base_blob TEXT, markdown BLOB NOT NULL,
                 write_planned INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (library_id, path)
+            );
+            CREATE TABLE IF NOT EXISTS sync_library_drafts (
+                library_id INTEGER NOT NULL, path TEXT NOT NULL, operation TEXT NOT NULL,
+                predecessor TEXT NOT NULL, markdown BLOB NOT NULL,
+                PRIMARY KEY (library_id, path)
+            );
+            CREATE TABLE IF NOT EXISTS sync_library_acknowledged (
+                library_id INTEGER NOT NULL, path TEXT NOT NULL, operation TEXT NOT NULL,
+                commit_id TEXT NOT NULL, blob TEXT NOT NULL, PRIMARY KEY (library_id, path)
             );",
         )?;
         let identity = params![workspace, provider, repository_id, branch];
@@ -121,7 +212,76 @@ impl<'db> Library<'db> {
             identity,
             |row| row.get(0),
         )?;
-        Ok(Self { db, scope_id })
+        Ok(Self {
+            db,
+            scope_id,
+            repository: Repository {
+                provider: provider.into(),
+                id: repository_id.into(),
+                branch: branch.into(),
+            },
+        })
+    }
+
+    /// Pull a complete pinned inventory. Network I/O happens outside SQLite transactions.
+    pub fn pull<P: Provider>(&mut self, provider: &mut P) -> Result<(), SyncError<P::Error>> {
+        let previous = self.snapshot_version()?;
+        let commit = provider
+            .head(&self.repository)
+            .map_err(SyncError::Provider)?;
+        if previous
+            .as_ref()
+            .is_some_and(|base| base.commit() == commit)
+        {
+            // Check the generation even when the head appears unchanged.
+            self.replace_snapshot(previous.as_ref(), &commit, &[])?;
+            return Ok(());
+        }
+        let inventory = provider
+            .notes_at(&self.repository, &commit)
+            .map_err(SyncError::Provider)?;
+        let notes: Vec<_> = inventory
+            .iter()
+            .map(|note| RemoteNote {
+                path: &note.path,
+                blob: &note.blob,
+                markdown: &note.markdown,
+            })
+            .collect();
+        self.replace_snapshot(previous.as_ref(), &commit, &notes)?;
+        Ok(())
+    }
+
+    /// Attempt one write for a path. A head rejection or unknown outcome ends this attempt
+    /// without further writes. The next attempt must pull and plan again.
+    pub fn sync_once<P: Provider>(
+        &mut self,
+        provider: &mut P,
+        path: &str,
+    ) -> Result<SyncStatus, SyncError<P::Error>> {
+        validate_path(path)?;
+        self.pull(provider)?;
+        let Some((edit, plan)) = self.plan(path)? else {
+            return Ok(SyncStatus::Idle);
+        };
+        match plan {
+            Plan::Conflict(reason) => return Ok(SyncStatus::Conflict(reason)),
+            Plan::AlreadyPresent => {}
+            Plan::Write { expected_head } => {
+                let reply = provider
+                    .compare_and_commit(&self.repository, &expected_head, path, &edit.markdown)
+                    .map_err(SyncError::Provider)?;
+                if reply != Publish::Applied {
+                    return Ok(SyncStatus::RefreshRequired);
+                }
+                self.pull(provider)?;
+            }
+        }
+        if self.acknowledge(path, &edit.operation)? {
+            Ok(SyncStatus::Confirmed)
+        } else {
+            Ok(SyncStatus::RefreshRequired)
+        }
     }
 
     pub fn snapshot_version(&self) -> Result<Option<SnapshotVersion>, Error> {
@@ -178,6 +338,111 @@ impl<'db> Library<'db> {
         let snapshot = version(&tx, self.scope_id)?.ok_or(Error::NoSnapshot)?;
         let markdown = note(&tx, self.scope_id, path)?.map(|(_, markdown)| markdown);
         Ok((snapshot, markdown))
+    }
+
+    /// Open the latest protected or queued bytes before falling back to the saved snapshot.
+    pub fn open_editor(&mut self, path: &str) -> Result<EditorNote, Error> {
+        validate_path(path)?;
+        let tx = self.db.transaction()?;
+        let (origin, markdown) = if let Some(draft) = draft(&tx, self.scope_id, path)? {
+            (EditorOrigin::Local(draft.operation), Some(draft.markdown))
+        } else if let Some(edit) = queued(&tx, self.scope_id, path)? {
+            (EditorOrigin::Local(edit.operation), Some(edit.markdown))
+        } else {
+            let base = version(&tx, self.scope_id)?.ok_or(Error::NoSnapshot)?;
+            let remote = note(&tx, self.scope_id, path)?;
+            (EditorOrigin::Saved(base), remote.map(|(_, bytes)| bytes))
+        };
+        Ok(EditorNote {
+            path: path.into(),
+            origin,
+            markdown,
+        })
+    }
+
+    /// Persist an explicit Save and advance the editor's token only after SQLite commits.
+    /// If the previous write might already be on the server, save a separate protected draft.
+    pub fn save_editor(
+        &mut self,
+        editor: &mut EditorNote,
+        markdown: &[u8],
+    ) -> Result<LocalSave, Error> {
+        validate_markdown(markdown)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let scope = self.scope_id;
+        let path = &editor.path;
+        let pending = queued(&tx, scope, path)?;
+        let protected = draft(&tx, scope, path)?;
+        let operation = Uuid::new_v4().to_string();
+        let outcome = match (&editor.origin, pending, protected) {
+            (EditorOrigin::Local(id), Some(edit), Some(draft)) if *id == draft.operation => {
+                if draft.markdown == markdown {
+                    return Ok(LocalSave::Unchanged);
+                }
+                protect(&tx, scope, path, &operation, &edit.operation, markdown)?;
+                LocalSave::Protected
+            }
+            (EditorOrigin::Local(id), Some(edit), None) if *id == edit.operation => {
+                if edit.markdown == markdown {
+                    return Ok(LocalSave::Unchanged);
+                }
+                if edit.write_planned {
+                    protect(&tx, scope, path, &operation, &edit.operation, markdown)?;
+                    LocalSave::Protected
+                } else {
+                    tx.execute(
+                        "UPDATE sync_library_outbox SET operation = ?1, markdown = ?2
+                         WHERE library_id = ?3 AND path = ?4",
+                        params![operation, markdown, scope, path],
+                    )?;
+                    LocalSave::Queued
+                }
+            }
+            (EditorOrigin::Local(id), None, None) => {
+                // A completed response may arrive before Save. Use the acknowledged content's
+                // revision as the base, even if a later pull changed or removed the remote note.
+                let (commit, blob): (String, String) = tx
+                    .query_row(
+                        "SELECT commit_id, blob FROM sync_library_acknowledged
+                     WHERE library_id = ?1 AND path = ?2 AND operation = ?3",
+                        params![scope, path, id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?
+                    .ok_or(Error::StaleEditor)?;
+                if editor.markdown.as_deref() == Some(markdown) {
+                    return Ok(LocalSave::Unchanged);
+                }
+                queue(&tx, scope, path, &operation, &commit, Some(&blob), markdown)?;
+                LocalSave::Queued
+            }
+            (EditorOrigin::Saved(base), None, None) => {
+                if version(&tx, scope)?.as_ref() != Some(base) {
+                    return Err(Error::StaleEditor);
+                }
+                let remote = note(&tx, scope, path)?;
+                if remote.as_ref().is_some_and(|(_, bytes)| bytes == markdown) {
+                    return Ok(LocalSave::Unchanged);
+                }
+                queue(
+                    &tx,
+                    scope,
+                    path,
+                    &operation,
+                    &base.commit,
+                    remote.as_ref().map(|(blob, _)| blob.as_str()),
+                    markdown,
+                )?;
+                LocalSave::Queued
+            }
+            _ => return Err(Error::StaleEditor),
+        };
+        tx.commit()?;
+        editor.origin = EditorOrigin::Local(operation);
+        editor.markdown = Some(markdown.to_vec());
+        Ok(outcome)
     }
 
     pub fn pending_paths(&self) -> Result<Vec<String>, Error> {
@@ -238,18 +503,14 @@ impl<'db> Library<'db> {
             return Ok(None);
         }
         let operation = Uuid::new_v4().to_string();
-        tx.execute(
-            "INSERT INTO sync_library_outbox
-             (library_id, path, operation, base_commit, base_blob, markdown)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                self.scope_id,
-                path,
-                operation,
-                base.commit,
-                existing.map(|(blob, _)| blob),
-                markdown
-            ],
+        queue(
+            &tx,
+            self.scope_id,
+            path,
+            &operation,
+            &base.commit,
+            existing.as_ref().map(|(blob, _)| blob.as_str()),
+            markdown,
         )?;
         tx.commit()?;
         Ok(Some(operation))
@@ -296,16 +557,52 @@ impl<'db> Library<'db> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let removed = tx.execute(
-            "DELETE FROM sync_library_outbox
-             WHERE library_id = ?1 AND path = ?2 AND operation = ?3
-             AND EXISTS (SELECT 1 FROM sync_library_notes AS note
-                 WHERE note.library_id = ?1 AND note.path = ?2
-                 AND note.markdown = sync_library_outbox.markdown)",
-            params![self.scope_id, path, operation],
+        let scope = self.scope_id;
+        let Some(edit) = queued(&tx, scope, path)? else {
+            return Ok(false);
+        };
+        let Some((blob, bytes)) = note(&tx, scope, path)? else {
+            return Ok(false);
+        };
+        if edit.operation != operation || edit.markdown != bytes {
+            return Ok(false);
+        }
+        let base = version(&tx, scope)?.ok_or(Error::NoSnapshot)?;
+        let protected = draft(&tx, scope, path)?;
+        if protected
+            .as_ref()
+            .is_some_and(|draft| draft.predecessor != operation)
+        {
+            return Err(Error::StaleEditor);
+        }
+        tx.execute(
+            "DELETE FROM sync_library_outbox WHERE library_id = ?1 AND path = ?2",
+            params![scope, path],
         )?;
+        tx.execute(
+            "INSERT INTO sync_library_acknowledged (library_id, path, operation, commit_id, blob)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (library_id, path) DO UPDATE SET
+             operation = excluded.operation, commit_id = excluded.commit_id, blob = excluded.blob",
+            params![scope, path, operation, base.commit, blob],
+        )?;
+        if let Some(draft) = protected {
+            queue(
+                &tx,
+                scope,
+                path,
+                &draft.operation,
+                &base.commit,
+                Some(&blob),
+                &draft.markdown,
+            )?;
+            tx.execute(
+                "DELETE FROM sync_library_drafts WHERE library_id = ?1 AND path = ?2",
+                params![scope, path],
+            )?;
+        }
         tx.commit()?;
-        Ok(removed == 1)
+        Ok(true)
     }
 }
 
@@ -337,7 +634,7 @@ fn note(db: &Connection, scope: i64, path: &str) -> Result<Option<(String, Vec<u
 fn queued(db: &Connection, scope: i64, path: &str) -> Result<Option<QueuedEdit>, Error> {
     Ok(db
         .query_row(
-            "SELECT operation, base_commit, base_blob, markdown FROM sync_library_outbox
+            "SELECT operation, base_commit, base_blob, markdown, write_planned FROM sync_library_outbox
          WHERE library_id = ?1 AND path = ?2",
             params![scope, path],
             |row| {
@@ -347,10 +644,69 @@ fn queued(db: &Connection, scope: i64, path: &str) -> Result<Option<QueuedEdit>,
                     base_commit: row.get(1)?,
                     base_blob: row.get(2)?,
                     markdown: row.get(3)?,
+                    write_planned: row.get(4)?,
                 })
             },
         )
         .optional()?)
+}
+
+fn queue(
+    db: &Connection,
+    scope: i64,
+    path: &str,
+    operation: &str,
+    commit: &str,
+    blob: Option<&str>,
+    markdown: &[u8],
+) -> Result<(), Error> {
+    db.execute(
+        "INSERT INTO sync_library_outbox (library_id, path, operation, base_commit, base_blob, markdown)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![scope, path, operation, commit, blob, markdown],
+    )?;
+    Ok(())
+}
+
+struct ProtectedDraft {
+    operation: String,
+    predecessor: String,
+    markdown: Vec<u8>,
+}
+
+fn draft(db: &Connection, scope: i64, path: &str) -> Result<Option<ProtectedDraft>, Error> {
+    Ok(db
+        .query_row(
+            "SELECT operation, predecessor, markdown FROM sync_library_drafts
+         WHERE library_id = ?1 AND path = ?2",
+            params![scope, path],
+            |row| {
+                Ok(ProtectedDraft {
+                    operation: row.get(0)?,
+                    predecessor: row.get(1)?,
+                    markdown: row.get(2)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+fn protect(
+    db: &Connection,
+    scope: i64,
+    path: &str,
+    operation: &str,
+    predecessor: &str,
+    markdown: &[u8],
+) -> Result<(), Error> {
+    db.execute(
+        "INSERT INTO sync_library_drafts (library_id, path, operation, predecessor, markdown)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (library_id, path) DO UPDATE SET
+         operation = excluded.operation, markdown = excluded.markdown",
+        params![scope, path, operation, predecessor, markdown],
+    )?;
+    Ok(())
 }
 
 fn validate_revision(value: &str) -> Result<(), Error> {
@@ -615,3 +971,7 @@ mod tests {
         assert_eq!(source.pending_paths().unwrap(), [PATH]);
     }
 }
+
+#[cfg(test)]
+#[path = "synced_library_client_tests.rs"]
+mod client_tests;

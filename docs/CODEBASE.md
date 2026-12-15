@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Protect edits made during a Synced Library write
+
+The shared Synced Library Open and Save entry points keep newer bytes in a device-local protected draft while a predecessor is in flight. A pinned acknowledgment promotes the draft using the observed remote base. The provider entry point performs at most one expected-head commit per attempt. Four focused synthetic-client tests passed on Linux. Native UI, Help, managed notes and linked Markdown are unaffected. See the [Synced Library contract](architecture/SYNCED-LIBRARY.md).
+
 ### 2026-12-15 — Add the shared Synced Library storage boundary
 
 The device-local Rust store atomically replaces a pinned Markdown snapshot and preserves queued edits separately. The [Synced Library contract](architecture/SYNCED-LIBRARY.md) records exact-base writes, conflict and replay behavior, provider and credential responsibilities, and work still needed before exposing the feature. Four focused Rust tests passed with bundled SQLite. The checkpoint has no app entry point or Help/catalogue impact.
