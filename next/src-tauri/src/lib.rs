@@ -22,7 +22,7 @@ mod m4_tests;
 mod m5_tests;
 mod search;
 pub mod synced_library;
-#[cfg(any(feature = "desktop", test))]
+#[cfg(any(feature = "desktop", feature = "synced-library-fixture", test))]
 pub mod synced_library_fixture;
 pub mod transfers;
 pub mod worker;

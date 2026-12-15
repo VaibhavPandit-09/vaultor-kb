@@ -120,6 +120,8 @@ import com.vaultor.next.ui.screens.HighlightsScreen
 import com.vaultor.next.ui.screens.HomeScreen
 import com.vaultor.next.ui.screens.HostConnectScreen
 import com.vaultor.next.ui.screens.LibraryScreen
+import com.vaultor.next.BuildConfig
+import com.vaultor.next.ui.screens.SyncedLibraryFixtureScreen
 import com.vaultor.next.ui.screens.LinkedMarkdownScreen
 import com.vaultor.next.ui.screens.NoteEditorScreen
 import com.vaultor.next.ui.screens.OfflineSyncScreen
@@ -153,6 +155,7 @@ sealed interface AppRoute {
     data class ConflictReview(val op: PendingSyncOp) : AppRoute
     data object AndroidHost : AppRoute
     data object WritingSettings : AppRoute
+    data class SyncedLibraryFixture(val workspaceId: String) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -777,6 +780,14 @@ fun VaultorNextApp(
                     onBack = { popRoute() },
                 )
 
+                is AppRoute.SyncedLibraryFixture -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.workspaceId) {
+                            SyncedLibraryFixtureScreen(route.workspaceId, onBack = { popRoute() })
+                        }
+                    }
+                }
+
                 is AppRoute.LinkedMarkdown -> LinkedMarkdownScreen(
                     linkedStore = linkedStore,
                     onPickMarkdownFile = onLaunchLinkedMarkdownPicker,
@@ -1024,6 +1035,15 @@ fun VaultorNextApp(
                                                             text = { Text("Import Markdown") },
                                                             leadingIcon = { Icon(Icons.Default.UploadFile, null) },
                                                             onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
+                                                        )
+                                                    }
+                                                    if (BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE && !activeWorkspace.isHosted) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Synced Library fixture") },
+                                                            onClick = {
+                                                                libOverflowOpen = false
+                                                                pushRoute(AppRoute.SyncedLibraryFixture(activeWorkspace.id))
+                                                            },
                                                         )
                                                     }
                                                     DropdownMenuItem(

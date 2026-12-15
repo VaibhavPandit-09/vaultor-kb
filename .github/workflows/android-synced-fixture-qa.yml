@@ -1,0 +1,144 @@
+# Review draft only. Intended for a separate product QA branch, never a release branch.
+name: Android Synced Library fixture QA
+
+on:
+  push:
+    branches: [codex/android-synced-library]
+
+permissions:
+  contents: read
+
+jobs:
+  android-synced:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/android-synced-library'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_VERSION: 1.99.1
+      NDK_VERSION: 27.1.12297006
+      ANDROID_IMAGE: system-images;android-36;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Verify detached source and record runner capabilities
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          if git symbolic-ref -q HEAD; then exit 1; fi
+          test "$GITHUB_SHA" = "$CONTROL_SHA"
+          mkdir -p qualification
+          {
+            printf 'product_source_sha=%s\ncontrol_sha=%s\nworkflow_ref=%s\nrun_id=%s\nrun_attempt=%s\n' \
+              "$SOURCE_SHA" "$CONTROL_SHA" "$GITHUB_WORKFLOW_REF" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            uname -sm
+            java -version
+            node --version
+            if [[ -c /dev/kvm ]]; then
+              stat -c 'KVM device permissions: %A %U:%G' /dev/kvm
+              if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+                echo 'KVM device is already accessible'
+              else
+                echo 'KVM device exists and requires runner permission setup'
+              fi
+            else
+              echo 'KVM character device is absent'
+            fi
+          } 2>&1 | tee qualification/environment.txt
+      - name: Apply GitHub-hosted KVM setup when needed
+        run: |
+          if [[ -c /dev/kvm && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
+            # GitHub's documented udev setup for the ephemeral hosted runner.
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=15
+            stat -c 'KVM device permissions after setup: %A %U:%G' /dev/kvm | tee -a qualification/environment.txt
+          fi
+      - name: Bootstrap official Android command-line tools
+        run: |
+          sdk="$RUNNER_TEMP/vaultor-android-sdk"
+          archive="$RUNNER_TEMP/vaultor-commandlinetools.zip"
+          curl --fail --show-error --silent --location --retry 2 \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$archive"
+          echo "004febf4fc1c08a429c3a8bb9811ce5b48c69652  $archive" | sha1sum --check
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/24.0"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/24.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+      - name: Install official build packages
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses > qualification/sdk-licenses.txt
+          set -o pipefail
+          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
+      - name: Build editor and x86_64 JNI
+        run: |
+          npm ci --prefix mobile --no-audit --no-fund
+          node android-next/editor/test-editor.mjs | tee qualification/editor.txt
+          ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
+          export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
+          export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
+          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release --features synced-library-fixture 2>&1 | tee qualification/jni-build.txt
+          install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
+      - name: Compile application and instrumentation
+        run: |
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee qualification/gradle-build.txt
+          find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
+      - name: Run focused Android tests on an ephemeral emulator
+        timeout-minutes: 35
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          if [[ ! -c /dev/kvm ]]; then
+            echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
+            exit 1
+          fi
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'Instrumentation blocked: hosted runner does not expose accessible KVM.' | tee qualification/instrumentation.txt
+            exit 1
+          fi
+          sdkmanager emulator "$ANDROID_IMAGE"
+          emulator -accel-check | tee qualification/emulator-acceleration.txt
+          avdmanager create avd --name vaultor-ci --package "$ANDROID_IMAGE" <<< no
+          emulator -avd vaultor-ci -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > qualification/emulator.txt 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          class='com.vaultor.next.SyncedLibraryFixtureTest'
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          reports = Path("android-next/app/build/outputs/androidTest-results").rglob("TEST-*.xml")
+          cases = [case for report in reports for case in ElementTree.parse(report).iter("testcase")]
+          assert len(cases) == 1, f"Expected one Synced Library test, found {len(cases)}"
+          case = cases[0]
+          assert case.get("classname") == "com.vaultor.next.SyncedLibraryFixtureTest"
+          assert case.get("name") == "offlineEditSurvivesRelaunchAndConflictsWithoutReplacingLocalMarkdown"
+          assert not any(case.find(result) is not None for result in ("skipped", "error", "failure"))
+          print("PASS Library → Synced Library offline save, reopen and conflict preservation")
+          PYTHON

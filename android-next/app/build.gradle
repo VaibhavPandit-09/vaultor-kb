@@ -42,6 +42,8 @@ android {
         }
         buildConfigField "String", "TEST_UPDATE_MANIFEST", groovy.json.JsonOutput.toJson(updateManifest)
         buildConfigField "String", "TEST_UPDATE_FIXTURE_CA", groovy.json.JsonOutput.toJson(fixtureCa)
+        buildConfigField "boolean", "SYNCED_LIBRARY_FIXTURE",
+            (findProperty("vaultorSyncedLibraryFixture") == "true").toString()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         def requestedAbis = findProperty("abiFilters")?.toString()?.split(",")?.collect { it.trim() }?.findAll { !it.isEmpty() }
         ndk {

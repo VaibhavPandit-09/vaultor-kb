@@ -11,6 +11,7 @@ object VaultorRust {
 
     external fun nativeOpenWorkspace(rootPath: String): String
     external fun nativeCloseWorkspace(handle: Long)
+    external fun nativeSyncedFixture(databasePath: String, workspaceId: String, requestJson: String): String
     external fun nativeWorkspaceRequest(handle: Long, requestJson: String): String
 
     external fun nativeImportManagedMedia(handle: Long, filename: String, data: ByteArray): String

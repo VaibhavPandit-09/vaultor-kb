@@ -1,0 +1,64 @@
+package com.vaultor.next
+
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.vaultor.next.ui.MainActivity
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SyncedLibraryFixtureTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test
+    fun offlineEditSurvivesRelaunchAndConflictsWithoutReplacingLocalMarkdown() {
+        assumeTrue(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
+        val edit = "# Offline revision\n\nUnknown syntax: [[note]]\n"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openFromLibrary()
+            waitFor("Cached Markdown")
+            click("Simulate offline")
+            waitFor("Offline")
+            compose.onNodeWithTag("synced_fixture_markdown").performTextReplacement(edit)
+            click("Save Markdown")
+            waitFor("Saved on this device · Pending sync")
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openFromLibrary()
+            waitFor("Saved on this device · Pending sync")
+            waitFor(edit)
+            waitFor("Offline")
+            click("Simulate reconnect")
+            waitFor("Online")
+            click("Simulate remote edit")
+            click("Sync sample")
+            waitFor("Sync conflict · Remote note changed")
+            waitFor("Cached remote Markdown")
+            waitFor(edit)
+            waitFor("Saved on this device · Pending sync")
+        }
+    }
+
+    private fun openFromLibrary() {
+        waitFor("Library")
+        compose.onNodeWithText("Library").performClick()
+        compose.onNodeWithContentDescription("Library options").performClick()
+        compose.onNodeWithText("Synced Library fixture").performClick()
+    }
+
+    private fun click(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+
+    private fun waitFor(label: String) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+    }
+}
