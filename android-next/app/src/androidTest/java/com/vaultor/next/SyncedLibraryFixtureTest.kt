@@ -1,6 +1,8 @@
 package com.vaultor.next
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,13 +52,20 @@ class SyncedLibraryFixtureTest {
     }
 
     private fun openFromLibrary() {
-        waitFor("Library")
-        compose.onNodeWithText("Library").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithContentDescription("Library options").performClick()
         compose.onNodeWithText("Synced Library fixture").performClick()
     }
 
-    private fun click(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+    private fun click(label: String) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().singleOrNull()
+                ?.let { !it.config.contains(SemanticsProperties.Disabled) } == true
+        }
+        compose.onNodeWithText(label).performScrollTo().performClick()
+    }
 
     private fun waitFor(label: String) {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
