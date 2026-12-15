@@ -10,7 +10,6 @@ const [install, fixture, sourceCommit, installerSha256] = process.argv.slice(2);
 assert.equal(process.platform, 'win32');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
-const workspace = join(fixture, 'workspace-a');
 async function eventually(probe, stage, timeout = 25_000) {
   const deadline = Date.now() + timeout;
   let error;
@@ -28,13 +27,13 @@ async function eventually(probe, stage, timeout = 25_000) {
 
 let app;
 
-async function launch(root) {
+async function launch() {
   const profile = join(fixture, 'webview-' + crypto.randomUUID());
   await mkdir(profile);
   const child = spawn(join(install, 'vaultor-next.exe'), [], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...process.env, VAULTOR_NEXT_WORKSPACE: root,
+      ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1',
     },
@@ -160,7 +159,13 @@ async function review(id) {
 }
 
 try {
-  await launch(workspace);
+  const workspace = await launch();
+  assert(workspace.path, 'Expected a production workspace snapshot');
+  // The production installer resumes the earlier suite’s disposable workspace.
+  const listIds = async () => (await request({kind:'list',collection:null})).items.map(item => item.id);
+  const readTrash = () => request({kind:'search',options:{query:'',content:false,collection:null,order:'created',view:'trash'}});
+  const baseline = await listIds();
+  assert.deepEqual((await readTrash()).items, [], 'Trash must be empty before seeding the two notes');
   const first = await request({kind:'createNote',title:'Restore focus first',collection:null});
   const second = await request({kind:'createNote',title:'Restore focus next',collection:null});
   await request({kind:'organization',request:{op:'trash',ids:[first.id,second.id],restore:false}});
@@ -169,7 +174,6 @@ try {
   await key('Escape',27);
   await eventually(() => evaluate('!'+dialog+' && '+active(row(first.id))), 'Escape restores original row focus');
 
-  const readTrash = () => request({kind:'search',options:{query:'',content:false,collection:null,order:'created',view:'trash'}});
   assert.deepEqual((await readTrash()).items.map(item=>item.id).sort(), [first.id,second.id].sort());
   await review(first.id);
   await tap(control('Confirm'), 'Confirm first restore');
@@ -182,8 +186,9 @@ try {
   await eventually(() => evaluate('!'+dialog+' && !('+row(second.id)+') && '+active('document.querySelector("[data-list-focus]")')),
     'Focus the empty Trash list after Restore');
   assert.equal((await readTrash()).items.length, 0);
-  const restored = await request({kind:'list',collection:null});
-  assert.deepEqual(restored.items.map(item=>item.id).sort(), [first.id,second.id].sort());
+  assert.equal((await request({kind:'snapshot'})).path, workspace.path, 'Restore must stay in the same workspace');
+  assert.deepEqual((await listIds()).sort(), [...baseline,first.id,second.id].sort(),
+    'Both restored notes and all baseline notes must be present');
   await quit();
   console.log(JSON.stringify({sourceCommit,installerSha256,keyboardContext:true,escapeUnchanged:true,remainingRowFocused:true,emptyListFocused:true,restoredIdsVerified:true}));
 } finally {

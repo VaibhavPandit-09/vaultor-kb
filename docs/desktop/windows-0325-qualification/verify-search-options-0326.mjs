@@ -10,7 +10,6 @@ const [install, fixture, sourceCommit, installerSha256] = process.argv.slice(2);
 assert.equal(process.platform, 'win32');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
-const workspace = join(fixture, 'workspace-a');
 async function eventually(probe, stage, timeout = 25_000) {
   const deadline = Date.now() + timeout;
   let error;
@@ -28,13 +27,13 @@ async function eventually(probe, stage, timeout = 25_000) {
 
 let app;
 
-async function launch(root) {
+async function launch() {
   const profile = join(fixture, 'webview-' + crypto.randomUUID());
   await mkdir(profile);
   const child = spawn(join(install, 'vaultor-next.exe'), [], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...process.env, VAULTOR_NEXT_WORKSPACE: root,
+      ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1',
     },
@@ -152,7 +151,11 @@ const popup = 'document.querySelector(\'.library-popover[aria-label="Search opti
 const active = expression => 'document.activeElement===(' + expression + ')';
 
 try {
-  await launch(workspace);
+  const workspace = await launch();
+  assert(workspace.path, 'Expected a production workspace snapshot');
+  await tap(control('Library'), 'Open Library after the Trash scenario');
+  await eventually(() => evaluate("Boolean(document.querySelector('.next-library[aria-busy=false]')?.getClientRects().length)"),
+    'Library visible and idle');
   const checks = [];
   for (const width of [1440,900]) {
     await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
