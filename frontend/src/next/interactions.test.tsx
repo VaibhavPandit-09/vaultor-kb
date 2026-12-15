@@ -51,20 +51,37 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;
  let note:{session:string;sample:string;markdown:string;local:string;conflict:string|null;cachedMarkdown:string|null;attempt:string}|null=null;
+ const instructions={id:'attempt',verificationUri:'https://github.com/login/device',userCode:'DEMO-CODE',pollAfterMs:0,expiresInMs:60000};
+ let attempts=0;
+ let auth:{status:string;connectionHandle:string|null;authorization:typeof instructions|null}={status:'disconnected',connectionHandle:null,authorization:null};
+ let approved=false;
  let view:{repository:string|null;branch:string|null;connection:string}={repository:null,branch:null,connection:'disconnected'};
  nativeInvoke.mockImplementation(async(name,args)=>{
   if(name==='synced_library_fixture_available')return true;
   if(name==='synced_library_fixture'){
    const request=args?.request as {op:string;condition?:string};
-   if(request.op==='connect')view={...view,repository:'notesSandbox',connection:'connected'};
+   if(request.op==='connect'){
+    view={...view,repository:'notesSandbox'};
+    auth={status:'awaitingApproval',connectionHandle:null,authorization:{...instructions,id:'attempt-'+(++attempts)}};
+    approved=false;
+   }
+   if(request.op==='approveDevice')approved=true;
+   if(request.op==='cancelAuthorization')auth={status:'cancelled',connectionHandle:null,authorization:null};
+   if(request.op==='pollAuthorization'&&approved){
+    view={...view,connection:'connected'};
+    auth={status:'connected',connectionHandle:'opaque-handle',authorization:null};
+   }
    if(request.op==='selectBranch')view={...view,branch:'main'};
    if(request.op==='open')note={session:'case',sample:'plan',markdown:'# sample',local:'cached',conflict:null,cachedMarkdown:null,attempt:'none'};
    if(request.op==='scenario'&&request.condition==='offline')view={...view,connection:'offline'};
    if(request.op==='scenario'&&request.condition==='revoke')view={...view,connection:'revoked'};
-   if(request.op==='disconnect')view={...view,connection:'disconnected'};
+   if(request.op==='disconnect'){
+    view={...view,connection:'disconnected'};
+    auth={status:'disconnected',connectionHandle:null,authorization:null};
+   }
    if(request.op==='save'&&note)note={...note,markdown:'# kept locally',local:'queued'};
    if(request.op==='sync'&&note)note={...note,conflict:'changed',cachedMarkdown:'# competing edit'};
-   return {...view,note};
+   return {...view,note,authorization:auth};
   }
   return fallback(name,args);
  });
@@ -77,6 +94,11 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   await within(dialog).findByText(/Mock repository disconnected/);
   fireEvent.change(within(dialog).getByLabelText('Repository'),{target:{value:'notesSandbox'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Connect mock repository'}));
+  await within(dialog).findByText('DEMO-CODE');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Cancel authorization'}));
+  await within(dialog).findByText('Authorization cancelled.');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
+  fireEvent.click(await within(dialog).findByRole('button',{name:'Approve simulated device'}));
   await within(dialog).findByText('Mock repository connected.');
   fireEvent.change(within(dialog).getByLabelText('Branch'),{target:{value:'main'}});
   fireEvent.change(await within(dialog).findByLabelText('Sample note'),{target:{value:'plan'}});
@@ -90,11 +112,12 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   expect(within(dialog).getByRole('alert').textContent).toContain('Save locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Save locally'}));
   await within(dialog).findByText('Saved locally. Waiting to sync.');
-  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_fixture',{workspace:'fixture',request:{op:'save',session:'case',markdown:'# kept locally'}});
+  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_fixture',{workspace:'fixture',connectionHandle:'opaque-handle',request:{op:'save',session:'case',markdown:'# kept locally'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Disconnect'}));
   await within(dialog).findByText(/Mock repository disconnected/);
   expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
+  fireEvent.click(await within(dialog).findByRole('button',{name:'Approve simulated device'}));
   await within(dialog).findByText('Mock repository connected.');
   fireEvent.click(within(dialog).getByRole('button',{name:'Sync fixture'}));
   await within(dialog).findByText(/repository copy changed/);

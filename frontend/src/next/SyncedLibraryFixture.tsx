@@ -6,10 +6,11 @@ import AppModal from '../components/modals/AppModal';
 type Sample = 'plan' | 'checklist';
 type Branch = 'main' | 'review';
 type Repository = 'notesSandbox';
-type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke';
+type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess';
 type Request =
   | { op: 'status' | 'disconnect' }
   | { op: 'connect'; repository: Repository }
+  | { op: 'pollAuthorization' | 'approveDevice' | 'cancelAuthorization' | 'expireDeviceCode'; id: string }
   | { op: 'selectBranch'; branch: Branch }
   | { op: 'open'; sample: Sample }
   | { op: 'save'; session: string; markdown: string }
@@ -26,10 +27,23 @@ type NoteView = {
   attempt: 'none' | 'confirmed' | 'retry';
 };
 
+type DeviceInstructions = {
+  id: string;
+  verificationUri: string;
+  userCode: string;
+  pollAfterMs: number;
+  expiresInMs: number;
+};
+
 type View = {
   repository: Repository | null;
   branch: Branch | null;
   connection: 'disconnected' | 'connected' | 'offline' | 'revoked';
+  authorization: {
+    status: 'disconnected' | 'awaitingApproval' | 'connected' | 'cancelled' | 'expired' | 'revoked';
+    connectionHandle: string | null;
+    authorization: DeviceInstructions | null;
+  };
   note: NoteView | null;
 };
 
@@ -52,8 +66,8 @@ const conflicts: Record<NonNullable<NoteView['conflict']>, string> = {
   created: 'A repository copy now exists at this path. Your local edit is protected.',
 };
 
-const requestFixture = (workspace: string, request: Request) =>
-  invoke<View>('synced_library_fixture', { workspace, request });
+const requestFixture = (workspace: string, request: Request, connectionHandle: string | null = null) =>
+  invoke<View>('synced_library_fixture', { workspace, request, connectionHandle });
 
 export default function SyncedLibraryFixture({
   workspace, close, onBlockingChange,
@@ -69,7 +83,10 @@ export default function SyncedLibraryFixture({
   const [error, setError] = useState('');
   const running = useRef(false);
   const alive = useRef(false);
+  const cancelledAttempt = useRef<string | undefined>(undefined);
+  const cancelling = useRef(false);
   const note = view?.note;
+  const device = view?.authorization.authorization;
   const dirty = note != null && markdown !== note.markdown;
   const locked = busy || dirty;
 
@@ -105,25 +122,55 @@ export default function SyncedLibraryFixture({
     setError('');
     onBlockingChange(true);
     let remainsDirty = dirty;
+    const wasCancelled = () => request.op === 'pollAuthorization' && request.id === cancelledAttempt.current;
     try {
-      const result = await requestFixture(workspace, request);
-      if (!alive.current) return;
+      const result = await requestFixture(workspace, request, view?.authorization.connectionHandle);
+      if (!alive.current || wasCancelled()) return;
       setView(result);
       setMarkdown(result.note?.markdown ?? '');
       remainsDirty = false;
     } catch (failure) {
-      if (alive.current) setError(String(failure));
+      if (alive.current && !wasCancelled()) setError(String(failure));
     } finally {
       running.current = false;
-      if (alive.current) {
+      if (alive.current && !wasCancelled()) {
         setBusy(false);
         onBlockingChange(remainsDirty);
       }
     }
   };
 
+  const cancelAuthorization = async (id: string) => {
+    if (cancelling.current) return;
+    cancelling.current = true;
+    cancelledAttempt.current = id;
+    setBusy(true);
+    setError('');
+    onBlockingChange(true);
+    try {
+      const result = await requestFixture(workspace, { op: 'cancelAuthorization', id });
+      if (alive.current) setView(result);
+    } catch (failure) {
+      if (alive.current) setError(String(failure));
+    } finally {
+      cancelling.current = false;
+      if (alive.current) {
+        setBusy(false);
+        onBlockingChange(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!device || busy || device.id === cancelledAttempt.current) return;
+    const timer = window.setTimeout(() => {
+      void perform({ op: 'pollAuthorization', id: device.id });
+    }, Math.max(150, device.pollAfterMs));
+    return () => window.clearTimeout(timer);
+  });
+
   const dismiss = () => {
-    if (running.current) return;
+    if (running.current || cancelling.current) return;
     if (dirty) {
       setError('Save locally before closing the fixture or changing notes.');
       return;
@@ -148,7 +195,7 @@ export default function SyncedLibraryFixture({
             <option value="notesSandbox">Notes sandbox</option>
           </select>
           <button type="button" className="library-button"
-            disabled={locked || !repository || view?.connection === 'connected'}
+            disabled={locked || !repository || !!device || view?.connection === 'connected' || view?.connection === 'offline'}
             onClick={() => { if (repository) void perform({ op: 'connect', repository }); }}>
             {view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
           </button>
@@ -156,7 +203,21 @@ export default function SyncedLibraryFixture({
             <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'disconnect' })}>Disconnect</button>}
         </div>
-        {view?.repository && <div className="next-sync-fixture-actions">
+        {device && <section aria-label="Simulated GitHub device approval">
+          <p>Simulation code <strong>{device.userCode}</strong></p>
+          <p>Live authorization would use {device.verificationUri}. Approve the simulated device here.</p>
+          <div className="next-sync-fixture-actions">
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'approveDevice', id: device.id })}>Approve simulated device</button>
+            <button type="button" className="library-button" disabled={dirty}
+              onClick={() => void cancelAuthorization(device.id)}>Cancel authorization</button>
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'expireDeviceCode', id: device.id })}>Expire test code</button>
+          </div>
+        </section>}
+        {view?.authorization.status === 'expired' && <p role="status">The approval code expired.</p>}
+        {view?.authorization.status === 'cancelled' && <p role="status">Authorization cancelled.</p>}
+        {view?.repository && (!device || view.branch) && <div className="next-sync-fixture-actions">
           <label htmlFor="next-sync-branch">Branch</label>
           <select id="next-sync-branch" value={view.branch ?? ''} disabled={locked}
             onChange={event => void perform({ op: 'selectBranch', branch: event.target.value as Branch })}>
@@ -217,6 +278,8 @@ export default function SyncedLibraryFixture({
                 onClick={() => scenario('competingEdit')}>Add competing edit</button>
               <button type="button" className="library-button" disabled={locked}
                 onClick={() => scenario('revoke')}>Simulate revoked access</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('expireAccess')}>Expire test access token</button>
             </div>
           </details>}
         </>}
