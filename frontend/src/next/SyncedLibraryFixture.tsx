@@ -6,7 +6,7 @@ import AppModal from '../components/modals/AppModal';
 type Sample = 'plan' | 'checklist';
 type Branch = 'main' | 'review';
 type Repository = 'notesSandbox';
-type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess';
+type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess' | 'loseRefreshReply';
 type Request =
   | { op: 'status' | 'disconnect' }
   | { op: 'connect'; repository: Repository }
@@ -38,9 +38,9 @@ type DeviceInstructions = {
 type View = {
   repository: Repository | null;
   branch: Branch | null;
-  connection: 'disconnected' | 'connected' | 'offline' | 'revoked';
+  connection: 'disconnected' | 'connected' | 'offline' | 'reconnectRequired' | 'revoked';
   authorization: {
-    status: 'disconnected' | 'awaitingApproval' | 'connected' | 'cancelled' | 'expired' | 'revoked';
+    status: 'disconnected' | 'awaitingApproval' | 'connected' | 'cancelled' | 'expired' | 'reconnectRequired' | 'revoked';
     connectionHandle: string | null;
     authorization: DeviceInstructions | null;
   };
@@ -51,6 +51,7 @@ const connectionStatus: Record<View['connection'], string> = {
   disconnected: 'Mock repository disconnected. Cached notes remain available.',
   connected: 'Mock repository connected.',
   offline: 'Offline simulation. Cached notes and local saves remain available.',
+  reconnectRequired: 'Reconnect to sync. Cached notes and local edits are still available.',
   revoked: 'Mock access revoked. Local edits and cached notes remain available.',
 };
 
@@ -89,6 +90,7 @@ export default function SyncedLibraryFixture({
   const device = view?.authorization.authorization;
   const dirty = note != null && markdown !== note.markdown;
   const locked = busy || dirty;
+  const hasGrant = view?.connection === 'connected' || view?.connection === 'offline';
 
   useEffect(() => {
     alive.current = true;
@@ -195,7 +197,7 @@ export default function SyncedLibraryFixture({
             <option value="notesSandbox">Notes sandbox</option>
           </select>
           <button type="button" className="library-button"
-            disabled={locked || !repository || !!device || view?.connection === 'connected' || view?.connection === 'offline'}
+            disabled={locked || !repository || !!device || hasGrant}
             onClick={() => { if (repository) void perform({ op: 'connect', repository }); }}>
             {view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
           </button>
@@ -256,16 +258,16 @@ export default function SyncedLibraryFixture({
           <div className="next-sync-fixture-actions">
             <button type="button" className="library-button" disabled={busy || !dirty}
               onClick={() => void perform({ op: 'save', session: note.session, markdown })}>Save locally</button>
-            <button type="button" className="library-button" disabled={locked || view.connection === 'disconnected' || view.connection === 'revoked'}
+            <button type="button" className="library-button" disabled={locked || !hasGrant}
               onClick={() => void perform({ op: 'pull', session: note.session })}>Pull fixture</button>
-            <button type="button" className="library-button" disabled={locked || view.connection === 'disconnected' || view.connection === 'revoked'}
+            <button type="button" className="library-button" disabled={locked || !hasGrant}
               onClick={() => void perform({ op: 'sync', session: note.session })}>Sync fixture</button>
           </div>
           {note.conflict && note.cachedMarkdown !== null && <details>
             <summary>Review cached repository copy</summary>
             <pre>{note.cachedMarkdown}</pre>
           </details>}
-          {view.connection !== 'disconnected' && view.connection !== 'revoked' && <details>
+          {hasGrant && <details>
             <summary>Simulation controls</summary>
             <div className="next-sync-fixture-actions">
               <button type="button" className="library-button" disabled={locked}
@@ -280,6 +282,8 @@ export default function SyncedLibraryFixture({
                 onClick={() => scenario('revoke')}>Simulate revoked access</button>
               <button type="button" className="library-button" disabled={locked}
                 onClick={() => scenario('expireAccess')}>Expire test access token</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('loseRefreshReply')}>Lose next refresh reply</button>
             </div>
           </details>}
         </>}

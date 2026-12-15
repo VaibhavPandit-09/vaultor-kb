@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Distinguish an interrupted Synced Library refresh from revocation
+
+The desktop fixture offers explicit reconnect after a lost refresh reply or unavailable stored grant. Cached notes and queued edits stay accessible; authorization alone does not publish them. The focused Rust authorization and bridge tests cover the reconnect state, handle invalidation and the queued draft. Next Help describes the distinction. See the [cross-device acceptance plan](architecture/SYNCED-LIBRARY.md#live-windows-and-android-acceptance).
+
 ### 2026-12-15 — Add the Synced Library native device authorization boundary
 
 The native OAuth service validates the exact selected GitHub account, App, installation and private writable repository. It issues opaque session handles and rotates device-flow tokens in a separate current-user DPAPI vault on Windows. The [Synced Library fixture](architecture/SYNCED-LIBRARY.md) exercises the flow with simulated credentials. Cached notes and the outbox are independent from authorization. Sixteen focused Rust tests and one Library renderer test passed. Next Help records the simulated approval path.

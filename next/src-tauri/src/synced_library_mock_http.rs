@@ -42,6 +42,7 @@ pub enum Link {
     Disconnected,
     Connected,
     Offline,
+    ReconnectRequired,
     Revoked,
 }
 
@@ -182,7 +183,9 @@ impl GraphqlHttp for MockHttp {
                     body: vec![],
                 })
             }
-            Link::Offline | Link::Disconnected => return Err(HttpError::Interrupted),
+            Link::Offline | Link::Disconnected | Link::ReconnectRequired => {
+                return Err(HttpError::Interrupted)
+            }
             Link::Connected => {}
         }
         let request: Value = serde_json::from_slice(body).map_err(|_| HttpError::Interrupted)?;

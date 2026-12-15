@@ -152,6 +152,12 @@ impl FixtureAuth {
         Ok(())
     }
 
+    pub fn lose_refresh_reply(&mut self, handle: Uuid) -> Result<(), Error> {
+        self.expire_access(handle)?;
+        self.http.lose_refresh_reply = true;
+        Ok(())
+    }
+
     pub fn disconnect(&mut self) -> Result<(), Error> {
         self.state.disconnect(&mut self.store)
     }
@@ -193,6 +199,7 @@ impl FixtureAuth {
         match self.view().status {
             Status::Connected if previous == Link::Offline => Link::Offline,
             Status::Connected => Link::Connected,
+            Status::ReconnectRequired => Link::ReconnectRequired,
             Status::Revoked => Link::Revoked,
             _ => Link::Disconnected,
         }
@@ -203,6 +210,7 @@ impl FixtureAuth {
 struct Simulated {
     approved: bool,
     revoked: bool,
+    lose_refresh_reply: bool,
     serial: u64,
 }
 
@@ -244,7 +252,11 @@ impl Http for Simulated {
                     {
                         self.serial = self.serial.max(serial);
                     }
-                    self.token_pair()
+                    let pair = self.token_pair();
+                    if !device && std::mem::take(&mut self.lose_refresh_reply) {
+                        return Err(Error::Unavailable);
+                    }
+                    pair
                 }
             }
             _ if self.revoked => {

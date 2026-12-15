@@ -63,6 +63,7 @@ pub enum Condition {
     LoseConfirmation,
     Revoke,
     ExpireAccess,
+    LoseRefreshReply,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -382,12 +383,14 @@ impl Fixture {
                 match condition {
                     Condition::Offline => selection.connection = Link::Offline,
                     Condition::Online => selection.connection = Link::Connected,
-                    Condition::Revoke | Condition::ExpireAccess => {
+                    Condition::Revoke | Condition::ExpireAccess | Condition::LoseRefreshReply => {
                         let auth = self.auth.as_mut().expect("fixture initialized");
                         let handle = connection_handle
                             .ok_or_else(|| auth_failure(AuthError::StaleHandle))?;
                         if matches!(condition, Condition::ExpireAccess) {
                             auth.expire_access(handle).map_err(auth_failure)?;
+                        } else if matches!(condition, Condition::LoseRefreshReply) {
+                            auth.lose_refresh_reply(handle).map_err(auth_failure)?;
                         } else {
                             match auth.revoke(handle) {
                                 Err(AuthError::Denied) => selection.connection = Link::Revoked,
@@ -532,12 +535,13 @@ fn refresh(
             }
             Ok(attempt)
         }
-        Err(AuthError::Denied | AuthError::WrongScope) => {
-            selection.connection = Link::Revoked;
-            Ok(Attempt::Retry)
-        }
-        Err(AuthError::Unavailable) => {
-            selection.connection = auth.project(Link::Offline);
+        Err(error @ (AuthError::Denied | AuthError::WrongScope | AuthError::Unavailable | AuthError::InvalidReply)) => {
+            let fallback = if error == AuthError::Unavailable { Link::Offline } else { Link::Connected };
+            let connection = auth.project(fallback);
+            if connection == Link::Connected {
+                return Err(auth_failure(error));
+            }
+            selection.connection = connection;
             Ok(Attempt::Retry)
         }
         Err(error) => Err(auth_failure(error)),
@@ -673,6 +677,19 @@ mod tests {
         assert_eq!(saved.note.unwrap().local, LocalState::Queued);
         let attempt = dispatch(&mut app, json!({"op":"sync","session":session})).unwrap();
         assert_eq!(attempt.note.unwrap().attempt, Attempt::Retry);
+        for condition in ["online", "loseRefreshReply"] {
+            dispatch(
+                &mut app,
+                json!({"op":"scenario","session":session,"condition":condition}),
+            )
+            .unwrap();
+        }
+        let interrupted = dispatch(&mut app, json!({"op":"sync","session":session})).unwrap();
+        assert_eq!(interrupted.connection, Link::ReconnectRequired);
+        assert!(interrupted.authorization.connection_handle.is_none());
+        let queued = interrupted.note.unwrap();
+        assert_eq!(queued.local, LocalState::Queued);
+        assert_eq!(queued.markdown, edit);
         let disconnected = dispatch(&mut app, json!({"op":"disconnect"})).unwrap();
         assert_eq!(disconnected.connection, Link::Disconnected);
         assert_eq!(disconnected.note.unwrap().markdown, edit);
