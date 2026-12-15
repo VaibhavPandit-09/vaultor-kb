@@ -1,4 +1,4 @@
-name: "Windows 0.32.5 — exact signed qualification and draft attachment"
+name: "Windows 0.32.6 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '6034c9008a4a299db4245f7530ced7d0fceddaae' &&
+      github.event.before == '6d009cf0699c8fc3e149c781b954f00e99e99953' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,12 +29,12 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
-      TOOLING_SHA: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
+      SOURCE_SHA: 'bf58034acd376e02529e2f51c515ce778da1b282'
+      TOOLING_SHA: 'bf58034acd376e02529e2f51c515ce778da1b282'
       REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
-      CANDIDATE_VERSION: '0.32.5'
-      APPROVED_DRAFT_ID: '481574554'
-      APPROVED_NOTES_SHA256: 'eab3cd551240bf1b856357fd486a7f3c9cdb94be63155d3867c5b49b592f8b4a'
+      CANDIDATE_VERSION: '0.32.6'
+      APPROVED_DRAFT_ID: '483772424'
+      APPROVED_NOTES_SHA256: 'ee31694d8b3054a48a721b81d62c901a36bea6a99ed71a41a01352e95ed4de3d'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -81,6 +81,8 @@ jobs:
           sparse-checkout: |
             docs/desktop/windows-candidate-evidence.mjs
             docs/desktop/attach-qualified-draft.py
+            docs/desktop/windows-0325-qualification/verify-trash-restore-0326.mjs
+            docs/desktop/windows-0325-qualification/verify-search-options-0326.mjs
             docs/desktop/windows-0325-qualification/editor/**
             docs/desktop/windows-0325-qualification/qualify-windows.mjs
             docs/desktop/windows-0325-qualification/qualify-installed-highlights-trash.mjs
@@ -234,7 +236,7 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
-          $env:VAULTOR_SESSION_VERSION = '0.32.5'
+          $env:VAULTOR_SESSION_VERSION = '0.32.6'
           $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
@@ -283,6 +285,23 @@ jobs:
             if ($process.ExitCode -ne 0) { throw 'Exact-pin reinstall failed' }
             $evidence = node ../candidate-evidence/docs/desktop/windows-candidate-evidence.mjs $env:SOURCE_SHA $env:CANDIDATE_VERSION $env:INSTALLER_SHA256 $env:APPROVED_SIGNER_SHA256 $env:IMAGE_SHA256 . $installed (Join-Path $staged $installer)
             if ($LASTEXITCODE -ne 0) { throw 'Installed pin evidence failed' }
+            $installDir = Split-Path -Parent $installed
+            $probeTools = '../candidate-evidence/docs/desktop/windows-0325-qualification'
+            $trashFixture = New-Item -ItemType Directory -Path (Join-Path $fixture 'trash-restore-focus')
+            $trashResult = node "$probeTools/verify-trash-restore-0326.mjs" $installDir $trashFixture.FullName $env:SOURCE_SHA $env:INSTALLER_SHA256
+            if ($LASTEXITCODE -ne 0) { throw 'Exact installed Trash Restore focus check failed' }
+            $trash = $trashResult | ConvertFrom-Json
+            if ($trash.sourceCommit -cne $env:SOURCE_SHA -or $trash.installerSha256 -cne $env:INSTALLER_SHA256 -or
+                !$trash.keyboardContext -or !$trash.escapeUnchanged -or !$trash.remainingRowFocused -or
+                !$trash.emptyListFocused -or !$trash.restoredIdsVerified) { throw 'Installed Trash Restore receipt incomplete' }
+
+            $searchFixture = New-Item -ItemType Directory -Path (Join-Path $fixture 'search-options')
+            $searchResult = node "$probeTools/verify-search-options-0326.mjs" $installDir $searchFixture.FullName $env:SOURCE_SHA $env:INSTALLER_SHA256
+            if ($LASTEXITCODE -ne 0) { throw 'Exact installed Search options check failed' }
+            $search = $searchResult | ConvertFrom-Json
+            if ($search.sourceCommit -cne $env:SOURCE_SHA -or $search.installerSha256 -cne $env:INSTALLER_SHA256 -or
+                !$search.keyboardEnter -or !$search.escapeReturned -or $search.checks.Count -ne 2 -or
+                ($search.checks.width -join ',') -cne '1440,900') { throw 'Installed Search options receipt incomplete' }
           } finally {
             if (Test-Path -LiteralPath $uninstall) {
               $cleanup = Start-Process -FilePath $uninstall -ArgumentList '/S' -PassThru
@@ -307,6 +326,8 @@ jobs:
           $report | Add-Member -NotePropertyName installedTitlebar -NotePropertyValue $titlebar[0]
           $report | Add-Member -NotePropertyName installedEditorAffordances -NotePropertyValue $affordances[0]
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
+          $report | Add-Member -NotePropertyName installedTrashRestoreFocus -NotePropertyValue $trash
+          $report | Add-Member -NotePropertyName installedSearchOptions -NotePropertyValue $search
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
           $digests = [ordered]@{}
