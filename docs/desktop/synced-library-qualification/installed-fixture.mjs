@@ -173,6 +173,7 @@ try {
   await tap(opener, 'Visible Library opt-in fixture');
   await select('plan');
   await status('Showing the cached snapshot.');
+  console.log('Installed Library fixture hidden by default and available with explicit opt-in.');
   await tap('document.querySelector(".next-sync-fixture details summary")', 'Open Simulation controls');
   await tap(button('Simulate offline'), 'Simulate offline');
   await status('Offline simulation');
@@ -187,6 +188,7 @@ try {
   await status('Offline simulation');
   await status('Saved locally. Waiting to sync.');
   assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
+  console.log('Offline Save reopened with exact bytes after normal Quit.');
   await tap('document.querySelector(".next-sync-fixture details summary")', 'Open Simulation controls');
   await tap(button('Go online'), 'End offline simulation');
   await status('Local fixture available.');
@@ -206,6 +208,7 @@ try {
   await tap(button('Sync fixture'), 'Replay expected remote bytes');
   await status('One fixture write confirmed');
   await status('Saved locally. Waiting to sync.');
+  console.log('The newer protected draft survived restart and was queued after replay.');
   await tap('document.querySelector(".next-sync-fixture details summary")', 'Open Simulation controls');
   await tap(button('Add competing edit'), 'Make separate provider edit');
   await tap(button('Pull fixture'), 'Observe conflict through Pull');
@@ -219,18 +222,21 @@ try {
   await select('checklist');
   await status('Showing the cached snapshot.');
   await assert.rejects(() => raw({op:'save',session:stale.session,markdown:'# wrong note\n'}), /different editor or workspace/);
+  console.log('Competing fixture edit preserved local text and a stale note session was refused.');
   const old = await raw({op:'open',sample:'checklist'});
   await quit(true);
 
   const second = await launch(otherWorkspace, true);
   await assert.rejects(() => raw({op:'save',session:old.session,markdown:'# wrong workspace\n'}), /active workspace changed/i);
-  await assert.rejects(() => invoke('synced_library_fixture', {
-    workspace:second.path, request:{op:'save',session:old.session,markdown:'# wrong session\n'},
-  }), /different editor or workspace/);
-  await tap(opener, 'Library in independent workspace');
+  await tap(opener, 'Library in newly created workspace');
   await select('plan');
   await status('Showing the cached snapshot.');
   assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Project plan/);
+  await assert.rejects(() => invoke('synced_library_fixture', {
+    workspace:second.path, request:{op:'save',session:old.session,markdown:'# wrong session\n'},
+  }), /different editor or workspace/);
+  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Project plan/);
+  console.log('The new workspace opened its own sample and refused both stale requests.');
   await quit(true);
 
   console.log(JSON.stringify({sourceCommit,installerSha256,optIn:true,offlineReopen:true,protectedRestart:true,conflict:true,staleNote:true,staleWorkspace:true}));

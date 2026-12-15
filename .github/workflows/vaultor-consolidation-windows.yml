@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'cfe57a7d91622b6eb6748aef7ecbd7e15ae92ccd' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '7f267701cb09744d2c9597d915afacaa6bad246c' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
@@ -26,7 +26,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
-          $pin = 'bf03c10496460a96f3a528de8fa48f2ad8d0078c'
+          $pin = '274f331470f007c81df8e919049644965052928a'
           git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/synced-library-qualification/**'
           if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact source' }
           npm.cmd ci --prefix frontend
@@ -61,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $pin = 'bf03c10496460a96f3a528de8fa48f2ad8d0078c'
+          $pin = '274f331470f007c81df8e919049644965052928a'
           $installer = @(Get-ChildItem -LiteralPath 'next/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
           if ($installer.Count -ne 1 -or (Test-Path ($installer[0].FullName + '.sig')) -or
               (Get-AuthenticodeSignature -LiteralPath $installer[0].FullName).Status -ne 'NotSigned') { throw 'Expected one unsigned NSIS installer' }

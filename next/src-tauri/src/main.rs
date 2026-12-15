@@ -177,11 +177,10 @@ async fn synced_library_fixture(
     let database = fixture.database.clone().ok_or("The local sync fixture is disabled.")?;
     let (identity, root) = owner.active_info();
     let identity = identity.ok_or("Open a disposable workspace first.")?;
-    if !root.as_ref().is_some_and(|path| path.to_string_lossy() == workspace) {
-        return Err("The active workspace changed. Reopen the sync fixture.".into());
-    }
+    let active_root = root.clone().ok_or("Open a disposable workspace first.")?;
     let bridge = fixture.bridge.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
+        vaultor_next::synced_library_fixture::require_workspace(&active_root, &workspace)?;
         bridge.lock().map_err(|_| "The local sync fixture is unavailable.")?
             .execute(&database, identity, request)
     }).await.map_err(|_| "The local sync fixture is unavailable.")?;
