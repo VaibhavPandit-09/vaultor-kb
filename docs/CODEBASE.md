@@ -1720,3 +1720,7 @@ Windows Next 0.32.0 stages the qualified Highlights caption and Library Trash ch
 ### 2026-12-14 — Android Next pairing instructions
 
 Android Next Connections separates Paste code from Manual entry. Share Workspaces labels its clipboard action Copy pairing code, and the Android Help guide describes the same paths and points out the separate six-digit approval code. The pairing format, pinned TLS verification, approval and workspace grants retain their existing behavior. Feature availability is unchanged. A focused Settings-to-Connections regression covers the labels, disabled submission with empty input, and switching methods. Local source checks are recorded separately from emulator qualification.
+
+### Android GitHub release transport
+
+Android Next recognizes its dedicated channel manifest on the Android release control ref. It derives APK URLs from stable Android version names and permits one redirect to GitHub's release asset CDN only for the exact Android repository and tag path. Private and loopback sources retain their same-origin, no-redirect behavior. The Android QA workflow checks route refusals and exercises the existing disposable installer fixture. See [Android Next test distribution](android/ANDROID-NEXT-TEST-DISTRIBUTION.md) for the independent release naming and feed.
