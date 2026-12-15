@@ -114,6 +114,46 @@ pub struct Github<T> {
     repository_id: String,
     branch: String,
     head: Option<Branch>,
+    #[cfg(feature = "synced-library-lost-ack-qualification")]
+    lost_ack: Option<LostAck>,
+}
+
+/// One accepted receipt can be withheld for one exact disposable target. The empty
+/// marker is atomically created on a match, so reopening the process cannot rearm it.
+#[cfg(feature = "synced-library-lost-ack-qualification")]
+#[derive(Clone)]
+pub struct LostAck {
+    repository: String,
+    branch: String,
+    path: String,
+    parent: String,
+    marker: std::path::PathBuf,
+}
+
+#[cfg(feature = "synced-library-lost-ack-qualification")]
+impl LostAck {
+    pub fn new(
+        repository: String,
+        branch: String,
+        path: String,
+        parent: String,
+        marker: std::path::PathBuf,
+    ) -> Result<Self, Error> {
+        if !valid_node(&repository) || !valid_branch(&branch) || !valid_oid(&parent) || !marker.is_absolute() {
+            return Err(Error::WrongScope);
+        }
+        validate_path(&path)?;
+        Ok(Self { repository, branch, path, parent, marker })
+    }
+
+    fn withhold(&self, scope: &Repository, path: &str, parent: &str) -> bool {
+        scope.id == self.repository
+            && scope.branch == self.branch
+            && path == self.path
+            && parent == self.parent
+            && std::fs::OpenOptions::new().write(true).create_new(true)
+                .open(&self.marker).and_then(|file| file.sync_all()).is_ok()
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,7 +223,14 @@ impl<T: GraphqlHttp> Github<T> {
             repository_id,
             branch,
             head: None,
+            #[cfg(feature = "synced-library-lost-ack-qualification")]
+            lost_ack: None,
         })
+    }
+
+    #[cfg(feature = "synced-library-lost-ack-qualification")]
+    pub fn qualify_lost_ack(&mut self, fault: LostAck) {
+        self.lost_ack = Some(fault);
     }
 
     /// Use only inside the native authorization callback. No writes or outbox changes.
@@ -508,6 +555,10 @@ impl<T: GraphqlHttp> Provider for Github<T> {
             && commit["parents"]["totalCount"].as_u64() == Some(1)
             && commit["parents"]["nodes"][0]["oid"].as_str() == Some(expected_head)
         {
+            #[cfg(feature = "synced-library-lost-ack-qualification")]
+            if self.lost_ack.as_ref().is_some_and(|fault| fault.withhold(scope, path, expected_head)) {
+                return Ok(Publish::OutcomeUnknown);
+            }
             Ok(Publish::Applied)
         } else {
             Ok(Publish::OutcomeUnknown)

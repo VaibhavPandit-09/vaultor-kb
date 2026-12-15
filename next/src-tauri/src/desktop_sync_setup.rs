@@ -29,6 +29,32 @@ pub fn trust(workspace: Uuid) -> Option<Trust> {
     })
 }
 
+#[cfg(feature = "synced-library-lost-ack-qualification")]
+pub const LOST_ACK_APP_ID: &str = "com.vaultor.next.sync-lost-ack-qualification";
+
+#[cfg(feature = "synced-library-lost-ack-qualification")]
+pub fn lost_ack(
+    identifier: &str,
+    workspace: &Path,
+    cache: &Path,
+    trust: &Trust,
+) -> Option<vaultor_next::synced_library_github::LostAck> {
+    let disposable_workspace = std::env::var_os("VAULTOR_NEXT_WORKSPACE").map(std::path::PathBuf::from)?;
+    if identifier != LOST_ACK_APP_ID
+        || std::env::var("VAULTOR_NEXT_SYNC_LOST_ACK").as_deref() != Ok("1")
+        || !disposable_workspace.is_absolute()
+        || disposable_workspace.canonicalize().ok()? != workspace.canonicalize().ok()?
+        || option_env!("VAULTOR_SYNC_LOST_ACK_REPOSITORY_NODE_ID")? != trust.repository_node_id
+    {
+        return None;
+    }
+    vaultor_next::synced_library_github::LostAck::new(
+        trust.repository_node_id.clone(), "lost-ack-qualification".into(),
+        "qualification/lost-ack.md".into(), std::env::var("VAULTOR_NEXT_SYNC_LOST_ACK_PARENT").ok()?,
+        cache.join("lost-ack-consumed"),
+    ).ok()
+}
+
 struct NativeClock(Instant);
 
 impl Clock for NativeClock {
@@ -138,6 +164,8 @@ pub struct Session {
     vault: WindowsVault,
     clock: NativeClock,
     notes: Notes,
+    #[cfg(feature = "synced-library-lost-ack-qualification")]
+    pub lost_ack: Option<vaultor_next::synced_library_github::LostAck>,
 }
 
 impl Session {
@@ -157,6 +185,8 @@ impl Session {
         };
         let mut session = Self {
             workspace: trust.workspace,
+            #[cfg(feature = "synced-library-lost-ack-qualification")]
+            lost_ack: None,
             notes: Notes::new(&database, trust.workspace, trust.repository_node_id.clone()).map_err(local)?,
             auth: Authorization::new(trust),
             network,
@@ -262,12 +292,18 @@ impl Session {
         let mut db = self.notes.connection().map_err(local)?;
         let mut library = self.notes.library(&mut db).map_err(local)?;
         let expected = self.notes.repository.clone();
+        #[cfg(feature = "synced-library-lost-ack-qualification")]
+        let lost_ack = self.lost_ack.clone();
         self.authorized(handle, |network, token, repo, workspace| {
             if repo != expected {
                 return Err("The repository grant changed. Your local edits are still available.".into());
             }
             let transport = network.open(token, workspace, Some(&branch)).map_err(provider_error)?;
             let mut github = Github::new(transport, repo.into(), branch).map_err(provider_error)?;
+            #[cfg(feature = "synced-library-lost-ack-qualification")]
+            if let Some(fault) = lost_ack.filter(|_| !network.simulated()) {
+                github.qualify_lost_ack(fault);
+            }
             let result = if let Some(path) = path {
                 library.sync_once(&mut github, path)
             } else {

@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Add a Windows Synced Library lost-acknowledgement qualification seam
+
+A separately gated qualification binary can withhold one verified receipt for the pinned disposable repository, branch, path and parent. An empty marker prevents reuse across restart. Focused simulated HTTP checks cover rejection, invalid receipts, nonmatching targets and reconciliation after reopening the outbox. Ordinary builds and user Help are unaffected. [Qualification handoff](desktop/synced-library-qualification/LIVE-HANDOFF.md#windows-lost-acknowledgement-qualification).
+
 ### 2026-12-15 — Edit and recover Windows Synced Library drafts
 
 Windows now uses the scoped SQLite cache and outbox from the Library Markdown source editor. Branch selection persists, local Save survives unplugged sessions, and only explicit Sync can publish. Conflict choices compare the reviewed snapshot and local operation before changing the queue. The [Synced Library contract](architecture/SYNCED-LIBRARY.md#durable-windows-editing-and-recovery) documents the raw-byte and native grant boundaries.

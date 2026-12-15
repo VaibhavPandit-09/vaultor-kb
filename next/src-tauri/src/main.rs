@@ -199,6 +199,8 @@ async fn synced_library_setup(
         app.path().app_data_dir().map_err(|_| "The Windows credential store is unavailable.")?
             .join("synced-library")
     };
+    #[cfg(feature = "synced-library-lost-ack-qualification")]
+    let lost_ack = desktop_sync_setup::lost_ack(&app.config().identifier, &active_root, &vault, &trust);
     let setup = setup.session.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         if !active_root.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
@@ -208,7 +210,10 @@ async fn synced_library_setup(
         if session.as_ref().is_none_or(|current| current.workspace != trust.workspace) {
             *session = Some(desktop_sync_setup::Session::new(trust, &vault, simulate)?);
         }
-        session.as_mut().expect("setup initialized").execute(request, connection_handle)
+        let session = session.as_mut().expect("setup initialized");
+        #[cfg(feature = "synced-library-lost-ack-qualification")]
+        { session.lost_ack = lost_ack; }
+        session.execute(request, connection_handle)
     }).await.map_err(|_| "Synced Library setup is unavailable.")?;
     if owner.active_info() != (identity, root) {
         return Err("The active workspace changed. Reopen Synced Library setup.".into());

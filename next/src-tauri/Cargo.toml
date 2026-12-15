@@ -15,6 +15,7 @@ tls-ca = ["dep:rcgen", "dep:x509-parser", "dep:zeroize"]
 qualification-feed = ["desktop"]
 github-sync = ["dep:base64", "dep:sha1", "dep:zeroize", "reqwest?/blocking"]
 synced-library-qualification = ["desktop"]
+synced-library-lost-ack-qualification = ["desktop"]
 
 [[bin]]
 name = "vaultor-next"

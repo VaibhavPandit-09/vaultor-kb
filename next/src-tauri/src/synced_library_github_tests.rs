@@ -484,3 +484,85 @@ fn setup_returns_empty_branches_and_refuses_an_unavailable_or_wrong_repository()
         Err(Error::Unavailable)
     );
 }
+
+#[cfg(feature = "synced-library-lost-ack-qualification")]
+#[test]
+fn qualification_withholds_one_verified_receipt_and_restart_reconciles_it() {
+    let scratch = tempfile::tempdir().unwrap();
+    let marker = scratch.path().join("consumed");
+    let http = HttpFixture::new();
+    let parent = http.0.borrow().head();
+    let fault = LostAck::new(REPO.into(), BRANCH.into(), NOTE.into(), parent.clone(), marker.clone()).unwrap();
+
+    let unreachable = HttpFixture::new();
+    unreachable.0.borrow_mut().before_commit = Some((OTHER, Some("# Concurrent commit\n")));
+    let mut rejected = unreachable.adapter();
+    rejected.qualify_lost_ack(fault.clone());
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut device = library(&mut db);
+    local_edit(&mut device, &mut rejected);
+    assert_eq!(device.sync_once(&mut rejected, NOTE).unwrap(), SyncStatus::RefreshRequired);
+    assert_eq!(unreachable.0.borrow().commits, 0);
+    assert!(!marker.exists());
+
+    let malformed = HttpFixture::new();
+    malformed.0.borrow_mut().malformed_success = true;
+    let mut uncertain = malformed.adapter();
+    uncertain.qualify_lost_ack(fault.clone());
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut device = library(&mut db);
+    local_edit(&mut device, &mut uncertain);
+    assert_eq!(device.sync_once(&mut uncertain, NOTE).unwrap(), SyncStatus::RefreshRequired);
+    assert!(!marker.exists(), "invalid receipts must not consume the seam");
+
+    let wrong_parent = LostAck::new(
+        REPO.into(), BRANCH.into(), NOTE.into(), "f".repeat(40), marker.clone(),
+    ).unwrap();
+    let unrelated = HttpFixture::new();
+    let mut adapter = unrelated.adapter();
+    adapter.qualify_lost_ack(wrong_parent);
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut device = library(&mut db);
+    local_edit(&mut device, &mut adapter);
+    assert_eq!(device.sync_once(&mut adapter, NOTE).unwrap(), SyncStatus::Confirmed);
+    assert!(!marker.exists());
+
+    let database = scratch.path().join("outbox.sqlite");
+    {
+        let mut db = Connection::open(&database).unwrap();
+        let mut device = library(&mut db);
+        let mut adapter = http.adapter();
+        adapter.qualify_lost_ack(fault.clone());
+        local_edit(&mut device, &mut adapter);
+        assert_eq!(device.sync_once(&mut adapter, NOTE).unwrap(), SyncStatus::RefreshRequired);
+        assert!(device.queued_edit(NOTE).unwrap().is_some());
+    }
+    assert_eq!(std::fs::metadata(&marker).unwrap().len(), 0);
+    let accepted = {
+        let server = http.0.borrow();
+        assert_eq!(server.commits, 1);
+        assert_eq!(server.attempts[0]["expectedHeadOid"], parent);
+        assert_eq!(server.notes[NOTE], EDIT);
+        server.head()
+    };
+    {
+        let mut db = Connection::open(&database).unwrap();
+        let mut device = library(&mut db);
+        let mut adapter = http.adapter();
+        adapter.qualify_lost_ack(fault.clone());
+        assert_eq!(device.sync_once(&mut adapter, NOTE).unwrap(), SyncStatus::Confirmed);
+        assert!(device.queued_edit(NOTE).unwrap().is_none());
+        assert!(device.local_status(NOTE).unwrap().conflict.is_none());
+    }
+    assert_eq!(http.0.borrow().attempts.len(), 1);
+    assert_eq!(http.0.borrow().head(), accepted);
+
+    // A fresh adapter on the same exact target cannot spend the marker again.
+    let fresh = HttpFixture::new();
+    let mut adapter = fresh.adapter();
+    adapter.qualify_lost_ack(fault);
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut device = library(&mut db);
+    local_edit(&mut device, &mut adapter);
+    assert_eq!(device.sync_once(&mut adapter, NOTE).unwrap(), SyncStatus::Confirmed);
+}
