@@ -218,7 +218,7 @@ impl Browser {
             .editor
             .as_ref()
             .filter(|opened| opened.branch == branch)
-            .map(|opened| {
+            .map(|opened| -> Result<NoteView, &'static str> {
                 let markdown = opened.note.markdown.as_deref().ok_or(STALE_EDITOR)?;
                 let status = library
                     .local_status(&opened.path)
