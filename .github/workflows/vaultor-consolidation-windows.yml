@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'ebe39033d19d8944abfd142c910ae8e8f4112bfe' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'cfe57a7d91622b6eb6748aef7ecbd7e15ae92ccd' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
@@ -39,6 +39,8 @@ jobs:
             @{
               productName = 'Vaultor Synced Library Fixture'
               mainBinaryName = 'vaultor-next'
+              # Windows registers the plugin at startup even on experimental builds.
+              plugins = @{ updater = @{ pubkey = ''; endpoints = @() } }
               bundle = @{
                 active = $true
                 targets = @('nsis')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,11 +45,28 @@ async function launch(root, enabled) {
   });
   app = {child};
   child.on('error', error => { app.startError = error; });
-  const port = await eventually(async () => {
-    if (app.startError) throw app.startError;
-    const file = await readFile(join(profile, 'EBWebView', 'DevToolsActivePort'), 'utf8');
-    return Number(file.split(/\r?\n/)[0]);
-  }, 'WebView2 debug port', 60_000);
+  let port;
+  try {
+    port = await eventually(async () => {
+      if (app.startError) throw app.startError;
+      const file = await readFile(join(profile, 'EBWebView', 'DevToolsActivePort'), 'utf8');
+      return Number(file.split(/\r?\n/)[0]);
+    }, 'WebView2 debug port', 60_000);
+  } catch (failure) {
+    let processStatus = null;
+    if (child.pid) {
+      try {
+        const json = execFileSync('pwsh', ['-NoProfile','-Command',
+          `Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue | Select-Object Id,Responding,MainWindowTitle | ConvertTo-Json -Compress`
+        ], {encoding:'utf8', timeout:7000, windowsHide:true}).trim();
+        processStatus = json ? JSON.parse(json) : null;
+      } catch {
+        processStatus = 'unavailable';
+      }
+    }
+    console.error(JSON.stringify({phase:'webview-startup', exitCode:child.exitCode, processStatus}));
+    throw failure;
+  }
   const target = await eventually(async () => {
     const response = await fetch('http://127.0.0.1:' + port + '/json/list', {signal: AbortSignal.timeout(2000)});
     if (!response.ok) return false;
