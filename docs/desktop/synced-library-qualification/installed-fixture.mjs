@@ -268,7 +268,7 @@ try {
   await choose('next-sync-branch','review');
   await select('plan');
   assert.match(await editor(), /^# Review plan/);
-  const review = remoteBranch('review');
+  const cleanReview = remoteBranch('review');
   await edit(firstEdit);
   await tap(button('Save locally'), 'Queue an edit on the later branch');
   await status('Saved locally. Waiting to sync.');
@@ -276,7 +276,13 @@ try {
   await assert.rejects(() => request('selectBranch',{branch:'gone'},grant), /branch is unavailable/i);
   assert.equal(await editor(), firstEdit);
 
+  // An unchanged head correctly short-circuits tree reads. Advance the
+  // disposable branch before withholding an entry from its new tree.
   await simulation();
+  await tap(button('Add competing edit'), 'Advance the review branch before the partial snapshot');
+  const review = remoteBranch('review');
+  assert.equal(review.revision, cleanReview.revision + 1);
+  assert.notEqual(review.notes['plan.md'], cleanReview.notes['plan.md']);
   await tap(button('Toggle incomplete snapshot'), 'Omit a tree entry without changing its claimed hash');
   await tap(button('Pull fixture'), 'Pull the incomplete snapshot');
   await eventually(() => evaluate("document.querySelector('.next-sync-fixture [role=alert]')?.textContent.includes('Could not verify a complete repository snapshot')"), 'Incomplete snapshot message');
@@ -285,7 +291,7 @@ try {
   assert.deepEqual(remoteBranch('review'), review);
   await tap(button('Toggle incomplete snapshot'), 'Restore the complete response');
   await tap(button('Pull fixture'), 'Retry Pull');
-  await eventually(() => evaluate('!(' + button('Sync fixture') + ').disabled'), 'Pull finished');
+  await status('The repository copy changed.');
 
   await choose('next-sync-branch','main');
   await select('plan');
@@ -295,7 +301,7 @@ try {
   assert.deepEqual(remoteBranch('review'), review);
   await choose('next-sync-branch','review');
   await select('plan');
-  await status('Saved locally. Waiting to sync.');
+  await status('The repository copy changed.');
   assert.equal(await editor(), firstEdit);
   await checkPublicView();
   await quit(true);
