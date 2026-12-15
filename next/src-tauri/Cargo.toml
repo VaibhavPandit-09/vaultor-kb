@@ -9,10 +9,11 @@ name = "vaultor_next"
 
 [features]
 default = ["desktop", "host"]
-desktop = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-updater", "dep:reqwest", "dep:tauri-build", "dep:if-addrs", "tls-ca", "dep:mdns-sd", "dep:qrcode"]
+desktop = ["github-sync", "dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-plugin-updater", "dep:reqwest", "dep:tauri-build", "dep:if-addrs", "tls-ca", "dep:mdns-sd", "dep:qrcode"]
 host = ["dep:axum", "dep:axum-server", "dep:futures-util", "dep:getrandom", "dep:hex", "dep:hyper-util", "dep:rustls", "dep:subtle", "dep:time", "tokio/fs", "tokio/io-util", "tokio/macros", "tokio/signal", "dep:tokio-util"]
 tls-ca = ["dep:rcgen", "dep:x509-parser", "dep:zeroize"]
 qualification-feed = ["desktop"]
+github-sync = ["dep:base64", "dep:sha1", "reqwest?/blocking"]
 
 [[bin]]
 name = "vaultor-next"
@@ -39,6 +40,8 @@ fs2 = "0.4"
 tokio = { version = "1", features = ["sync", "rt"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 sha2 = "0.10"
+sha1 = { version = "0.10", optional = true }
+base64 = { version = "0.22", optional = true }
 lopdf = { version = "0.47", default-features = false }
 ttf-parser = "0.25.1"
 zip = { version = "2.4.2", default-features = false, features = ["deflate-miniz"] }
