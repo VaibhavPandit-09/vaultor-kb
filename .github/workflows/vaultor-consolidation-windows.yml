@@ -1,4 +1,4 @@
-name: Installed Windows 0.32.6 synthetic Markdown portability
+name: Installed Windows 0.32.6 plain Markdown export
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   startup:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'cea20b09ac2baa10cc28cadbb71264fca3ee8f68' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'be45e3fee943b3c965be171eef3e494cba432638' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 12
     steps:

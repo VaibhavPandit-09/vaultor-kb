@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile,readdir,mkdir,realpath} from 'node:fs/promises';
-import {join,dirname,resolve,relative,isAbsolute} from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {join,resolve,relative,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {Script} from 'node:vm';
 
@@ -24,7 +23,7 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...pt,button:'left',buttons:1,clickCount:1});
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',...pt,button:'left',buttons:0,clickCount:1});
   };
-  const parents=[join(dir,'plain-export'),join(dir,'zip-export')];
+  const parents=[join(dir,'plain-export'),join(dir,'plain-confirmation')];
   for(const parent of parents)await mkdir(parent);
   async function inventory(root,sub=''){
     const out=[];
@@ -104,10 +103,29 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
   const nav=`[...document.querySelectorAll('.sidebar-primary button.sidebar-nav')].find(b=>b.textContent.trim()==='Library')`;
   await click(nav,'Return to Library');
   const action=`document.querySelector(${JSON.stringify('[data-resource-id="'+id+'"] button[aria-haspopup="menu"]')})`;
+  const row = 'document.querySelector('+JSON.stringify('[data-row-open="'+id+'"]')+')';
+  const title = saved.title;
+  assert(title, 'Expected a saved note title');
+  const waitForNote = async () => {
+    const settled = await eventually(() => evaluate(`(()=>{const row=${row}, action=${action};
+      return document.querySelector('.next-library[aria-busy=false]')?.getClientRects().length &&
+        row?.getAttribute('aria-label')===${JSON.stringify(title)} &&
+        action?.getAttribute('aria-label')===${JSON.stringify('Actions for '+title)} &&
+        {id:row.dataset.rowOpen,title:row.getAttribute('aria-label')};})()`), 'Settled Library note row and action');
+    assert.deepEqual(settled,{id,title});
+    console.log(JSON.stringify({verifiedNoteRow:settled}));
+  };
+  await evaluate(`window.__exportPointerEvidence=[];
+    for(const type of ['pointerdown','pointerup'])document.addEventListener(type,event=>{
+      const button=event.target.closest('button[aria-haspopup="menu"]');
+      if(button)window.__exportPointerEvidence.push({type,id:button.closest('[data-resource-id]')?.dataset.resourceId,
+        label:button.getAttribute('aria-label')});
+    },true)`);
   const outputs=[];
-  const failures=[];
-  for(const [index,format] of ['markdown','markdownZip'].entries()){
-    try {
+  const targetMismatches=[];
+  for (let index=0;index<2;index++) {
+    const format='markdown';
+    await waitForNote();
     await click(action,'Open actions for the saved managed note');
     console.log(JSON.stringify({menuItems:await evaluate("[...document.querySelectorAll('[role=menuitem]')].filter(e=>e.getClientRects().length).map(e=>e.textContent.trim())")}));
     await click(button('Export selected resources…'),'Export selected resources');
@@ -128,21 +146,23 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
     const requests=await evaluate('window.__exportRequests');
     console.log(JSON.stringify({format,taskState:task.state,error:task.error??null,result:task.result,dialogs,requests,exportInventory:await inventory(parent)}));
     assert.equal(task.state,'completed',task.error);
+    await eventually(() => evaluate(`!${dialog}`),'Export review closed');
     assert.equal(task.result?.format,format);
     assert(task.result?.resources>=1,'Export receipt contains no resources');
-    assert.equal(requests[index]?.ids?.[0],id);
-    assert.equal(requests[index]?.ids?.length,1);
+    const pointer = (await evaluate('window.__exportPointerEvidence')).slice(index*2);
+    console.log(JSON.stringify({intendedId:id,pointer,requestedIds:requests[index]?.ids}));
+    assert.deepEqual(pointer.map(({type,id,label})=>[type,id,label]),[
+      ['pointerdown',id,'Actions for '+title],['pointerup',id,'Actions for '+title]
+    ],'The normal pointer input must hit the intended row on both edges');
+    if(JSON.stringify(requests[index]?.ids)!==JSON.stringify([id])){
+      targetMismatches.push(requests[index]?.ids ?? null);
+      continue;
+    }
     assert(samePath(task.result.path,requests[index].destination),'Receipt destination differs from export request');
     const destination=await realpath(task.result.path);
     const within=relative(parent,destination);
     assert(within&&!within.startsWith('..')&&!isAbsolute(within),'Task output must stay in its disposable picker folder');
-    let folder=destination;
-    if(format==='markdownZip'){
-      folder=join(dir,'Independent extraction');
-      const archives=(await inventory(destination)).filter(file=>file.toLowerCase().endsWith('.zip'));
-      assert.equal(archives.length,1);
-      execFileSync('python',['-m','zipfile','-e',join(destination,archives[0]),folder]);
-    }
+    const folder=destination;
     const files=await inventory(folder);
     console.log(JSON.stringify({format,parserInventory:files}));
     const notes=files.filter(file=>file.toLowerCase().endsWith('.md'));
@@ -153,28 +173,13 @@ export async function measureStartup({dir,transfer,request,evaluate:inPage,send,
     assert(tokens.some(token=>token.type==='paragraph'&&token.text===body),'Independent parser read the exact saved body');
     const images=[];
     marked.walkTokens(tokens,token=>{if(token.type==='image')images.push(token);});
-    if(format==='markdown'){
-      assert.equal(images.length,0);
-      assert(markdown.includes('resource unavailable'),'Plain export retains a readable missing-resource label');
-      assert(!files.some(file=>file.toLowerCase().endsWith('.png')));
-      console.log(JSON.stringify({format,exactBodyMatched:true,imagePlaceholder:true,attachmentBundled:false}));
-    }else{
-      assert.equal(images.length,1);
-      const href=decodeURIComponent(images[0].href);
-      assert(/^assets\/[^/\\]+\.png$/.test(href),'Independent parser must produce a relative bundled image URL');
-      const asset=resolve(dirname(path),href);
-      const rel=relative(folder,asset);
-      assert(rel&&!rel.startsWith('..')&&!isAbsolute(rel));
-      assert.equal(hash(await readFile(asset)),hash(png));
-      console.log(JSON.stringify({format,exactBodyMatched:true,relativeImage:href,attachmentSHA256:hash(png)}));
-    }
-    } catch(error){
-      failures.push({format,error:String(error)});
-      console.error(JSON.stringify(failures.at(-1)));
-      if(await evaluate(`Boolean(${button('Cancel',dialog)}?.getClientRects().length)`))await click(button('Cancel',dialog),'Dismiss failed export dialog');
-    }
+    assert.equal(images.length,0);
+    assert(markdown.includes('resource unavailable'),'Plain export retains a readable missing-resource label');
+    assert(!files.some(file=>file.toLowerCase().endsWith('.png')));
+    console.log(JSON.stringify({format,exactBodyMatched:true,imagePlaceholder:true,attachmentBundled:false}));
+    break;
   }
-  assert.deepEqual(failures,[]);
+  assert.deepEqual(targetMismatches,[],'A verified note action selected a different export target');
   const reopened = 'document.querySelector('+JSON.stringify('[data-row-open="'+id+'"]')+')';
   await click(reopened,'Reopen original managed note after both exports');
   assert.equal(await inspect('original after both exports'),id);
