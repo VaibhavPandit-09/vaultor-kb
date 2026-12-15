@@ -79,7 +79,7 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
   await dialog.findByText('Saved locally. Waiting to sync.');
   fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
   await dialog.findByText('Selected branch: review');
-  fireEvent.click(dialog.getByRole('button',{name:'Pull',exact:true}));
+  fireEvent.click(dialog.getByRole('button',{name:/^Pull$/}));
   await dialog.findByText(/repository copy changed/);
   fireEvent.click(dialog.getByText('Review cached repository copy'));
   expect(dialog.getByText('# Remote')).toBeTruthy();
