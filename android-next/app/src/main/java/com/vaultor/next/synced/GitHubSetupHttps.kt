@@ -9,11 +9,15 @@ import okhttp3.Request
 
 /** Closed list of OAuth and grant-verification requests available to the native setup service. */
 @Keep
-internal class GitHubSetupHttps private constructor(private val calls: GitHubHttpsCall) {
+internal class GitHubSetupHttps private constructor(
+    private val calls: GitHubHttpsCall,
+    private val networkAvailable: () -> Boolean,
+) {
     suspend fun <T> run(operation: () -> T): T = calls.run(operation)
 
     fun exchange(operation: Int, installation: String, form: ByteArray, access: ByteArray?): ByteArray? {
         try {
+            if (!networkAvailable()) return null
             val request = Request.Builder()
                 .header("Accept", "application/json")
                 .header("User-Agent", "Vaultor-Android")
@@ -53,7 +57,7 @@ internal class GitHubSetupHttps private constructor(private val calls: GitHubHtt
 
     fun graph(json: ByteArray, access: ByteArray, maximum: Int): ByteArray? =
         try {
-            if (isAccessToken(access)) GitHubGraphqlHttps.post(calls, access.decodeToString(), json, maximum)
+            if (networkAvailable() && isAccessToken(access)) GitHubGraphqlHttps.post(calls, access.decodeToString(), json, maximum)
             else null
         } finally {
             access.fill(0)
@@ -77,12 +81,12 @@ internal class GitHubSetupHttps private constructor(private val calls: GitHubHtt
         private fun isAccessToken(access: ByteArray?): Boolean =
             access != null && access.size in 5..516 && ACCESS_TOKEN.matches(access.decodeToString())
 
-        fun production() = GitHubSetupHttps(GitHubHttpsCall())
+        fun production() = GitHubSetupHttps(GitHubHttpsCall()) { true }
 
-        fun fixture(interceptor: Interceptor): GitHubSetupHttps {
+        fun fixture(interceptor: Interceptor, networkAvailable: () -> Boolean): GitHubSetupHttps {
             check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
             val client = GitHubHttpsCall.defaultClient.newBuilder().addInterceptor(interceptor).build()
-            return GitHubSetupHttps(GitHubHttpsCall(client))
+            return GitHubSetupHttps(GitHubHttpsCall(client), networkAvailable)
         }
     }
 }

@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Android Synced Library durable Markdown editor
+
+The regular Library’s GitHub Synced Library route remembers a verified branch, lists its scoped cache and opens the native raw Markdown editor. Save persists to the shared outbox without networking, Pull refreshes the snapshot, and explicit per-note Sync checks authorization and the original branch before committing. Conflict review displays saved local text and current remote bytes. The focused installed fixture uses real guest network loss and process restart along with disposable OAuth and GitHub replies. Product Help availability remains unchanged until live qualification.
+
+
 ### 2026-12-15 — Android native GitHub setup transport
 
 Android setup calls the shared device authorization and paginated repository catalog through a constrained OkHttp client and JNI. It uses the same native deployment pins as Windows, an active workspace lease, the app-private Keystore vault and opaque connection handles. Setup exposes verified account and branch metadata without accessing or changing note databases. The installed debug fixture injects synthetic OAuth, REST and GraphQL replies at the Android HTTPS boundary. Live qualification and Markdown editor integration remain separate. Product Help and feature availability remain unchanged pending an approved deployment.

@@ -51,7 +51,13 @@ Android setup uses native HTTPS for device code creation, token exchange and ref
 
 Android setup uses the same six compile-time pins as Windows: `VAULTOR_SYNC_GITHUB_CLIENT_ID`, `VAULTOR_SYNC_GITHUB_ACCOUNT_ID`, `VAULTOR_SYNC_GITHUB_APP_ID`, `VAULTOR_SYNC_GITHUB_INSTALLATION_ID`, `VAULTOR_SYNC_GITHUB_REPOSITORY_ID`, and `VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID`. These are deployment identifiers. A native workspace lease and opaque connection handle fence setup commands. Only display metadata reaches Compose. The platform browser opens only GitHub's fixed verification page after a user action. The Keystore vault for live setup and the debug fixture use distinct app-private directories.
 
-After the shared service verifies the pinned private writable grant, Android calls the shared `Github::setup` catalog. It reads at most ten pages of fifty heads. Selection refreshes the catalog and checks the exact current branch head. Failed selection retains the previous selection. Setup does not open a Markdown cache, publish, or change the destination of any existing outbox operation. The branch selection is process-local until live cache and editor integration is authorized.
+After the shared service verifies the pinned private writable grant, Android calls the shared `Github::setup` catalog. It reads at most ten pages of fifty heads. Selection refreshes the catalog and checks the exact current branch head. Failed selection retains the previous selection. Setup remembers the verified branch in app-private device SQLite keyed by workspace and immutable repository. Branch selection does not pull or publish. The Library reads the selected branch’s cached Markdown offline and scopes its note editor and outbox to the workspace, repository and branch. Switching branches ends the current editor session and preserves each branch’s existing cache and queued work.
+
+### Android Synced Library editor
+
+Open **GitHub Synced Library** from the normal Library menu. **Pull branch** refreshes the selected branch’s cache. Open a cached file to edit its original UTF-8 Markdown. **Save Markdown** persists locally without requiring authorization or a network. **Sync note** explicitly publishes at most one queued operation to the note’s original branch after fresh grant and revision verification. A pending conflict shows editable local Markdown and the last verified remote version, including a remote deletion. Branch selection, Pull, cache reopen and reauthorization make no remote writes.
+
+The guarded build uses the same Library route, editor and SQLite service with disposable authorization and provider replies. Its separate fixture repository checks real guest network loss and process death, explicit branch-scoped Sync and visible conflict preservation. Live GitHub accounts and physical hardware still require qualification. Managed rich-text notes and linked files keep their existing editors and storage.
 
 ### Provider contract implemented
 

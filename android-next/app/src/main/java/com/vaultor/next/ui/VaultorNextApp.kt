@@ -1062,16 +1062,18 @@ fun VaultorNextApp(
                                                             onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
                                                         )
                                                     }
-                                                    if (workspaceReady && !activeWorkspace.isHosted &&
-                                                        remember { runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false) }
-                                                    ) {
+                                                    val syncedFixture = BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE
+                                                    val syncedLive = remember {
+                                                        runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false)
+                                                    }
+                                                    if (workspaceReady && !activeWorkspace.isHosted && (syncedLive || syncedFixture)) {
                                                         DropdownMenuItem(
                                                             text = { Text("GitHub Synced Library") },
                                                             onClick = {
                                                                 libOverflowOpen = false
                                                                 val workspaceId = activeWorkspace.id
                                                                 localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
-                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = false))
+                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixture))
                                                                 }
                                                             },
                                                         )
@@ -1102,16 +1104,7 @@ fun VaultorNextApp(
                                                                 }
                                                             },
                                                         )
-                                                        DropdownMenuItem(
-                                                            text = { Text("GitHub setup fixture") },
-                                                            onClick = {
-                                                                libOverflowOpen = false
-                                                                val workspaceId = activeWorkspace.id
-                                                                localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
-                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = true))
-                                                                }
-                                                            },
-                                                        )
+
                                                     }
                                                     DropdownMenuItem(
                                                         text = { Text("Linked Markdown files") },

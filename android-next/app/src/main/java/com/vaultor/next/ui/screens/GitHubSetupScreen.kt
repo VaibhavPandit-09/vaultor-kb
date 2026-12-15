@@ -1,13 +1,22 @@
 package com.vaultor.next.ui.screens
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,10 +37,14 @@ import com.vaultor.next.synced.newGitHubSetupFixture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 private const val VERIFICATION_URI = "https://github.com/login/device"
+
+private fun JSONObject.stringOrNull(name: String): String? = if (isNull(name)) null else getString(name)
+private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length(), ::getString)
 
 @Composable
 internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> Unit) {
@@ -39,56 +52,93 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val fixture = remember(lease, disposable) { if (disposable) newGitHubSetupFixture() else null }
+    val connectivity = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     val vault = remember(context, disposable) {
         GitHubGrantVault(File(context.noBackupFilesDir, if (disposable) "github-setup-test-grants" else "github-sync-grants"))
+    }
+    val database = remember(context, disposable) {
+        File(context.noBackupFilesDir, if (disposable) "github-library-fixture-cache.sqlite" else "github-library-cache.sqlite")
     }
     var response by remember(lease) { mutableStateOf<JSONObject?>(null) }
     var catalog by remember(lease) { mutableStateOf<JSONObject?>(null) }
     var message by remember(lease) { mutableStateOf<String?>(null) }
+    var notice by remember(lease) { mutableStateOf<String?>(null) }
     var busy by remember(lease) { mutableStateOf(false) }
+    var showConnection by remember(lease) { mutableStateOf(false) }
     var wrongRepository by remember(lease) { mutableStateOf(false) }
     var deletedReview by remember(lease) { mutableStateOf(false) }
+    var markdown by remember(lease) { mutableStateOf("") }
+    var discard by remember(lease) { mutableStateOf(false) }
     val auth = response?.optJSONObject("authorization")
     val pending = auth?.optJSONObject("authorization")
-    val handle = auth?.optString("connectionHandle")?.takeUnless { it.isEmpty() || it == "null" }
+    val handle = auth?.stringOrNull("connectionHandle")
+    val branch = response?.stringOrNull("branch")
+    val library = response?.optJSONObject("library")
+    val note = library?.optJSONObject("note")
+    val editor = note?.stringOrNull("editor")
+    val dirty = note != null && markdown != note.getString("markdown")
 
-    fun send(op: String, branch: String? = null) {
+    fun send(op: String, argument: String? = null) {
         if (busy) return
         val request = JSONObject().put("op", op)
         when (op) {
-            "poll", "cancel" -> request.put("id", pending?.getString("id") ?: return)
-            "listBranches", "selectBranch" -> request.put("handle", handle ?: return)
+            "poll", "cancel" -> request.put("id", pending?.stringOrNull("id") ?: return)
+            "listBranches", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
         }
-        if (branch != null) request.put("branch", branch)
+        when (op) {
+            "selectBranch" -> request.put("branch", argument ?: return)
+            "openNote" -> request.put("path", argument ?: return)
+            "saveNote", "sync", "fixtureCompete" -> request.put("editor", editor ?: return)
+        }
+        if (op == "saveNote") request.put("markdown", markdown)
         busy = true
+        notice = null
         message = null
         scope.launch {
             try {
-                val transport = fixture?.operation() ?: GitHubSetupHttps.production()
+                val transport = fixture?.operation {
+                    connectivity?.let { manager ->
+                        manager.getNetworkCapabilities(manager.activeNetwork)
+                            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    } == true
+                } ?: GitHubSetupHttps.production()
                 val value = transport.run {
                     val raw = if (disposable) {
-                        VaultorRust.nativeGitHubSetupFixture(lease, request.toString(), transport, vault)
+                        VaultorRust.nativeGitHubSetupFixture(lease, request.toString(), database.absolutePath, transport, vault)
                     } else {
-                        VaultorRust.nativeGitHubSetup(lease, request.toString(), transport, vault)
+                        VaultorRust.nativeGitHubSetup(lease, request.toString(), database.absolutePath, transport, vault)
                     }
                     VaultorRust.unwrapOk(raw).getJSONObject("ok")
                 }
                 response = value
-                message = value.optString("message").takeUnless { it.isEmpty() || it == "null" }
+                message = value.stringOrNull("message")
+                notice = value.stringOrNull("notice")
                 val newCatalog = value.optJSONObject("catalog")
-                val newHandle = value.getJSONObject("authorization").optString("connectionHandle")
-                if (newHandle.isEmpty() || newHandle == "null") catalog = null
+                val newHandle = value.getJSONObject("authorization").stringOrNull("connectionHandle")
+                if (newHandle == null) catalog = null
                 else if (newCatalog != null) catalog = newCatalog
+                // Keep an unsaved buffer whenever the native operation refuses the save.
+                if (!dirty || (op == "saveNote" && message == null) || op == "closeNote") {
+                    markdown = value.optJSONObject("library")?.optJSONObject("note")
+                        ?.getString("markdown").orEmpty()
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                message = failure.message ?: "GitHub setup is unavailable."
+                message = failure.message ?: "GitHub Synced Library is unavailable."
             } catch (_: UnsatisfiedLinkError) {
-                message = "GitHub setup is unavailable in this build."
+                message = "GitHub Synced Library is unavailable in this build."
             } finally {
                 busy = false
             }
         }
+    }
+
+    fun back() {
+        if (busy) return
+        if (dirty) discard = true
+        else if (note != null) send("closeNote")
+        else onBack()
     }
 
     LaunchedEffect(lease) { send("status") }
@@ -98,60 +148,140 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
             send("poll")
         }
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TextButton(onClick = onBack) { Text("Back to Library") }
-        Text(if (disposable) "GitHub setup fixture" else "GitHub Synced Library", style = MaterialTheme.typography.titleLarge)
-        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        when {
-            pending != null -> {
-                Text("Waiting for approval")
-                Text(pending.getString("userCode"), style = MaterialTheme.typography.titleMedium)
-                if (!disposable && pending.optString("verificationUri") == VERIFICATION_URI) {
-                    TextButton(onClick = { uriHandler.openUri(VERIFICATION_URI) }) { Text("Open GitHub verification") }
-                }
-                TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
+    BackHandler { back() }
+
+    if (note != null) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Synced notes") }
+            Text(note.getString("path"), style = MaterialTheme.typography.titleLarge)
+            branch?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            if (dirty) Text("Unsaved changes")
+            else if (note.getBoolean("protected")) Text("Protected draft")
+            else if (note.getBoolean("pending")) Text("Pending sync")
+            else Text("Cached Markdown")
+            notice?.let { Text(it) }
+            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            OutlinedTextField(
+                value = markdown,
+                onValueChange = { markdown = it },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Markdown") },
+                minLines = 5,
+            )
+            Button(onClick = { send("saveNote") }, enabled = dirty && !busy) { Text("Save Markdown") }
+            TextButton(onClick = { send("sync") }, enabled = !dirty && !busy && handle != null && note.getBoolean("pending")) {
+                Text("Sync note")
             }
-            handle != null -> {
-                Text("GitHub connected")
-                val selected = response?.optString("branch")?.takeUnless { it.isEmpty() || it == "null" }
-                selected?.let { Text("Selected branch · $it") }
-                TextButton(onClick = { send("listBranches") }, enabled = !busy) { Text("Load branches") }
-                if (fixture != null) {
-                    TextButton(onClick = {
-                        deletedReview = !deletedReview
-                        fixture.removeReviewHead(deletedReview)
-                    }, enabled = !busy) { Text(if (deletedReview) "Restore fixture branch" else "Simulate deleted review branch") }
+            TextButton(onClick = { send("pull") }, enabled = !dirty && !busy && handle != null) { Text("Pull branch") }
+            note.stringOrNull("conflict")?.let { conflict ->
+                HorizontalDivider()
+                Text(conflict, style = MaterialTheme.typography.titleMedium)
+                Text("Remote Markdown", style = MaterialTheme.typography.labelLarge)
+                Text(note.stringOrNull("remoteMarkdown") ?: "The note is absent from the remote branch.")
+            }
+            if (fixture != null) {
+                TextButton(onClick = { send("fixtureCompete") }, enabled = !dirty && !busy) {
+                    Text("Simulate competing edit")
                 }
-                catalog?.let { listing ->
-                    Text(listing.getString("account"))
-                    Text(listing.getString("repository"))
-                    val branches = listing.getJSONArray("branches")
-                    val default = listing.optString("defaultBranch")
-                    if (branches.length() == 0) Text("No branches in this repository")
-                    for (index in 0 until branches.length()) {
-                        val branch = branches.getString(index)
-                        TextButton(onClick = { send("selectBranch", branch) }, enabled = !busy) {
-                            Text(if (branch == default) "$branch (default)" else branch)
+            }
+        }
+    } else {
+        val paths = library?.optJSONArray("paths").strings()
+        val queued = library?.optJSONArray("pendingPaths").strings().toSet()
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Library") }
+                Text("Synced notes", style = MaterialTheme.typography.titleLarge)
+                branch?.let { Text("Selected branch · $it") }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                notice?.let { Text(it) }
+                if (branch != null) {
+                    TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
+                        Text(if (showConnection) "Hide connection and branches" else "Connection and branches")
+                    }
+                    TextButton(onClick = { send("pull") }, enabled = !busy && handle != null) { Text("Pull branch") }
+                    if (library?.optBoolean("hasSnapshot") != true) Text("Pull this branch to cache its notes.")
+                    else if (paths.isEmpty()) Text("No Markdown notes in this branch")
+                }
+            }
+            if (showConnection || branch == null) {
+                item {
+                    when {
+                        pending != null -> {
+                            Text("Waiting for approval")
+                            Text(pending.getString("userCode"), style = MaterialTheme.typography.titleMedium)
+                            if (!disposable && pending.optString("verificationUri") == VERIFICATION_URI) {
+                                TextButton(onClick = { uriHandler.openUri(VERIFICATION_URI) }) { Text("Open GitHub verification") }
+                            }
+                            TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
+                        }
+                        handle != null -> {
+                            Text("GitHub connected")
+                            TextButton(onClick = { send("listBranches") }, enabled = !busy) { Text("Load branches") }
+                            catalog?.let { listing ->
+                                Text(listing.getString("account"))
+                                Text(listing.getString("repository"))
+                            }
+                            if (fixture != null) {
+                                TextButton(onClick = {
+                                    deletedReview = !deletedReview
+                                    fixture.removeReviewHead(deletedReview)
+                                }, enabled = !busy) {
+                                    Text(if (deletedReview) "Restore fixture branch" else "Simulate deleted review branch")
+                                }
+                            }
+                        }
+                        response != null -> {
+                            if (fixture != null) {
+                                TextButton(onClick = {
+                                    wrongRepository = !wrongRepository
+                                    fixture.useWrongRepository(wrongRepository)
+                                }, enabled = !busy) {
+                                    Text(if (wrongRepository) "Restore fixture repository" else "Simulate wrong repository")
+                                }
+                            }
+                            Button(onClick = { send("connect") }, enabled = !busy) { Text("Connect GitHub") }
+                        }
+                        busy -> Text("Opening Synced Library…")
+                    }
+                }
+                if (handle != null) {
+                    val branches = catalog?.optJSONArray("branches").strings()
+                    items(branches, key = { "branch:$it" }) { option ->
+                        TextButton(onClick = { send("selectBranch", option) }, enabled = !busy) {
+                            Text(if (option == catalog?.stringOrNull("defaultBranch")) "$option (default)" else option)
                         }
                     }
-                }
-                TextButton(onClick = { send("disconnect") }, enabled = !busy) { Text("Disconnect GitHub") }
-            }
-            response != null -> {
-                if (fixture != null) {
-                    TextButton(onClick = {
-                        wrongRepository = !wrongRepository
-                        fixture.useWrongRepository(wrongRepository)
-                    }, enabled = !busy) {
-                        Text(if (wrongRepository) "Restore fixture repository" else "Simulate wrong repository")
+                    item {
+                        TextButton(onClick = { send("disconnect") }, enabled = !busy) { Text("Disconnect GitHub") }
                     }
                 }
-                Button(onClick = { send("connect") }, enabled = !busy) { Text("Connect GitHub") }
             }
-            busy -> Text("Opening GitHub setup…")
+            items(paths, key = { "note:$it" }) { path ->
+                TextButton(onClick = { send("openNote", path) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(path)
+                        if (path in queued) Text("Pending sync", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
+    }
+
+    if (discard) {
+        AlertDialog(
+            onDismissRequest = { discard = false },
+            title = { Text("Discard unsaved changes?") },
+            text = { Text("Your last saved edit will remain on this device.") },
+            confirmButton = { TextButton(onClick = { discard = false; send("closeNote") }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } },
+        )
     }
 }

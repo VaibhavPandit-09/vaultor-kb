@@ -19,7 +19,7 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
 
     override fun useWrongRepository(enabled: Boolean) { wrongRepository.set(enabled) }
     override fun removeReviewHead(enabled: Boolean) { deletedReview.set(enabled) }
-    override fun operation() = GitHubSetupHttps.fixture(this)
+    override fun operation(networkAvailable: () -> Boolean) = GitHubSetupHttps.fixture(this, networkAvailable)
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -87,7 +87,7 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
             "/user/installations/103/repositories" -> {
                 check(request.url.query == "per_page=2")
                 val id = if (wrongRepository.get()) 105 else 104
-                """{"total_count":1,"repositories":[{"id":$id,"node_id":"R_setupFixture","visibility":"private","permissions":{"push":true}}]}"""
+                """{"total_count":1,"repositories":[{"id":$id,"node_id":"R_vaultor_disposable_notes","visibility":"private","permissions":{"push":true}}]}"""
             }
             else -> error("Unexpected GitHub fixture REST path")
         }
@@ -98,8 +98,8 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
         check(request.header("Authorization") == "Bearer ghu_setup_rotated")
         val payload = JSONObject(read(request))
         val variables = payload.getJSONObject("variables")
-        check(variables.getString("repo") == "R_setupFixture")
-        val identity = """"id":"R_setupFixture","visibility":"PRIVATE","viewerPermission":"WRITE""""
+        check(variables.getString("repo") == "R_vaultor_disposable_notes")
+        val identity = """"id":"R_vaultor_disposable_notes","visibility":"PRIVATE","viewerPermission":"WRITE""""
         return when {
             payload.getString("query").startsWith("query SyncedSetup") -> {
                 val first = variables.isNull("after")

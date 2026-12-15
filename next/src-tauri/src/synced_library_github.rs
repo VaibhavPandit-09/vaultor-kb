@@ -682,6 +682,9 @@ mod windows_http {
 #[path = "synced_library_mock_http.rs"]
 pub(crate) mod mock;
 
+#[cfg(feature = "synced-library-qualification")]
+pub use mock::{Branch as FixtureBranch, Link as FixtureLink, MockHttp as FixtureHttp, MOCK_REPO_ID};
+
 #[cfg(test)]
 #[path = "synced_library_github_tests.rs"]
 mod tests;

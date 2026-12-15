@@ -40,10 +40,7 @@ def main(apk):
     device.adb("shell", "wm", "density", "160")
     device.launch()
     device.tap(wait_for("content-desc", "Library options", enabled=True))
-    wait_for("text", "GitHub setup fixture", enabled=True)
-    screen = device.read_screen()
-    assert not any(node.get("text") == "GitHub Synced Library" for node in screen.iter("node"))
-    click("GitHub setup fixture")
+    click("GitHub Synced Library")
     click("Simulate wrong repository")
     click("Connect GitHub")
     wait_for("text", "GitHub did not grant access to the configured private repository.")
@@ -64,6 +61,7 @@ def main(apk):
 
     click("main (default)")
     wait_for("text", "Selected branch · main")
+    click("Connection and branches")
     click("Simulate deleted review branch")
     click("review")
     wait_for("text", "The selected branch is no longer available.")
@@ -73,7 +71,7 @@ def main(apk):
     wait_for("text", "Selected branch · review")
 
     files = device.adb("shell", f"run-as {PACKAGE} ls -1 no_backup")
-    assert not any(line.startswith("synced-") and line.endswith(".sqlite") for line in files.splitlines())
+    assert "github-library-fixture-remote.sqlite" not in files.splitlines()
     click("Disconnect GitHub")
     wait_for("text", "Connect GitHub", enabled=True)
     no_grant()
@@ -84,7 +82,7 @@ def main(apk):
         "selected_account_and_private_repository_verified": True,
         "second_page_branch_visible": True,
         "deleted_branch_refused_and_previous_selection_preserved": True,
-        "setup_created_no_synced_note_database_or_write": True,
+        "setup_initialized_no_remote_fixture_and_made_no_write": True,
         "disconnect_removed_grant": True,
         "network": "deterministic debug interceptor on the Android HTTPS request path",
     }))

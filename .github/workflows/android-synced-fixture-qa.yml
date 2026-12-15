@@ -132,5 +132,5 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          python3 android-next/scripts/verify_synced_github_setup.py \
-            android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/github-setup.txt
+          python3 android-next/scripts/verify_synced_library_editor.py \
+            android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/github-library-editor.txt

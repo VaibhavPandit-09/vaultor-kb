@@ -617,3 +617,5 @@ mod github_grant_vault;
 mod github_http;
 #[cfg(feature = "github-sync")]
 mod github_setup;
+#[cfg(feature = "github-sync")]
+mod github_library;

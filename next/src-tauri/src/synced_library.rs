@@ -470,6 +470,18 @@ impl<'db> Library<'db> {
         })
     }
 
+    /// Include locally edited paths even when the current remote snapshot removed them.
+    pub fn editable_paths(&self) -> Result<Vec<String>, Error> {
+        let mut statement = self.db.prepare(
+            "SELECT path FROM sync_library_notes WHERE library_id = ?1
+             UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1
+             UNION SELECT path FROM sync_library_drafts WHERE library_id = ?1
+             ORDER BY path",
+        )?;
+        let rows = statement.query_map([self.scope_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn pending_paths(&self) -> Result<Vec<String>, Error> {
         let mut statement = self
             .db
