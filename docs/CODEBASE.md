@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Windows 0.32.6 release source
+
+Pins the previously installed-tested Trash Restore focus and Library Search options fixes on canonical source with synchronized desktop versions and byte-matched release notes. Bundled Help already covers both changes. Local source and notes validation precede exact signed Windows qualification. No architecture change.
+
 ### 2026-12-15 — Mark Library Search options as a dropdown
 
 The Search options trigger uses the same down chevron as Import. The renderer regression checks the visible cue, the accessible expanded state and Escape focus return. Help identifies the control. Search and filtering behavior are unchanged.

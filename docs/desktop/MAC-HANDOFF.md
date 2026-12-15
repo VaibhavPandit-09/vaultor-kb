@@ -163,3 +163,7 @@ For a separately authorized Mac build, resolve the Windows tag and record its di
 ### Window toolbar / 0.32.5
 
 For an authorized Mac companion, resolve the verified Windows v0.32.5 tag and use the native Apple Silicon procedure above. Verify window controls, Activity pointer and keyboard access, Escape focus return, and access to Highlights, Writing, and Note highlights through Application menu at tight widths. Check offline What's New. Mac packaging, signing, updater trust, and runtime behavior require separate qualification.
+
+### Trash Restore and Library Search options / 0.32.6
+
+For an authorized Mac companion, resolve the final Windows v0.32.6 tag. With disposable notes, verify keyboard focus after restoring a Trash row and the last row, then check the Search options dropdown cue, opening, and Escape focus at normal and compact widths. Verify offline What’s New. Native Mac input, packaging, signing, and updater trust need separate qualification.
