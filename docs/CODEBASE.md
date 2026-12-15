@@ -1724,3 +1724,7 @@ Android Next Connections separates Paste code from Manual entry. Share Workspace
 ### Android GitHub release transport
 
 Android Next recognizes its dedicated channel manifest on the Android release control ref. It derives APK URLs from stable Android version names and permits one redirect to GitHub's release asset CDN only for the exact Android repository and tag path. Private and loopback sources retain their same-origin, no-redirect behavior. The Android QA workflow checks route refusals and exercises the existing disposable installer fixture. See [Android Next test distribution](android/ANDROID-NEXT-TEST-DISTRIBUTION.md) for the independent release naming and feed.
+
+### Android Next ARM64 candidate qualification
+
+The Android-only release build option assembles version 0.2.0, versionCode 42 and requires the canonical Android release manifest. The 40/41 disposable updater fixtures retain their existing configuration. The isolated ARM64 job builds an unsigned APK in a container without runner credentials and verifies package, API level, ABI, version, alignment and digest without uploading the APK. Android Help and feature availability are unchanged.
