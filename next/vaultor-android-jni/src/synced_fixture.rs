@@ -1,6 +1,6 @@
-use super::{get_string, wrap_result};
+use super::{get_string, github_http::AndroidGraphqlHttp, wrap_result};
 use jni::{
-    objects::{JClass, JString},
+    objects::{JClass, JObject, JString},
     sys::{jboolean, jstring, JNI_FALSE},
     JNIEnv,
 };
@@ -8,6 +8,7 @@ use std::{path::Path, sync::Mutex};
 use uuid::Uuid;
 use vaultor_next::{
     synced_library_fixture::{Fixture, Request},
+    synced_library_github::GraphqlHttp,
     synced_library_github_fixture,
 };
 
@@ -15,13 +16,14 @@ static FIXTURE: Mutex<Option<Fixture>> = Mutex::new(None);
 static GITHUB_FIXTURE: Mutex<Option<synced_library_github_fixture::Fixture>> = Mutex::new(None);
 
 #[no_mangle]
-pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeSyncedFixture(
-    mut env: JNIEnv,
+pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeSyncedFixture<'local>(
+    mut env: JNIEnv<'local>,
     _class: JClass,
     database: JString,
     workspace: JString,
     request: JString,
     github: jboolean,
+    transport: JObject<'local>,
 ) -> jstring {
     let result = (|| {
         let database = get_string(&mut env, database)?;
@@ -34,7 +36,13 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeSync
             let request = serde_json::from_str(&request).map_err(|_| "Invalid GitHub fixture request.")?;
             let mut holder = GITHUB_FIXTURE.lock().map_err(|_| "GitHub fixture is unavailable.")?;
             let fixture = holder.get_or_insert_with(synced_library_github_fixture::Fixture::default);
-            serde_json::to_value(fixture.execute(database, workspace, request)?)
+            let mut android = AndroidGraphqlHttp { env: &mut env, transport: &transport };
+            let http = if transport.is_null() {
+                None
+            } else {
+                Some(&mut android as &mut dyn GraphqlHttp)
+            };
+            serde_json::to_value(fixture.execute_with_http(database, workspace, request, http)?)
         } else {
             let request: Request =
                 serde_json::from_str(&request).map_err(|_| "Invalid sync fixture request.")?;

@@ -608,3 +608,6 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeHost
 
 #[cfg(feature = "synced-library-fixture")]
 mod synced_fixture;
+
+#[cfg(feature = "github-sync")]
+mod github_http;

@@ -16,6 +16,7 @@ object VaultorRust {
         workspaceId: String,
         requestJson: String,
         mockGithub: Boolean,
+        transport: Any? = null,
     ): String
     external fun nativeWorkspaceRequest(handle: Long, requestJson: String): String
 

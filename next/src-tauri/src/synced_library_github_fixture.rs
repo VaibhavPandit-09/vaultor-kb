@@ -3,7 +3,7 @@
 use crate::synced_library::{Conflict, EditorNote, Library, Scope, SyncError, SyncStatus};
 use crate::synced_library_github::{
     mock::{Branch, Link, MockHttp, MOCK_REPO_ID},
-    Error as GithubError, Github,
+    Error as GithubError, Github, GraphqlHttp, HttpError, HttpResponse,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -182,6 +182,17 @@ impl Fixture {
         workspace: Uuid,
         request: Request,
     ) -> Result<View, String> {
+        self.execute_with_http(database, workspace, request, None)
+    }
+
+    /// Qualification callers can replace the synthetic HTTP response for this attempt.
+    pub fn execute_with_http(
+        &mut self,
+        database: &Path,
+        workspace: Uuid,
+        request: Request,
+        mut http: Option<&mut dyn GraphqlHttp>,
+    ) -> Result<View, String> {
         let mut db = Connection::open(database).map_err(failure)?;
         let key = workspace.to_string();
         let mut selection = Selection::load(&db, &key)?;
@@ -199,12 +210,12 @@ impl Fixture {
                 if selection.branch != Some(branch) {
                     selection.branch = Some(branch);
                     let mut library = open_library(&mut db, workspace, branch)?;
-                    refresh(&mut library, database, workspace, &mut selection, None)?;
+                    refresh(&mut library, database, workspace, &mut selection, None, &mut http)?;
                     self.session = None;
                 }
             }
             Request::Disconnect => selection.connection = Link::Disconnected,
-            other => attempt = self.apply(&mut db, database, workspace, &mut selection, other)?,
+            other => attempt = self.apply(&mut db, database, workspace, &mut selection, other, &mut http)?,
         }
         let note = self.view(&mut db, workspace, selection.branch, attempt)?;
         selection.save(&db, &key)?;
@@ -223,13 +234,14 @@ impl Fixture {
         workspace: Uuid,
         selection: &mut Selection,
         request: Request,
+        http: &mut Option<&mut dyn GraphqlHttp>,
     ) -> Result<Attempt, String> {
         let branch = selection.expect_branch()?;
         let mut library = open_library(db, workspace, branch)?;
         match request {
             Request::Open { sample } => {
                 if library.snapshot_version().map_err(failure)?.is_none() {
-                    refresh(&mut library, database, workspace, selection, None)?;
+                    refresh(&mut library, database, workspace, selection, None, http)?;
                     if library.snapshot_version().map_err(failure)?.is_none() {
                         return Err(
                             "Connect and pull this branch before opening its notes offline.".into(),
@@ -271,11 +283,11 @@ impl Fixture {
             }
             Request::Pull { session } => {
                 self.require(workspace, branch, session)?;
-                return refresh(&mut library, database, workspace, selection, None);
+                return refresh(&mut library, database, workspace, selection, None, http);
             }
             Request::Sync { session } => {
                 let path = self.require(workspace, branch, session)?.sample.path();
-                return refresh(&mut library, database, workspace, selection, Some(path));
+                return refresh(&mut library, database, workspace, selection, Some(path), http);
             }
             Request::Scenario { session, condition } => {
                 let path = self.require(workspace, branch, session)?.sample.path();
@@ -395,6 +407,7 @@ fn refresh(
     workspace: Uuid,
     selection: &mut Selection,
     path: Option<&str>,
+    http: &mut Option<&mut dyn GraphqlHttp>,
 ) -> Result<Attempt, String> {
     if matches!(selection.connection, Link::Disconnected | Link::Revoked) {
         return Ok(if path.is_some() {
@@ -404,9 +417,15 @@ fn refresh(
         });
     }
     let branch = selection.expect_branch()?;
-    let transport =
-        MockHttp::open(database, workspace, branch, selection.connection).map_err(failure)?;
-    let mut provider = provider(transport, branch)?;
+    let mut mock;
+    let transport = match http.as_deref_mut() {
+        Some(transport) => transport,
+        None => {
+            mock = MockHttp::open(database, workspace, branch, selection.connection).map_err(failure)?;
+            &mut mock
+        }
+    };
+    let mut provider = provider(BorrowedHttp(transport), branch)?;
     let outcome = if let Some(path) = path {
         library.sync_once(&mut provider, path)
     } else {
@@ -415,7 +434,15 @@ fn refresh(
     observe(selection, outcome)
 }
 
-fn provider(transport: MockHttp, branch: Branch) -> Result<Github<MockHttp>, String> {
+struct BorrowedHttp<'a>(&'a mut dyn GraphqlHttp);
+
+impl GraphqlHttp for BorrowedHttp<'_> {
+    fn post(&mut self, json: &[u8], max_response: usize) -> Result<HttpResponse, HttpError> {
+        self.0.post(json, max_response)
+    }
+}
+
+fn provider<T: GraphqlHttp>(transport: T, branch: Branch) -> Result<Github<T>, String> {
     Github::new(transport, MOCK_REPO_ID.into(), branch.name().into()).map_err(failure)
 }
 

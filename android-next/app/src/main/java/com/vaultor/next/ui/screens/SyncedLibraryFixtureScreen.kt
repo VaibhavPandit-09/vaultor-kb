@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.vaultor.next.nativebridge.VaultorRust
+import com.vaultor.next.synced.fixtureHttpsFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,7 +50,7 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, mockGithub: Boolean
     val saved = view
     val dirty = saved != null && markdown != saved.getString("markdown")
 
-    fun send(op: String, field: String? = null, value: String? = null) {
+    fun send(op: String, field: String? = null, value: String? = null, httpsFailure: String? = null) {
         if (busy) return
         val request = JSONObject().put("op", op)
         when (op) {
@@ -62,10 +63,11 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, mockGithub: Boolean
         message = null
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
+                val transport = httpsFailure?.let(::fixtureHttpsFailure)
+                fun runCommand(): JSONObject {
                     fun execute(command: JSONObject): JSONObject = VaultorRust.unwrapOk(
                         VaultorRust.nativeSyncedFixture(
-                            database.absolutePath, workspaceId, command.toString(), mockGithub,
+                            database.absolutePath, workspaceId, command.toString(), mockGithub, transport,
                         ),
                     ).getJSONObject("ok")
 
@@ -78,7 +80,7 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, mockGithub: Boolean
                     }
 
                     val response = execute(request)
-                    if (mockGithub) {
+                    return if (mockGithub) {
                         response.getJSONObject("note")
                             .put("offline", response.getString("connection") == "offline")
                             .put("authorizationRequired", response.getString("connection") == "revoked")
@@ -86,6 +88,7 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, mockGithub: Boolean
                         response
                     }
                 }
+                val result = transport?.run(::runCommand) ?: withContext(Dispatchers.IO) { runCommand() }
                 view = result
                 markdown = result.getString("markdown")
             } catch (cancelled: CancellationException) {
@@ -174,6 +177,19 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, mockGithub: Boolean
             ) { Text("Simulate lost confirmation") }
             TextButton(onClick = { send("scenario", "condition", "competingEdit") }, enabled = !dirty && !busy && !offline) {
                 Text("Simulate remote edit")
+            }
+            if (mockGithub) {
+                for ((mode, label) in listOf(
+                    "interrupted" to "Simulate HTTPS interruption",
+                    "denied" to "Simulate HTTPS access denial",
+                    "redirect" to "Simulate HTTPS redirect",
+                    "oversized" to "Simulate oversized HTTPS response",
+                )) {
+                    TextButton(
+                        onClick = { send("sync", httpsFailure = mode) },
+                        enabled = !dirty && !busy && !reconnect,
+                    ) { Text(label) }
+                }
             }
         }
     }
