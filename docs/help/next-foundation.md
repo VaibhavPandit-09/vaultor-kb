@@ -32,7 +32,11 @@ The last cache and saved local edits remain available offline, after a lost refr
 
 The fixture uses sample notes and simulated GitHub replies. It does not sign in to a GitHub account. Ordinary installations do not expose it.
 
-On a Windows installation configured for a private repository, Library offers **Set up Synced Library**. Enter the displayed device code on GitHub's verification page in your browser. Then load the branches and confirm the account and repository before selecting one. This setup selects a branch for the current session. It does not transfer or publish notes.
+On a configured Windows installation, open **Synced Library** from Library. Enter the displayed device code on GitHub's verification page in your browser. Load branches and verify the account and private repository. Choose a branch, then select **Pull** to cache its Markdown.
+
+Open a cached note in the Markdown source editor. **Save locally** (Ctrl+S) keeps edits on this device, including when disconnected. The selected branch and saved edits reopen after restart. Opening notes, reconnecting, and Pull do not publish edits. Choose **Sync this note** when you want to send its queued edit to that branch.
+
+If GitHub changed the note, review the repository copy beside your local text. **Keep my edit** queues your reviewed local text again and still requires explicit Sync. **Use repository version** asks before discarding the local edit. If the reviewed versions change, reopen the note and review again. Files with mixed or bare carriage-return line endings are read-only because the source editor cannot preserve them safely.
 
 ## Open Notes and journeys
 

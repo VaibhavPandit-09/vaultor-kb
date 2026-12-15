@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Edit and recover Windows Synced Library drafts
+
+Windows now uses the scoped SQLite cache and outbox from the Library Markdown source editor. Branch selection persists, local Save survives unplugged sessions, and only explicit Sync can publish. Conflict choices compare the reviewed snapshot and local operation before changing the queue. The [Synced Library contract](architecture/SYNCED-LIBRARY.md#durable-windows-editing-and-recovery) documents the raw-byte and native grant boundaries.
+
 ### 2026-12-15 — Discover branches under the verified Synced Library grant
 
 Library setup verifies the configured private repository and shows its account, default and paginated branch choices. Windows exposes setup only with a complete native deployment pin. The [shared setup contract](architecture/SYNCED-LIBRARY.md#setup-contract-for-android) defines the read-only catalog and branch scope. The production editor and outbox remain disabled.

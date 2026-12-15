@@ -680,7 +680,7 @@ mod windows_http {
 
 #[cfg(any(feature = "synced-library-qualification", test))]
 #[path = "synced_library_mock_http.rs"]
-pub(crate) mod mock;
+pub mod mock;
 
 #[cfg(test)]
 #[path = "synced_library_github_tests.rs"]

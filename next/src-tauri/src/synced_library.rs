@@ -470,6 +470,57 @@ impl<'db> Library<'db> {
         })
     }
 
+    /// Enumerate cached and pending paths for this scope only, including remote deletions.
+    pub fn paths(&self) -> Result<Vec<String>, Error> {
+        let mut statement = self.db.prepare(
+            "SELECT path FROM sync_library_notes WHERE library_id = ?1
+             UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1 ORDER BY path"
+        )?;
+        let rows = statement.query_map([self.scope_id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Resolve only the exact versions the user reviewed. Keeping local bytes queues a new
+    /// explicit attempt based on the reviewed remote. This operation cannot publish.
+    pub fn resolve_conflict(
+        &mut self,
+        editor: &EditorNote,
+        reviewed: &SnapshotVersion,
+        keep_local: bool,
+    ) -> Result<(), Error> {
+        let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let scope = self.scope_id;
+        let path = &editor.path;
+        if version(&tx, scope)?.as_ref() != Some(reviewed) {
+            return Err(Error::SnapshotChanged);
+        }
+        let edit = queued(&tx, scope, path)?.ok_or(Error::StaleEditor)?;
+        let protected = draft(&tx, scope, path)?;
+        let (operation, bytes) = protected.as_ref()
+            .map_or((&edit.operation, &edit.markdown), |draft| (&draft.operation, &draft.markdown));
+        let remote = note(&tx, scope, path)?;
+        if !matches!(&editor.origin, EditorOrigin::Local(id) if id == operation)
+            || editor.markdown.as_ref() != Some(bytes)
+            || divergence(&edit, remote.as_ref()).is_none()
+        {
+            return Err(Error::StaleEditor);
+        }
+
+        for sql in [
+            "DELETE FROM sync_library_drafts WHERE library_id = ?1 AND path = ?2",
+            "DELETE FROM sync_library_outbox WHERE library_id = ?1 AND path = ?2",
+            "DELETE FROM sync_library_acknowledged WHERE library_id = ?1 AND path = ?2",
+        ] {
+            tx.execute(sql, params![scope, path])?;
+        }
+        if keep_local {
+            queue(&tx, scope, path, &Uuid::new_v4().to_string(), reviewed.commit(),
+                remote.as_ref().map(|(blob, _)| blob.as_str()), bytes)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn pending_paths(&self) -> Result<Vec<String>, Error> {
         let mut statement = self
             .db

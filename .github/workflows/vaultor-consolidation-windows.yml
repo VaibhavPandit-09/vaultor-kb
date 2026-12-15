@@ -1,4 +1,4 @@
-name: Installed Windows Synced Library grant-scoped setup
+name: Installed Windows Synced Library production editor path
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'f2cfd2139b6dd420d357fd4a4df60f9cf7244719' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'f7c300cff0106f299a99c80e6f13242594faa2b3' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
@@ -26,7 +26,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
-          $pin = 'b31cc8385c9462251955c32b72acdb94b7377d5d'
+          $pin = 'db7dadbfd9b0271e96a2006ce5914ed7f13a706e'
           git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)docs/desktop/synced-library-qualification/**'
           if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact source' }
           npm.cmd ci --prefix frontend
@@ -61,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $pin = 'b31cc8385c9462251955c32b72acdb94b7377d5d'
+          $pin = 'db7dadbfd9b0271e96a2006ce5914ed7f13a706e'
           $installer = @(Get-ChildItem -LiteralPath 'next/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
           if ($installer.Count -ne 1 -or (Test-Path ($installer[0].FullName + '.sig')) -or
               (Get-AuthenticodeSignature -LiteralPath $installer[0].FullName).Status -ne 'NotSigned') { throw 'Expected one unsigned NSIS installer' }

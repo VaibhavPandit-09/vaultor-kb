@@ -15,7 +15,7 @@ const workspace = join(fixture, 'workspace-a');
 const firstEdit = '# Offline fixture edit\n\n![[literal]]\n';
 const credentialPattern = /ghu_disposable|ghr_disposable|synthetic_device|access_token|refresh_token|device_code/i;
 let credentialInLogs = false;
-const vaultDirectory = join(fixture, 'synced-library-qualification-credentials');
+const nativeRoot = join(fixture, 'synced-library-editor-qualification');
 
 async function eventually(probe, stage, timeout = 25_000) {
   const deadline = Date.now() + timeout;
@@ -40,7 +40,7 @@ async function launch(root, enabled) {
   const child = spawn(join(install, 'vaultor-next.exe'), [], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...process.env, VAULTOR_NEXT_WORKSPACE: root, VAULTOR_NEXT_SYNC_FIXTURE: enabled ? '1' : '0',
+      ...process.env, VAULTOR_NEXT_WORKSPACE: root, VAULTOR_NEXT_SYNC_EDITOR_TEST: enabled ? '1' : '0',
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1',
     },
@@ -135,7 +135,7 @@ const invoke = (command, args = {}) => evaluate(
 );
 const label = text => 'document.querySelector(' + JSON.stringify('button[aria-label="' + text + '"]') + ')';
 const button = text => '[...document.querySelectorAll(".next-sync-fixture button")].find(e=>e.textContent.trim()===' + JSON.stringify(text) + ')';
-const opener = label('Open Synced Library fixture');
+const opener = label('Open Synced Library');
 
 async function tap(expression, stage) {
   const point = await eventually(() => evaluate(`(()=>{const el=${expression};
@@ -158,17 +158,10 @@ async function choose(id, value) {
     e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`), 'Choose ' + value);
 }
 
-async function select(sample) {
-  await choose('next-sync-sample', sample);
-  await eventually(() => evaluate(`document.querySelector('#next-sync-sample:enabled')?.value===${JSON.stringify(sample)}
-    && !!document.querySelector('#next-sync-markdown:enabled')`), 'Fixture note ready');
-}
-
-async function simulation() {
-  const summary = '[...document.querySelectorAll(".next-sync-fixture summary")].find(b=>b.textContent.trim()==="Simulation controls")';
-  if (!await evaluate('(' + summary + ')?.parentElement.open')) {
-    await tap(summary, 'Open simulation controls');
-  }
+async function openNote(path) {
+  await choose('next-sync-path', path);
+  await eventually(() => evaluate("document.querySelector('#next-sync-path:enabled')?.value===" + JSON.stringify(path)
+      + " && !!document.querySelector('#next-sync-markdown:enabled')"), 'Cached note ready');
 }
 
 async function edit(text) {
@@ -193,16 +186,8 @@ async function quit(dialog) {
   app = undefined;
 }
 
-async function files() {
-  const entries = await readdir(vaultDirectory).catch(error => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  return entries.filter(file => /^[0-9a-f]{64}\.dpapi$/.test(file));
-}
-
 function remoteBranch(branch) {
-  const db = new DatabaseSync(join(fixture, 'synced-library-github-fixture.sqlite'), {readOnly: true});
+  const db = new DatabaseSync(join(nativeRoot, 'synced-library.sqlite3'), {readOnly: true});
   try {
     const rows = db.prepare('SELECT payload FROM github_mock_branches WHERE branch = ?').all(branch);
     assert.equal(rows.length, 1, 'one disposable branch record');
@@ -214,15 +199,15 @@ function remoteBranch(branch) {
 }
 
 async function approve() {
-  await eventually(() => evaluate(`document.querySelector('[aria-label="Simulated GitHub device approval"]')?.textContent.includes("DEMO-CODE")`), 'Approval code');
+  await eventually(() => evaluate(`document.querySelector('[aria-label="GitHub device approval"]')?.textContent.includes("DEMO-CODE")`), 'Approval code');
   await checkPublicView();
   await tap(button('Approve simulated device'), 'Approve the fixture device');
-  await status('Mock repository connected.');
+  await eventually(() => evaluate("document.querySelector('.next-sync-fixture button')?.disabled && !document.querySelector('[aria-label=\"GitHub device approval\"]')"), 'Connected after simulated approval');
 }
 
 let snapshot;
 async function checkPublicView() {
-  const view = await invoke('synced_library_fixture', {workspace:snapshot.path, request:{op:'status'}, connectionHandle:null});
+  const view = await invoke('synced_library_setup', {workspace:snapshot.path, request:{op:'status'}, connectionHandle:null});
   assert(!credentialPattern.test(JSON.stringify(view)), 'credential material appeared in renderer reply');
   const renderedState = await evaluate(`JSON.stringify({
     fixture:document.querySelector('.next-sync-fixture')?.textContent,
@@ -242,73 +227,77 @@ try {
   await quit(false);
 
   snapshot = await launch(workspace, true);
-  await tap(opener, 'Open Synced Library from Library');
-  await status('Mock repository disconnected.');
-  assert.equal(await evaluate("!!document.querySelector('#next-sync-branch')"), false);
-  const request = (op, fields = {}, handle = null) => invoke('synced_library_fixture', {
-    workspace:snapshot.path, request:{op,...fields}, connectionHandle:handle,
-  });
-  await assert.rejects(() => request('listBranches'), /Connect the repository/i);
-  await tap(button('Connect mock repository'), 'Start scoped simulated authorization');
+  assert.equal(await invoke('synced_library_fixture_available'), false);
+  await tap(opener, 'Open the normal Synced Library from Library');
+  await status('GitHub is disconnected.');
+  await tap(button('Connect GitHub'), 'Start simulated device authorization');
   await approve();
-  await tap(button('Load branches'), 'Load branches from the verified grant');
-  await eventually(() => evaluate("document.querySelector('.next-sync-fixture')?.textContent.includes('disposable-user/notes-sandbox')"), 'Verified account and repository');
-  assert.deepEqual(await evaluate("[...document.querySelector('#next-sync-branch').options].map(o=>o.textContent.trim())"),
-    ['Choose a branch', 'main (default)', 'review']);
-  const grant = (await checkPublicView()).authorization.connectionHandle;
-  await assert.rejects(() => request('selectBranch',{branch:'review'},'00000000-0000-0000-0000-000000000001'), /connection changed/i);
-  await assert.rejects(() => request('selectBranch',{branch:'gone'},grant), /branch is unavailable/i);
-
-  await choose('next-sync-branch','main');
-  await select('plan');
-  await status('Showing the cached snapshot.');
-  assert.match(await editor(), /^# Project plan/);
-  const main = remoteBranch('main');
-
+  await tap(button('Load branches'), 'Load verified branches');
   await choose('next-sync-branch','review');
-  await select('plan');
+  await status('Selected branch: review');
+  await tap(button('Pull'), 'Fill the review branch cache');
+  await status('Cached notes refreshed.');
+  await openNote('plan.md');
   assert.match(await editor(), /^# Review plan/);
-  const cleanReview = remoteBranch('review');
-  await edit(firstEdit);
-  await tap(button('Save locally'), 'Queue an edit on the later branch');
-  await status('Saved locally. Waiting to sync.');
-  const originalSession = (await checkPublicView()).note.session;
-  await assert.rejects(() => request('selectBranch',{branch:'gone'},grant), /branch is unavailable/i);
-  assert.equal(await editor(), firstEdit);
-
-  // An unchanged head correctly short-circuits tree reads. Advance the
-  // disposable branch before withholding an entry from its new tree.
-  await simulation();
-  await tap(button('Add competing edit'), 'Advance the review branch before the partial snapshot');
   const review = remoteBranch('review');
-  assert.equal(review.revision, cleanReview.revision + 1);
-  assert.notEqual(review.notes['plan.md'], cleanReview.notes['plan.md']);
-  await tap(button('Toggle incomplete snapshot'), 'Omit a tree entry without changing its claimed hash');
-  await tap(button('Pull fixture'), 'Pull the incomplete snapshot');
-  await eventually(() => evaluate("document.querySelector('.next-sync-fixture [role=alert]')?.textContent.includes('Could not verify a complete repository snapshot')"), 'Incomplete snapshot message');
-  assert.equal(await editor(), firstEdit);
-  await status('Saved locally. Waiting to sync.');
-  assert.deepEqual(remoteBranch('review'), review);
-  await tap(button('Toggle incomplete snapshot'), 'Restore the complete response');
-  await tap(button('Pull fixture'), 'Retry Pull');
-  await status('The repository copy changed.');
+  const initial = await checkPublicView();
 
+  await tap(button('Disconnect'), 'Go offline by disconnecting the grant');
+  await status('GitHub is disconnected.');
+  await edit(firstEdit);
+  await tap(button('Save locally'), 'Persist the offline Markdown edit');
+  await status('Saved locally. Waiting to sync.');
+  assert.deepEqual(remoteBranch('review'), review, 'offline Save must not write');
+  await quit(true);
+
+  snapshot = await launch(workspace, true);
+  await tap(opener, 'Open Synced Library after full restart');
+  await status('Cached branch: review');
+  await openNote('plan.md');
+  await status('Saved locally. Waiting to sync.');
+  assert.equal(await editor(), firstEdit);
+  const recovered = await checkPublicView();
+  assert.notEqual(recovered.note.session, initial.note.session);
+  assert.equal(recovered.authorization.connectionHandle, null);
+  assert.deepEqual(remoteBranch('review'), review, 'reopen must not write');
+
+  await tap(button('Connect GitHub'), 'Reconnect the same repository');
+  await approve();
+  await status('Saved locally. Waiting to sync.');
+  assert.deepEqual(remoteBranch('review'), review, 'reauthorization must not write');
+  await tap(button('Pull'), 'Refresh without publishing');
+  await status('Cached notes refreshed.');
+  assert.deepEqual(remoteBranch('review'), review, 'Pull must not write');
+
+  await tap(button('Load branches'), 'Load branch choices again after restart');
   await choose('next-sync-branch','main');
-  await select('plan');
-  assert.match(await editor(), /^# Project plan/);
-  await assert.rejects(() => request('sync',{session:originalSession},grant), /different editor or workspace/i);
-  assert.deepEqual(remoteBranch('main'), main);
-  assert.deepEqual(remoteBranch('review'), review);
+  await status('Selected branch: main');
+  const connected = await checkPublicView();
+  await assert.rejects(() => invoke('synced_library_setup', {
+    workspace:snapshot.path,
+    request:{op:'sync',session:recovered.note.session},
+    connectionHandle:connected.authorization.connectionHandle,
+  }), /note changed/i);
+  assert.deepEqual(remoteBranch('review'), review, 'a stale editor cannot redirect the queued edit');
+
   await choose('next-sync-branch','review');
-  await select('plan');
-  await status('The repository copy changed.');
+  await status('Selected branch: review');
+  await openNote('plan.md');
+  await status('Saved locally. Waiting to sync.');
+  assert.equal(await editor(), firstEdit);
+  await tap(button('Sync this note'), 'Explicitly sync the recovered Markdown edit');
+  await status('Sync confirmed.');
+  assert.deepEqual(remoteBranch('review'), {
+    revision:review.revision + 1, notes:{...review.notes, 'plan.md':firstEdit}
+  });
+  assert.equal(remoteBranch('main').revision, 1);
   assert.equal(await editor(), firstEdit);
   await checkPublicView();
   await quit(true);
   assert(!credentialInLogs, 'credential material appeared in native or WebView2 logs');
-  console.log(JSON.stringify({sourceCommit,installerSha256,unconfiguredHidden:true,noGrantRefused:true,
-    defaultFound:true,laterPageBranch:true,unknownAndStaleRefused:true,partialPullPreservedDraft:true,
-    queuedWriteKeptOnOriginalBranch:true,credentialsAbsent:true}));
+  console.log(JSON.stringify({sourceCommit,installerSha256,normalLibraryEditor:true,offlineSave:true,
+    restartRecovered:true,reconnectAndPullNoWrite:true,staleEditorRefused:true,explicitSyncOnce:true,
+    rawMarkdownPreserved:true,credentialsAbsent:true}));
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();
