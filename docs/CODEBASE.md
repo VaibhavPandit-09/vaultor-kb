@@ -1736,3 +1736,7 @@ Windows Next 0.32.0 stages the qualified Highlights caption and Library Trash ch
 ### Android Synced Library fixture entry point
 
 The opt-in Android debug Library menu opens a raw Markdown sample backed by the pinned shared Synced Library SQLite fixture. Explicit Save persists the outbox before acknowledging the edit. Reopening the activity starts a new editor session against the retained workspace-scoped cache. The fixture shows local Markdown alongside the cached remote version when a simulated competing edit conflicts. The database is app-private and excluded from device backups. The JNI Cargo feature and Gradle debug opt-in are required together. No GitHub provider, credentials, release UI or product Help availability is added.
+
+### Android Synced Library process-restart fixture
+
+The debug-only fixture adds synthetic expired authorization and lost confirmation controls. An expired fixture grant preserves the last successful cache and queued edits while explicit Sync reports retry. Reconnect permits another expected-head attempt. The host-side emulator check drives Library → Synced Library, confirms new app PIDs after force-stop, and inspects only the synthetic SQLite store to distinguish one applied write from a duplicated replay. The common GitHub adapter is not part of this Android slice.

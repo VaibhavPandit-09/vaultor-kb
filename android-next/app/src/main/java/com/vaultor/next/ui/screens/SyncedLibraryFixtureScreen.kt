@@ -96,7 +96,12 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit)
             Button(onClick = { send("open") }, enabled = !busy) { Text(if (busy) "Opening…" else "Open sample") }
         } else {
             val offline = saved.getBoolean("offline")
-            Text(if (offline) "Offline" else "Online")
+            val authorizationRequired = saved.getBoolean("authorizationRequired")
+            Text(when {
+                offline -> "Offline"
+                authorizationRequired -> "Reconnect required · Authorization expired"
+                else -> "Online"
+            })
             Text(if (dirty) "Unsaved editor changes" else when (saved.getString("local")) {
                 "queued" -> "Saved on this device · Pending sync"
                 "protectedDraft" -> "Saved on this device · Protected draft"
@@ -123,10 +128,18 @@ internal fun SyncedLibraryFixtureScreen(workspaceId: String, onBack: () -> Unit)
                 Text("Save Markdown")
             }
             TextButton(
-                onClick = { send("scenario", "condition", if (offline) "online" else "offline") },
+                onClick = { send("scenario", "condition", if (offline || authorizationRequired) "online" else "offline") },
                 enabled = !dirty && !busy,
-            ) { Text(if (offline) "Simulate reconnect" else "Simulate offline") }
+            ) { Text(if (offline || authorizationRequired) "Simulate reconnect" else "Simulate offline") }
             TextButton(onClick = { send("sync") }, enabled = !dirty && !busy) { Text("Sync sample") }
+            TextButton(
+                onClick = { send("scenario", "condition", "expireAuthorization") },
+                enabled = !dirty && !busy && !offline && !authorizationRequired,
+            ) { Text("Simulate expired authorization") }
+            TextButton(
+                onClick = { send("scenario", "condition", "loseConfirmation") },
+                enabled = !dirty && !busy && !offline && !authorizationRequired,
+            ) { Text("Simulate lost confirmation") }
             TextButton(onClick = { send("scenario", "condition", "competingEdit") }, enabled = !dirty && !busy && !offline) {
                 Text("Simulate remote edit")
             }

@@ -100,9 +100,9 @@ jobs:
           export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
           cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release --features synced-library-fixture 2>&1 | tee qualification/jni-build.txt
           install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
-      - name: Compile application and instrumentation
+      - name: Compile fixture application
         run: |
-          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee qualification/gradle-build.txt
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true :app:assembleDebug 2>&1 | tee qualification/gradle-build.txt
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
       - name: Run focused Android tests on an ephemeral emulator
         timeout-minutes: 35
@@ -127,18 +127,5 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          class='com.vaultor.next.SyncedLibraryFixtureTest'
-          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true \
-            "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
-          python3 - <<'PYTHON'
-          from pathlib import Path
-          from xml.etree import ElementTree
-          reports = Path("android-next/app/build/outputs/androidTest-results").rglob("TEST-*.xml")
-          cases = [case for report in reports for case in ElementTree.parse(report).iter("testcase")]
-          assert len(cases) == 1, f"Expected one Synced Library test, found {len(cases)}"
-          case = cases[0]
-          assert case.get("classname") == "com.vaultor.next.SyncedLibraryFixtureTest"
-          assert case.get("name") == "offlineEditSurvivesRelaunchAndConflictsWithoutReplacingLocalMarkdown"
-          assert not any(case.find(result) is not None for result in ("skipped", "error", "failure"))
-          print("PASS Library → Synced Library offline save, reopen and conflict preservation")
-          PYTHON
+          python3 android-next/scripts/verify_synced_fixture_process.py \
+            android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/process-replay.txt

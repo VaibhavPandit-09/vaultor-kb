@@ -45,6 +45,7 @@ pub enum Condition {
     Offline,
     CompetingEdit,
     LoseConfirmation,
+    ExpireAuthorization,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -77,6 +78,7 @@ pub struct View {
     pub session: Uuid,
     pub markdown: String,
     pub offline: bool,
+    pub authorization_required: bool,
     pub local: LocalState,
     pub conflict: Option<ConflictState>,
     pub cached_markdown: Option<String>,
@@ -185,7 +187,7 @@ impl Fixture {
                 attempt = match library.sync_once(&mut upstream, path) {
                     Ok(SyncStatus::Confirmed) => Attempt::Confirmed,
                     Ok(SyncStatus::RefreshRequired)
-                    | Err(SyncError::Provider(ProviderError::Offline)) => Attempt::Retry,
+                    | Err(SyncError::Provider(ProviderError::Offline | ProviderError::AuthorizationExpired)) => Attempt::Retry,
                     Ok(SyncStatus::Idle | SyncStatus::Conflict(_)) => Attempt::None,
                     Err(error) => return Err(failure(error)),
                 };
@@ -210,10 +212,12 @@ impl Fixture {
         } else {
             None
         };
+        let connection = upstream.record()?;
         Ok(View {
             session: opened.id,
             markdown: text(opened.editor.markdown.as_deref())?.unwrap_or_default(),
-            offline: upstream.record()?.offline,
+            offline: connection.offline,
+            authorization_required: connection.authorization_expired,
             local: if status.protected {
                 LocalState::ProtectedDraft
             } else if status.pending {
@@ -258,7 +262,7 @@ fn failure(_: impl std::fmt::Debug) -> String {
 
 fn pull(library: &mut Library<'_>, upstream: &mut LocalProvider) -> Result<(), String> {
     match library.pull(upstream) {
-        Ok(()) | Err(SyncError::Provider(ProviderError::Offline)) => Ok(()),
+        Ok(()) | Err(SyncError::Provider(ProviderError::Offline | ProviderError::AuthorizationExpired)) => Ok(()),
         Err(error) => Err(failure(error)),
     }
 }
@@ -266,6 +270,7 @@ fn pull(library: &mut Library<'_>, upstream: &mut LocalProvider) -> Result<(), S
 #[derive(Debug)]
 enum ProviderError {
     Offline,
+    AuthorizationExpired,
     Storage,
 }
 
@@ -274,7 +279,21 @@ struct Record {
     revision: u64,
     notes: BTreeMap<String, String>,
     offline: bool,
+    #[serde(default)]
+    authorization_expired: bool,
     lose_confirmation: bool,
+}
+
+impl Record {
+    fn require_connection(&self) -> Result<(), ProviderError> {
+        if self.offline {
+            return Err(ProviderError::Offline);
+        }
+        if self.authorization_expired {
+            return Err(ProviderError::AuthorizationExpired);
+        }
+        Ok(())
+    }
 }
 
 struct LocalProvider {
@@ -301,6 +320,7 @@ impl LocalProvider {
                 ),
             ]),
             offline: false,
+            authorization_expired: false,
             lose_confirmation: false,
         };
         db.execute("INSERT INTO fixture_remote (workspace, snapshot) VALUES (?1, ?2) ON CONFLICT(workspace) DO NOTHING",
@@ -319,7 +339,11 @@ impl LocalProvider {
             .map_err(failure)?;
         let mut record = read_record(&tx, &self.workspace).map_err(failure)?;
         match condition {
-            Condition::Online => record.offline = false,
+            Condition::Online => {
+                record.offline = false;
+                record.authorization_expired = false;
+            }
+            Condition::ExpireAuthorization => record.authorization_expired = true,
             Condition::Offline => record.offline = true,
             Condition::LoseConfirmation => record.lose_confirmation = true,
             Condition::CompetingEdit => {
@@ -361,17 +385,13 @@ impl Provider for LocalProvider {
 
     fn head(&mut self, _: &Repository) -> Result<String, Self::Error> {
         let record = read_record(&self.db, &self.workspace)?;
-        if record.offline {
-            return Err(ProviderError::Offline);
-        }
+        record.require_connection()?;
         Ok(record.revision.to_string())
     }
 
     fn notes_at(&mut self, _: &Repository, commit: &str) -> Result<Vec<SnapshotNote>, Self::Error> {
         let record = read_record(&self.db, &self.workspace)?;
-        if record.offline {
-            return Err(ProviderError::Offline);
-        }
+        record.require_connection()?;
         if record.revision.to_string() != commit {
             return Err(ProviderError::Storage);
         }
@@ -402,9 +422,7 @@ impl Provider for LocalProvider {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ProviderError::Storage)?;
         let mut record = read_record(&tx, &self.workspace)?;
-        if record.offline {
-            return Err(ProviderError::Offline);
-        }
+        record.require_connection()?;
         if record.revision.to_string() != expected_head {
             return Ok(Publish::HeadChanged);
         }
