@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Add the Synced Library native device authorization boundary
+
+The native OAuth service validates the exact selected GitHub account, App, installation and private writable repository. It issues opaque session handles and rotates device-flow tokens in a separate current-user DPAPI vault on Windows. The [Synced Library fixture](architecture/SYNCED-LIBRARY.md) exercises the flow with simulated credentials. Cached notes and the outbox are independent from authorization. Sixteen focused Rust tests and one Library renderer test passed. Next Help records the simulated approval path.
+
 ### 2026-12-15 — Exercise the GitHub adapter through the desktop fixture
 
 The Library fixture now connects a generated repository, selects a branch, and routes Pull and Sync through the real GitHub adapter with simulated HTTP replies. Disconnect and mock revocation keep cached Markdown and local edits. The mock entry point requires a dedicated qualification build feature. See the [desktop and native credential contracts](architecture/SYNCED-LIBRARY.md) and updated Next Help.

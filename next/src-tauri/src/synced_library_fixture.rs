@@ -1,6 +1,8 @@
 //! Opt-in desktop qualification bridge for the GitHub protocol with synthetic HTTP replies.
 
 use crate::synced_library::{Conflict, EditorNote, Library, Scope, SyncError, SyncStatus};
+use crate::synced_library_auth::{Error as AuthError, View as AuthView};
+use crate::synced_library_fixture_auth::FixtureAuth;
 use crate::synced_library_github::{
     mock::{Branch, Link, MockHttp, MOCK_REPO_ID},
     Error as GithubError, Github,
@@ -39,6 +41,10 @@ pub enum SampleRepository {
 pub enum Request {
     Status,
     Connect { repository: SampleRepository },
+    PollAuthorization { id: Uuid },
+    ApproveDevice { id: Uuid },
+    CancelAuthorization { id: Uuid },
+    ExpireDeviceCode { id: Uuid },
     SelectBranch { branch: Branch },
     Disconnect,
     Open { sample: Sample },
@@ -56,6 +62,7 @@ pub enum Condition {
     CompetingEdit,
     LoseConfirmation,
     Revoke,
+    ExpireAccess,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -88,6 +95,7 @@ pub struct View {
     pub repository: Option<SampleRepository>,
     pub branch: Option<Branch>,
     pub connection: Link,
+    pub authorization: AuthView,
     pub note: Option<NoteView>,
 }
 
@@ -173,6 +181,7 @@ pub fn require_workspace(active_root: &Path, snapshot_path: &str) -> Result<(), 
 #[derive(Default)]
 pub struct Fixture {
     session: Option<Session>,
+    auth: Option<FixtureAuth>,
 }
 
 impl Fixture {
@@ -181,17 +190,56 @@ impl Fixture {
         database: &Path,
         workspace: Uuid,
         request: Request,
+        connection_handle: Option<Uuid>,
     ) -> Result<View, String> {
         let mut db = Connection::open(database).map_err(failure)?;
         let key = workspace.to_string();
         let mut selection = Selection::load(&db, &key)?;
+        if let Request::Save { session, .. }
+        | Request::Pull { session }
+        | Request::Sync { session }
+        | Request::Scenario { session, .. } = &request
+        {
+            let branch = selection
+                .branch
+                .ok_or("The fixture note belongs to a different editor or workspace. Reopen it.")?;
+            self.require(workspace, branch, *session)?;
+        }
+        if self
+            .auth
+            .as_ref()
+            .is_none_or(|auth| auth.workspace != workspace)
+        {
+            self.auth = Some(
+                FixtureAuth::open(
+                    database,
+                    workspace,
+                    matches!(selection.connection, Link::Connected | Link::Offline),
+                )
+                .map_err(auth_failure)?,
+            );
+        }
+        let auth = self.auth.as_mut().expect("fixture initialized");
+        if matches!(selection.connection, Link::Connected | Link::Offline) {
+            selection.connection = auth.project(selection.connection);
+        }
         let mut attempt = Attempt::None;
         match request {
             Request::Status => {}
             Request::Connect { repository } => {
                 selection.repository = Some(repository);
-                selection.connection = Link::Connected;
+                auth.start().map_err(auth_failure)?;
             }
+            Request::PollAuthorization { id } => {
+                auth.poll(id).map_err(auth_failure)?;
+                selection.connection = auth.project(selection.connection);
+            }
+            Request::ApproveDevice { id } => auth.approve(id).map_err(auth_failure)?,
+            Request::CancelAuthorization { id } => {
+                auth.cancel(id).map_err(auth_failure)?;
+                selection.connection = Link::Disconnected;
+            }
+            Request::ExpireDeviceCode { id } => auth.expire_code(id).map_err(auth_failure)?,
             Request::SelectBranch { branch } => {
                 if selection.repository.is_none() {
                     return Err("Connect the sample repository first.".into());
@@ -199,12 +247,32 @@ impl Fixture {
                 if selection.branch != Some(branch) {
                     selection.branch = Some(branch);
                     let mut library = open_library(&mut db, workspace, branch)?;
-                    refresh(&mut library, database, workspace, &mut selection, None)?;
+                    refresh(
+                        &mut library,
+                        database,
+                        workspace,
+                        &mut selection,
+                        None,
+                        auth,
+                        connection_handle,
+                    )?;
                     self.session = None;
                 }
             }
-            Request::Disconnect => selection.connection = Link::Disconnected,
-            other => attempt = self.apply(&mut db, database, workspace, &mut selection, other)?,
+            Request::Disconnect => {
+                auth.disconnect().map_err(auth_failure)?;
+                selection.connection = Link::Disconnected;
+            }
+            other => {
+                attempt = self.apply(
+                    &mut db,
+                    database,
+                    workspace,
+                    &mut selection,
+                    other,
+                    connection_handle,
+                )?
+            }
         }
         let note = self.view(&mut db, workspace, selection.branch, attempt)?;
         selection.save(&db, &key)?;
@@ -212,6 +280,7 @@ impl Fixture {
             repository: selection.repository,
             branch: selection.branch,
             connection: selection.connection,
+            authorization: self.auth.as_mut().expect("fixture initialized").view(),
             note,
         })
     }
@@ -223,13 +292,23 @@ impl Fixture {
         workspace: Uuid,
         selection: &mut Selection,
         request: Request,
+        connection_handle: Option<Uuid>,
     ) -> Result<Attempt, String> {
         let branch = selection.expect_branch()?;
         let mut library = open_library(db, workspace, branch)?;
         match request {
             Request::Open { sample } => {
                 if library.snapshot_version().map_err(failure)?.is_none() {
-                    refresh(&mut library, database, workspace, selection, None)?;
+                    let auth = self.auth.as_mut().expect("fixture initialized");
+                    refresh(
+                        &mut library,
+                        database,
+                        workspace,
+                        selection,
+                        None,
+                        auth,
+                        connection_handle,
+                    )?;
                     if library.snapshot_version().map_err(failure)?.is_none() {
                         return Err(
                             "Connect and pull this branch before opening its notes offline.".into(),
@@ -271,11 +350,29 @@ impl Fixture {
             }
             Request::Pull { session } => {
                 self.require(workspace, branch, session)?;
-                return refresh(&mut library, database, workspace, selection, None);
+                let auth = self.auth.as_mut().expect("fixture initialized");
+                return refresh(
+                    &mut library,
+                    database,
+                    workspace,
+                    selection,
+                    None,
+                    auth,
+                    connection_handle,
+                );
             }
             Request::Sync { session } => {
                 let path = self.require(workspace, branch, session)?.sample.path();
-                return refresh(&mut library, database, workspace, selection, Some(path));
+                let auth = self.auth.as_mut().expect("fixture initialized");
+                return refresh(
+                    &mut library,
+                    database,
+                    workspace,
+                    selection,
+                    Some(path),
+                    auth,
+                    connection_handle,
+                );
             }
             Request::Scenario { session, condition } => {
                 let path = self.require(workspace, branch, session)?.sample.path();
@@ -285,12 +382,21 @@ impl Fixture {
                 match condition {
                     Condition::Offline => selection.connection = Link::Offline,
                     Condition::Online => selection.connection = Link::Connected,
-                    Condition::Revoke => {
-                        let transport = MockHttp::open(database, workspace, branch, Link::Revoked)
-                            .map_err(failure)?;
-                        let mut provider = provider(transport, branch)?;
-                        let result = library.pull(&mut provider).map(|()| SyncStatus::Idle);
-                        return observe(selection, result);
+                    Condition::Revoke | Condition::ExpireAccess => {
+                        let auth = self.auth.as_mut().expect("fixture initialized");
+                        let handle = connection_handle
+                            .ok_or_else(|| auth_failure(AuthError::StaleHandle))?;
+                        if matches!(condition, Condition::ExpireAccess) {
+                            auth.expire_access(handle).map_err(auth_failure)?;
+                        } else {
+                            match auth.revoke(handle) {
+                                Err(AuthError::Denied) => selection.connection = Link::Revoked,
+                                Err(error) => return Err(auth_failure(error)),
+                                Ok(()) => {
+                                    return Err("Revocation simulation was not refused.".into())
+                                }
+                            }
+                        }
                     }
                     Condition::CompetingEdit | Condition::LoseConfirmation => {
                         let mut transport =
@@ -395,8 +501,10 @@ fn refresh(
     workspace: Uuid,
     selection: &mut Selection,
     path: Option<&str>,
+    auth: &mut FixtureAuth,
+    handle: Option<Uuid>,
 ) -> Result<Attempt, String> {
-    if matches!(selection.connection, Link::Disconnected | Link::Revoked) {
+    if selection.connection != Link::Connected {
         return Ok(if path.is_some() {
             Attempt::Retry
         } else {
@@ -404,19 +512,48 @@ fn refresh(
         });
     }
     let branch = selection.expect_branch()?;
-    let transport =
-        MockHttp::open(database, workspace, branch, selection.connection).map_err(failure)?;
-    let mut provider = provider(transport, branch)?;
-    let outcome = if let Some(path) = path {
-        library.sync_once(&mut provider, path)
-    } else {
-        library.pull(&mut provider).map(|()| SyncStatus::Idle)
-    };
-    observe(selection, outcome)
+    let handle = handle.ok_or_else(|| auth_failure(AuthError::StaleHandle))?;
+    let outcome = auth.use_mock_access(handle, |repo| {
+        let transport =
+            MockHttp::open(database, workspace, branch, selection.connection).map_err(failure)?;
+        let mut provider =
+            Github::new(transport, repo.into(), branch.name().into()).map_err(failure)?;
+        Ok::<_, String>(if let Some(path) = path {
+            library.sync_once(&mut provider, path)
+        } else {
+            library.pull(&mut provider).map(|()| SyncStatus::Idle)
+        })
+    });
+    match outcome {
+        Ok(outcome) => {
+            let attempt = observe(selection, outcome?)?;
+            if selection.connection == Link::Revoked {
+                auth.disconnect().map_err(auth_failure)?;
+            }
+            Ok(attempt)
+        }
+        Err(AuthError::Denied | AuthError::WrongScope) => {
+            selection.connection = Link::Revoked;
+            Ok(Attempt::Retry)
+        }
+        Err(AuthError::Unavailable) => {
+            selection.connection = auth.project(Link::Offline);
+            Ok(Attempt::Retry)
+        }
+        Err(error) => Err(auth_failure(error)),
+    }
 }
 
-fn provider(transport: MockHttp, branch: Branch) -> Result<Github<MockHttp>, String> {
-    Github::new(transport, MOCK_REPO_ID.into(), branch.name().into()).map_err(failure)
+fn auth_failure(error: AuthError) -> String {
+    match error {
+        AuthError::StaleHandle => {
+            "The connection changed. Refresh the fixture before syncing.".into()
+        }
+        AuthError::Storage => {
+            "The native credential store could not complete the operation.".into()
+        }
+        _ => "Fixture authorization could not complete. The cache remains available.".into(),
+    }
 }
 
 fn observe(
@@ -484,24 +621,35 @@ mod tests {
         let database = temp.path().join("github-fixture.sqlite");
         let workspace = Uuid::new_v4();
         let dispatch = |fixture: &mut Fixture, request: serde_json::Value| {
+            let handle = fixture
+                .auth
+                .as_mut()
+                .and_then(|auth| auth.view().connection_handle);
             fixture.execute(
                 &database,
                 workspace,
                 serde_json::from_value(request).unwrap(),
+                handle,
             )
         };
         use serde_json::json;
+        let connect = |fixture: &mut Fixture| {
+            let started =
+                dispatch(fixture, json!({"op":"connect","repository":"notesSandbox"})).unwrap();
+            let code = started.authorization.authorization.unwrap();
+            dispatch(fixture, json!({"op":"approveDevice","id":code.id})).unwrap();
+            fixture.auth.as_mut().unwrap().advance(1000);
+            let approved =
+                dispatch(fixture, json!({"op":"pollAuthorization","id":code.id})).unwrap();
+            assert!(approved.authorization.connection_handle.is_some());
+        };
         let mut app = Fixture::default();
         let start = dispatch(&mut app, json!({"op":"status"})).unwrap();
         assert!(start.repository.is_none());
         assert!(start.note.is_none());
         assert_eq!(start.connection, Link::Disconnected);
         assert!(dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).is_err());
-        dispatch(
-            &mut app,
-            json!({"op":"connect","repository":"notesSandbox"}),
-        )
-        .unwrap();
+        connect(&mut app);
         dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).unwrap();
         let original = dispatch(&mut app, json!({"op":"open","sample":"plan"}))
             .unwrap()
@@ -535,11 +683,7 @@ mod tests {
         let opened = opened.note.unwrap();
         assert_eq!(opened.markdown, edit);
         assert_eq!(opened.local, LocalState::Queued);
-        dispatch(
-            &mut app,
-            json!({"op":"connect","repository":"notesSandbox"}),
-        )
-        .unwrap();
+        connect(&mut app);
         dispatch(
             &mut app,
             json!({"op":"scenario","session":opened.session,"condition":"competingEdit"}),
@@ -563,11 +707,7 @@ mod tests {
         assert_eq!(cached.markdown, edit);
         assert_eq!(cached.cached_markdown.as_deref(), Some(remote.as_str()));
 
-        dispatch(
-            &mut app,
-            json!({"op":"connect","repository":"notesSandbox"}),
-        )
-        .unwrap();
+        connect(&mut app);
         let switched = dispatch(&mut app, json!({"op":"selectBranch","branch":"review"})).unwrap();
         assert!(switched.note.is_none());
         assert!(dispatch(
@@ -589,13 +729,19 @@ mod tests {
                 Request::Save {
                     session: independent.session,
                     markdown: "wrong workspace".into()
-                }
+                },
+                None,
             )
             .is_err());
 
         dispatch(
             &mut app,
             json!({"op":"save","session":independent.session,"markdown":"# Review-only edit\n"}),
+        )
+        .unwrap();
+        dispatch(
+            &mut app,
+            json!({"op":"scenario","session":independent.session,"condition":"expireAccess"}),
         )
         .unwrap();
         let synced = dispatch(&mut app, json!({"op":"sync","session":independent.session}))

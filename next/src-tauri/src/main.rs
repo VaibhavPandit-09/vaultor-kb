@@ -174,6 +174,7 @@ fn synced_library_fixture_available(app: tauri::AppHandle) -> bool {
 async fn synced_library_fixture(
     workspace: String,
     request: vaultor_next::synced_library_fixture::Request,
+    connection_handle: Option<uuid::Uuid>,
     fixture: tauri::State<'_, DesktopSyncFixture>,
     owner: tauri::State<'_, DesktopOwner>,
 ) -> Result<vaultor_next::synced_library_fixture::View, String> {
@@ -185,7 +186,7 @@ async fn synced_library_fixture(
     let result = tauri::async_runtime::spawn_blocking(move || {
         vaultor_next::synced_library_fixture::require_workspace(&active_root, &workspace)?;
         bridge.lock().map_err(|_| "The local sync fixture is unavailable.")?
-            .execute(&database, identity, request)
+            .execute(&database, identity, request, connection_handle)
     }).await.map_err(|_| "The local sync fixture is unavailable.")?;
     if owner.active_info() != (Some(identity), root) {
         return Err("The active workspace changed. Reopen the sync fixture.".into());

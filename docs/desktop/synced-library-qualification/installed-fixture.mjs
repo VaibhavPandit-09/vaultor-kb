@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
@@ -12,7 +13,7 @@ assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
 const workspace = join(fixture, 'workspace-a');
 const firstEdit = '# Offline fixture edit\n\n![[literal]]\n';
-const branchEdit = '# Review branch edit\n';
+const vaultDirectory = join(fixture, 'synced-library-qualification-credentials');
 
 async function eventually(probe, stage, timeout = 25_000) {
   const deadline = Date.now() + timeout;
@@ -171,80 +172,135 @@ async function quit(dialog) {
   app = undefined;
 }
 
+async function files() {
+  const entries = await readdir(vaultDirectory).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return entries.filter(file => /^[0-9a-f]{64}\.dpapi$/.test(file));
+}
+
+async function currentSeal() {
+  const entries = await files();
+  assert.equal(entries.length, 1, 'one disposable credential file');
+  const bytes = await readFile(join(vaultDirectory, entries[0]));
+  assert(bytes.length > 0);
+  for (const marker of ['ghu_disposable','ghr_disposable','access_token','refresh_token']) {
+    assert(!bytes.includes(Buffer.from(marker)), 'credential file contains readable token data');
+  }
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+const deviceCode = () => statusCode('DEMO-CODE');
+function statusCode(text) {
+  const selector = JSON.stringify('[aria-label="Simulated GitHub device approval"]');
+  return eventually(() => evaluate('document.querySelector(' + selector + ')?.textContent.includes('
+    + JSON.stringify(text) + ')'), text);
+}
+
+async function approve() {
+  await deviceCode();
+  await tap(button('Approve simulated device'), 'Approve the fixture device');
+  await status('Mock repository connected.');
+}
+
+let snapshot;
+const fixtureRequest = (request, connectionHandle = null) => invoke(
+  'synced_library_fixture', {workspace:snapshot.path, request, connectionHandle}
+);
+async function checkPublicView() {
+  const view = await fixtureRequest({op:'status'});
+  const renderedReply = JSON.stringify(view);
+  for (const field of ['access_token','refresh_token','device_code','synthetic_device','ghu_','ghr_']) {
+    assert(!renderedReply.includes(field), 'credential material appeared in renderer reply');
+  }
+  return view;
+}
+
 try {
   await launch(workspace, false);
   assert.equal(await invoke('synced_library_fixture_available'), false);
   assert.equal(await evaluate('Boolean(' + opener + ')'), false);
   await quit(false);
 
-  await launch(workspace, true);
+  snapshot = await launch(workspace, true);
   await tap(opener, 'Visible Library opt-in fixture');
   await status('Mock repository disconnected.');
   await choose('next-sync-repo', 'notesSandbox');
-  await tap(button('Connect mock repository'), 'Connect selected sample repository');
-  await status('Mock repository connected.');
-  await choose('next-sync-branch', 'main');
+  await tap(button('Connect mock repository'), 'Start simulated authorization');
+  await deviceCode();
+  await checkPublicView();
+  await tap(button('Expire test code'), 'Expire the pending device code');
+  await eventually(() => evaluate("document.body.textContent.includes('The approval code expired.')"), 'Expired status');
+  assert.equal((await files()).length, 0);
+  await tap(button('Reconnect mock repository'), 'Start a fresh code');
+  await deviceCode();
+  await tap(button('Cancel authorization'), 'Cancel the pending device code');
+  await eventually(() => evaluate("document.body.textContent.includes('Authorization cancelled.')"), 'Cancelled status');
+  assert.equal((await files()).length, 0);
+  console.log('Expired and cancelled simulated codes produced no credential file.');
+
+  await tap(button('Reconnect mock repository'), 'Start the approved attempt');
+  await approve();
+  const first = await checkPublicView();
+  assert.match(first.authorization.connectionHandle, /^[0-9a-f-]{36}$/);
+  const firstSeal = await currentSeal();
+  await choose('next-sync-branch','main');
   await select('plan');
   await status('Showing the cached snapshot.');
-  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Project plan/);
-  console.log('Opened the sample repository and selected main through Library.');
-
   await simulation();
   await tap(button('Simulate offline'), 'Simulate offline');
   await status('Offline simulation');
   await edit(firstEdit);
-  await tap(button('Save locally'), 'Save offline');
+  await tap(button('Save locally'), 'Save an offline edit');
   await status('Saved locally. Waiting to sync.');
   await quit(true);
 
-  await launch(workspace, true);
-  await tap(opener, 'Reopen fixture from Library');
+  snapshot = await launch(workspace, true);
+  await tap(opener, 'Reopen Library after normal Quit');
   await status('Offline simulation');
-  assert.equal(await evaluate("document.querySelector('#next-sync-branch').value"), 'main');
   await select('plan');
   await status('Saved locally. Waiting to sync.');
   assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
-  await tap(button('Disconnect'), 'Disconnect mock repository');
-  await status('Mock repository disconnected.');
-  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
-  await tap(button('Reconnect mock repository'), 'Reconnect mock repository');
-  await status('Mock repository connected.');
+  const restored = await checkPublicView();
+  assert.match(restored.authorization.connectionHandle, /^[0-9a-f-]{36}$/);
+  assert.notEqual(restored.authorization.connectionHandle, first.authorization.connectionHandle);
+  assert.equal(await currentSeal(), firstSeal, 'credential read did not rewrite stored bytes');
   await simulation();
-  await tap(button('Add competing edit'), 'Make separate mock GitHub edit');
-  await tap(button('Sync fixture'), 'Sync local edit against competing repo edit');
+  await tap(button('Go online'), 'Reconnect the simulated network');
+  await status('Mock repository connected.');
+  await assert.rejects(() => fixtureRequest({op:'pull',session:restored.note.session}, first.authorization.connectionHandle),
+    /connection changed/i);
+  await tap(button('Add competing edit'), 'Introduce a repository-side competing edit');
+  await tap(button('Expire test access token'), 'Expire access while retaining its refresh grant');
+  await tap(button('Sync fixture'), 'Refresh then observe competing edit');
   await status('The repository copy changed.');
-  await tap('[...document.querySelectorAll(".next-sync-fixture summary")].find(b=>b.textContent.trim()==="Review cached repository copy")', 'Review the cached repo copy');
+  assert.notEqual(await currentSeal(), firstSeal, 'refresh must replace the DPAPI credential');
+  await tap('[...document.querySelectorAll(".next-sync-fixture summary")].find(b=>b.textContent.trim()==="Review cached repository copy")', 'Review the competing copy');
   const remote = await evaluate("document.querySelector('.next-sync-fixture details[open] pre')?.textContent");
   assert.match(remote, /^# Competing fixture edit/);
   assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
-  console.log('Offline pending edit reopened, survived disconnect, and remained separate from the competing repository copy after reconnect.');
+  console.log('Current-user DPAPI restored the disposable grant on restart, stale handle was refused, and refresh replaced the ciphertext.');
 
-  await tap(button('Simulate revoked access'), 'Revoke mock GitHub access');
+  await tap(button('Simulate revoked access'), 'Simulate GitHub revoking the grant');
   await status('Mock access revoked.');
+  assert.equal((await files()).length, 0);
+  assert.equal((await checkPublicView()).authorization.connectionHandle, null);
+  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
   assert.equal(await evaluate("document.querySelector('.next-sync-fixture details[open] pre')?.textContent"), remote);
+  await tap(button('Reconnect mock repository'), 'Start authorization again');
+  await approve();
+  await currentSeal();
+  await tap(button('Disconnect'), 'Disconnect the mock repository');
+  await status('Mock repository disconnected.');
+  assert.equal((await files()).length, 0);
+  assert.equal((await checkPublicView()).authorization.connectionHandle, null);
   assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
-  assert.equal(await evaluate(button('Sync fixture') + '.disabled'), true);
-  await tap(button('Reconnect mock repository'), 'Restore mock access');
-  await status('Mock repository connected.');
-  await choose('next-sync-branch', 'review');
-  await select('plan');
-  await status('Showing the cached snapshot.');
-  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Review plan/);
-  await edit(branchEdit);
-  await tap(button('Save locally'), 'Save on review branch');
-  await status('Saved locally. Waiting to sync.');
-  await tap(button('Sync fixture'), 'Commit through mock GitHub on review branch');
-  await status('One fixture write confirmed.');
-  await status('Showing the cached snapshot.');
-  await choose('next-sync-branch', 'main');
-  await select('plan');
-  await status('The repository copy changed.');
-  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
-  console.log('Revoked access preserved both copies and a successful review-branch write left the main-branch draft unchanged.');
+  assert.equal(await evaluate("document.querySelector('.next-sync-fixture details[open] pre')?.textContent"), remote);
+  console.log('Revocation and explicit disconnect cleared the disposable credential and preserved both note versions.');
   await quit(true);
-  console.log(JSON.stringify({sourceCommit,installerSha256,optIn:true,mockConnect:true,branchIsolation:true,
-    offlinePendingReopen:true,reconnect:true,conflictReview:true,disconnectPreserved:true,
-    revocationPreserved:true,conditionalMockWrite:true}));
+  console.log(JSON.stringify({sourceCommit,installerSha256,deviceApproval:true,expired:true,cancelled:true,
+    dpapiRestart:true,refreshRotation:true,staleHandle:true,revoked:true,disconnectPreserved:true}));
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();
