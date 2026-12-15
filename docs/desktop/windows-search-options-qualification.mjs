@@ -145,47 +145,41 @@ async function key(key, windowsVirtualKeyCode, modifiers=0) {
   await send('Input.dispatchKeyEvent',{...input,type:'keyUp'});
 }
 
-const request = payload => invoke('workspace', {request:payload});
-const dialog = 'document.querySelector("[role=dialog]")';
-const row = id => 'document.querySelector(' + JSON.stringify('[data-row-open="' + id + '"]') + ')';
-const active = expression => 'document.activeElement===(' + expression + ')';
 
-async function review(id) {
-  await eventually(() => evaluate('(' + row(id) + ')?.focus();' + active(row(id))), 'Target the disposable Trash row');
-  await key('F10',121,8);
-  await eventually(() => evaluate('Boolean(' + control('Restore resources') + ')'), 'Keyboard context menu Restore');
-  await tap(control('Restore resources'), 'Activate Restore');
-  await eventually(() => evaluate(`Boolean(${dialog}?.textContent.includes('Restore resources')
-    && ${dialog}.contains(document.activeElement))`), 'Restore review contains keyboard focus');
-}
+const trigger = control('Search options');
+const search = 'document.querySelector(\'input[aria-label="Search items"]\')';
+const popup = 'document.querySelector(\'.library-popover[aria-label="Search options"]\')';
+const active = expression => 'document.activeElement===(' + expression + ')';
 
 try {
   await launch(workspace);
-  const first = await request({kind:'createNote',title:'Restore focus first',collection:null});
-  const second = await request({kind:'createNote',title:'Restore focus next',collection:null});
-  await request({kind:'organization',request:{op:'trash',ids:[first.id,second.id],restore:false}});
-  await tap(control('Trash'), 'Open Trash from Library navigation');
-  await review(first.id);
-  await key('Escape',27);
-  await eventually(() => evaluate('!'+dialog+' && '+active(row(first.id))), 'Escape restores original row focus');
-
-  const readTrash = () => request({kind:'search',options:{query:'',content:false,collection:null,order:'created',view:'trash'}});
-  assert.deepEqual((await readTrash()).items.map(item=>item.id).sort(), [first.id,second.id].sort());
-  await review(first.id);
-  await tap(control('Confirm'), 'Confirm first restore');
-  await eventually(() => evaluate('!'+dialog+' && !('+row(first.id)+') && '+active(row(second.id))),
-    'Focus the remaining row after Restore');
-  assert.deepEqual((await readTrash()).items.map(item=>item.id), [second.id]);
-
-  await review(second.id);
-  await tap(control('Confirm'), 'Confirm final restore');
-  await eventually(() => evaluate('!'+dialog+' && !('+row(second.id)+') && '+active('document.querySelector("[data-list-focus]")')),
-    'Focus the empty Trash list after Restore');
-  assert.equal((await readTrash()).items.length, 0);
-  const restored = await request({kind:'list',collection:null});
-  assert.deepEqual(restored.items.map(item=>item.id).sort(), [first.id,second.id].sort());
+  const checks = [];
+  for (const width of [1440,900]) {
+    await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+    const geometry = await eventually(() => evaluate(`(()=>{
+      const trigger=${trigger};
+      const cue=trigger?.querySelector('.lucide-chevron-down[aria-hidden="true"]');
+      if(innerWidth!==${width}||!cue)return false;
+      const b=trigger.getBoundingClientRect(),c=cue.getBoundingClientRect();
+      const x=c.x+c.width/2,y=c.y+c.height/2;
+      if(c.width<8||c.height<8||c.left<b.left||c.right>b.right||b.left<0||b.right>innerWidth||
+        !trigger.contains(document.elementFromPoint(x,y)))return false;
+      return {width:innerWidth,triggerWidth:b.width,chevronWidth:c.width};
+    })()`), 'Visible, hit-tested dropdown cue at ' + width);
+    await tap(search, 'Focus the visible Library search field');
+    for(let i=0;i<6 && !await evaluate(active(trigger));i++) await key('Tab',9);
+    await eventually(()=>evaluate(active(trigger)), 'Reach Search options using Tab');
+    await key('Enter',13);
+    await eventually(()=>evaluate(`(${trigger}).getAttribute('aria-expanded')==='true' &&
+      Boolean((${popup})?.contains(document.activeElement))`), 'Enter opens options and transfers focus');
+    await key('Escape',27);
+    await eventually(()=>evaluate(`!(${popup}) && ${active(trigger)} &&
+      (${trigger}).getAttribute('aria-expanded')==='false'`), 'Escape closes options and returns focus');
+    assert.equal(await evaluate('(' + search + ').value'), '');
+    checks.push(geometry);
+  }
   await quit();
-  console.log(JSON.stringify({sourceCommit,installerSha256,keyboardContext:true,escapeUnchanged:true,remainingRowFocused:true,emptyListFocused:true,restoredIdsVerified:true}));
+  console.log(JSON.stringify({sourceCommit,installerSha256,checks,keyboardEnter:true,escapeReturned:true}));
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();

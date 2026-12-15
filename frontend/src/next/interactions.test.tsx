@@ -488,9 +488,15 @@ it('clears search with Escape without leaving the current Recent view',async()=>
 });
 it('offers a reset when saved-content matching is the only changed search option',async()=>{
  setup();await screen.findByRole('button',{name:'Note 1'});
- fireEvent.click(screen.getByRole('button',{name:'Search options'}));
+ const options=screen.getByRole('button',{name:'Search options'});
+ expect(options.querySelector('svg.lucide-chevron-down[aria-hidden=true]')).toBeTruthy();
+ expect(options.getAttribute('aria-haspopup')).toBe('dialog');
+ options.focus();
+ fireEvent.click(options);
+ expect(options.getAttribute('aria-expanded')).toBe('true');
  fireEvent.change(screen.getByRole('combobox',{name:'Search text'}),{target:{value:'content'}});
  fireEvent.keyDown(document,{key:'Escape'});
+ await waitFor(()=>expect(document.activeElement).toBe(options));
  fireEvent.click(screen.getByRole('button',{name:'Clear search and filters'}));
  expect(screen.getByRole('searchbox',{name:'Search items'})).toHaveProperty('placeholder','Search titles…');
  expect(screen.queryByRole('button',{name:'Clear search and filters'})).toBeNull();

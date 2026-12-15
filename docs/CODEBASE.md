@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Mark Library Search options as a dropdown
+
+The Search options trigger uses the same down chevron as Import. The renderer regression checks the visible cue, the accessible expanded state and Escape focus return. Help identifies the control. Search and filtering behavior are unchanged.
+
 ### 2026-12-15 — Keep Library Trash keyboard focus after Restore
 
 After Restore removes the focused row, Next returns focus to the remaining Trash list or its empty list container. The renderer regression drives the keyboard context menu and checks the empty-list fallback. Help describes this behavior. Lifecycle storage and feature availability are unchanged.
