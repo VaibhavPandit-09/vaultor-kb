@@ -22,6 +22,8 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 
+java_cacerts=$(readlink -f "$JAVA_HOME/lib/security/cacerts")
+test -s "$java_cacerts"
 node_home=$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")
 rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
 cargo_home=${CARGO_HOME:-$HOME/.cargo}
@@ -32,17 +34,20 @@ docker run --rm -i --cap-drop ALL --security-opt no-new-privileges \
     --mount "type=bind,src=$work/output,dst=/output" \
     --mount "type=bind,src=$ANDROID_SDK_ROOT,dst=/tools/android,readonly" \
     --mount "type=bind,src=$JAVA_HOME,dst=/tools/java,readonly" \
+    --mount "type=bind,src=$java_cacerts,dst=/tools/cacerts,readonly" \
     --mount "type=bind,src=$node_home,dst=/tools/node,readonly" \
     --mount "type=bind,src=$rustup_home,dst=/tools/rustup,readonly" \
     --mount "type=bind,src=$cargo_home/bin,dst=/tools/rust-bin,readonly" \
     vaultor-android-candidate bash -seuo pipefail <<'BUILD'
 export HOME=/tmp/vaultor-home
+export JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore=/tools/cacerts
 export JAVA_HOME=/tools/java ANDROID_HOME=/tools/android ANDROID_SDK_ROOT=/tools/android
 export RUSTUP_HOME=/tools/rustup CARGO_HOME="$HOME/.cargo" GRADLE_USER_HOME="$HOME/.gradle"
 export PATH="$JAVA_HOME/bin:/tools/node/bin:/tools/rust-bin:$PATH"
 mkdir -p "$HOME" /tmp/vaultor-source
 cd /tmp/vaultor-source
 tar xf /source.tar
+bash mobile/android/gradlew --version
 npm ci --prefix mobile --no-audit --no-fund
 node android-next/editor/test-editor.mjs
 ndk_bin="$ANDROID_SDK_ROOT/ndk/27.1.12297006/toolchains/llvm/prebuilt/linux-x86_64/bin"
