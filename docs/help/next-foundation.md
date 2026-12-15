@@ -26,11 +26,13 @@ Managed and linked-note titles use the original scroll-driven note heading. Link
 
 ### Local Synced Library fixture
 
-Open **Sync fixture** from Library in a disposable qualification build, choose **Notes sandbox**, and connect the mock repository. The fixture shows a disposable verification code. Use **Approve simulated device** here, or cancel. Once connected, pick a branch and a sample note. **Save locally** protects the Markdown on this device. Save before switching branches or notes, or closing the fixture. **Pull fixture** refreshes the simulated repository snapshot. **Sync fixture** attempts a simulated write. If a complete repository snapshot cannot be verified, the fixture keeps the last cached notes and saved edits. Try **Pull fixture** again before syncing.
+Open **Sync fixture** from Library in a disposable qualification build, and connect the mock repository. The fixture shows a disposable verification code. Use **Approve simulated device** here, or cancel. Once connected, choose **Load branches**, verify the account and repository, and pick the default or another listed branch. Then choose a sample note. **Save locally** protects the Markdown on this device. Save before switching branches or notes, or closing the fixture. **Pull fixture** refreshes the simulated repository snapshot. **Sync fixture** attempts a simulated write. If a complete repository snapshot cannot be verified, the fixture keeps the last cached notes and saved edits. Try **Pull fixture** again before syncing.
 
 The last cache and saved local edits remain available offline, after a lost refresh reply or revoked access, and after disconnecting. If you see **Reconnect to sync**, approve a fresh test code. Reconnecting leaves queued edits on this device. Choose **Sync fixture** when you want to publish them to the simulated branch. A competing edit can appear as a conflict. Open **Review cached repository copy** to see that version while your text stays in the editor.
 
 The fixture uses sample notes and simulated GitHub replies. It does not sign in to a GitHub account. Ordinary installations do not expose it.
+
+On a Windows installation configured for a private repository, Library offers **Set up Synced Library**. Enter the displayed device code on GitHub's verification page in your browser. Then load the branches and confirm the account and repository before selecting one. This setup selects a branch for the current session. It does not transfer or publish notes.
 
 ## Open Notes and journeys
 

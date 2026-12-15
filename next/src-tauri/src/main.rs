@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod preview;
+#[cfg(windows)]
+mod desktop_sync_setup;
 #[cfg(feature = "host")]
 mod desktop_host;
 #[cfg(windows)]
@@ -153,6 +155,51 @@ fn close_next(window: tauri::WebviewWindow, quit: bool, tray: tauri::State<'_, T
         return Ok(());
     }
     windows_shell::close_to_tray(&window)
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+struct DesktopSyncSetup(Arc<std::sync::Mutex<Option<desktop_sync_setup::Session>>>);
+
+#[tauri::command]
+fn synced_library_setup_available() -> bool {
+    #[cfg(windows)]
+    { desktop_sync_setup::trust(uuid::Uuid::nil()).is_some() }
+    #[cfg(not(windows))]
+    { false }
+}
+
+#[cfg(windows)]
+#[tauri::command]
+async fn synced_library_setup(
+    app: tauri::AppHandle,
+    workspace: String,
+    request: desktop_sync_setup::Request,
+    connection_handle: Option<uuid::Uuid>,
+    setup: tauri::State<'_, DesktopSyncSetup>,
+    owner: tauri::State<'_, DesktopOwner>,
+) -> Result<desktop_sync_setup::Response, String> {
+    let (identity, root) = owner.active_info();
+    let trust = identity.and_then(desktop_sync_setup::trust)
+        .ok_or("Synced Library setup is unavailable for this installation.")?;
+    let active_root = root.clone().ok_or("Open a workspace first.")?;
+    let vault = app.path().app_data_dir().map_err(|_| "The Windows credential store is unavailable.")?
+        .join("synced-library-credentials");
+    let setup = setup.0.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        if !active_root.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
+            return Err("The active workspace changed. Reopen Synced Library setup.".into());
+        }
+        let mut session = setup.lock().map_err(|_| "Synced Library setup is unavailable.")?;
+        if session.as_ref().is_none_or(|current| current.workspace != trust.workspace) {
+            *session = Some(desktop_sync_setup::Session::new(trust, &vault)?);
+        }
+        session.as_mut().expect("setup initialized").execute(request, connection_handle)
+    }).await.map_err(|_| "Synced Library setup is unavailable.")?;
+    if owner.active_info() != (identity, root) {
+        return Err("The active workspace changed. Reopen Synced Library setup.".into());
+    }
+    result
 }
 
 #[cfg(feature = "synced-library-qualification")]
@@ -771,6 +818,8 @@ fn main() {
             let initialization = (|| -> Result<(), Box<dyn std::error::Error>> {
             // This identifier has its own profile; never open the Electron workspace.
             let data = app.path().app_data_dir()?;
+            #[cfg(windows)]
+            app.manage(DesktopSyncSetup::default());
             std::fs::create_dir_all(&data)?;
             let pointer = data.join("last-workspace.json");
             let production = app.config().identifier == "com.vaultor.next";
@@ -940,6 +989,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace,
+            synced_library_setup_available,
+            #[cfg(windows)]
+            synced_library_setup,
             synced_library_fixture_available,
             #[cfg(feature = "synced-library-qualification")]
             synced_library_fixture,

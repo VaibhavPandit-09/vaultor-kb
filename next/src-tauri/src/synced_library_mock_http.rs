@@ -1,7 +1,7 @@
 //! Disposable GraphQL responder. It never opens a socket or accepts a credential.
 use super::{
     object_digest, tree_digest, Entry, GraphqlHttp, HttpError, HttpResponse, BLOB, COMMIT, HEAD,
-    PLAIN_FILE, TREE,
+    PLAIN_FILE, SETUP, TREE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -51,6 +51,8 @@ struct Remote {
     revision: u64,
     notes: BTreeMap<String, String>,
     lose_reply: bool,
+    #[serde(default)]
+    incomplete_snapshot: bool,
 }
 
 pub struct MockHttp {
@@ -89,6 +91,7 @@ impl MockHttp {
                 ),
             ]),
             lose_reply: false,
+            incomplete_snapshot: false,
         };
         db.execute(
             "INSERT INTO github_mock_branches (workspace, branch, payload)
@@ -119,6 +122,12 @@ impl MockHttp {
         );
         write(&tx, &self.workspace, self.branch, &remote)?;
         tx.commit().map_err(|_| HttpError::Interrupted)
+    }
+
+    pub fn toggle_incomplete_snapshot(&mut self) -> Result<(), HttpError> {
+        let mut remote = read(&self.db, &self.workspace, self.branch)?;
+        remote.incomplete_snapshot = !remote.incomplete_snapshot;
+        write(&self.db, &self.workspace, self.branch, &remote)
     }
 
     pub fn lose_reply(&mut self) -> Result<(), HttpError> {
@@ -197,6 +206,19 @@ impl GraphqlHttp for MockHttp {
         if variables["repo"].as_str() != Some(MOCK_REPO_ID) {
             return graphql_error("NOT_FOUND");
         }
+        if query == SETUP {
+            let (name, next) = match &variables["after"] {
+                Value::Null => ("main", true),
+                Value::String(cursor) if cursor == "review-page" => ("review", false),
+                _ => return graphql_error("NOT_FOUND"),
+            };
+            return graphql_response(json!({"data":{"viewer":{"login":"disposable-user"}, "node":{
+                "id":MOCK_REPO_ID,"visibility":"PRIVATE","viewerPermission":"WRITE",
+                "nameWithOwner":"disposable-user/notes-sandbox","defaultBranchRef":{"name":"main"},
+                "refs":{"nodes":[{"name":name,"prefix":"refs/heads/"}],
+                    "pageInfo":{"hasNextPage":next,"endCursor":next.then_some("review-page")}}
+            }}}), max_response);
+        }
         let remote = read(&self.db, &self.workspace, self.branch)?;
         let entries: Vec<_> = remote
             .notes
@@ -219,7 +241,7 @@ impl GraphqlHttp for MockHttp {
                     "target":{"oid":revision(self.branch,remote.revision),"tree":{"oid":tree}}});
             }
             TREE if variables["oid"].as_str() == Some(&tree) => {
-                let children: Vec<_> = entries.iter().map(|entry| json!({
+                let children: Vec<_> = entries.iter().skip(usize::from(remote.incomplete_snapshot)).map(|entry| json!({
                     "name":entry.name, "nameRaw":entry.name_raw, "mode":entry.mode, "oid":entry.oid
                 })).collect();
                 node["object"] = json!({"oid":tree,"entries":children});
@@ -275,6 +297,14 @@ fn write(
     )
     .map_err(|_| HttpError::Interrupted)?;
     Ok(())
+}
+
+fn graphql_response(value: Value, limit: usize) -> Result<HttpResponse, HttpError> {
+    let body = value.to_string().into_bytes();
+    if body.len() > limit {
+        return Err(HttpError::Limit);
+    }
+    Ok(HttpResponse { status: 200, body })
 }
 
 fn graphql_error(kind: &str) -> Result<HttpResponse, HttpError> {

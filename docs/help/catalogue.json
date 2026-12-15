@@ -2120,7 +2120,7 @@
         "Review a managed note while live feedback is off, highlight the exact finding and apply an undoable suggestion",
         "Ignore a live writing finding in one note or add a spelling word to a personal or workspace dictionary",
         "Review competing saved and protected versions",
-        "Approve a simulated device, save offline, reconnect without publishing, and review a conflict in the opt-in sync fixture",
+        "Verify the account and private repository, choose a branch, and exercise offline save and conflict review in the qualification fixture",
         "Browse thousands of notes and organize collection memberships",
         "Select a resource page with Ctrl Shift Space and Ctrl+A",
         "Organize notes from Library or a split editor using context menus and searchable destinations",

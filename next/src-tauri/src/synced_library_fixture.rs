@@ -5,7 +5,7 @@ use crate::synced_library_auth::{Error as AuthError, View as AuthView};
 use crate::synced_library_fixture_auth::FixtureAuth;
 use crate::synced_library_github::{
     mock::{Branch, Link, MockHttp, MOCK_REPO_ID},
-    Error as GithubError, Github,
+    Error as GithubError, Github, SetupCatalog,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,8 @@ pub enum Request {
     ApproveDevice { id: Uuid },
     CancelAuthorization { id: Uuid },
     ExpireDeviceCode { id: Uuid },
-    SelectBranch { branch: Branch },
+    ListBranches,
+    SelectBranch { branch: String },
     Disconnect,
     Open { sample: Sample },
     Save { session: Uuid, markdown: String },
@@ -64,6 +65,7 @@ pub enum Condition {
     Revoke,
     ExpireAccess,
     LoseRefreshReply,
+    ToggleIncompleteSnapshot,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -97,6 +99,7 @@ pub struct View {
     pub branch: Option<Branch>,
     pub connection: Link,
     pub authorization: AuthView,
+    pub catalog: Option<SetupCatalog>,
     pub note: Option<NoteView>,
 }
 
@@ -225,6 +228,7 @@ impl Fixture {
             selection.connection = auth.project(selection.connection);
         }
         let mut attempt = Attempt::None;
+        let mut catalog = None;
         match request {
             Request::Status => {}
             Request::Connect { repository } => {
@@ -241,24 +245,37 @@ impl Fixture {
                 selection.connection = Link::Disconnected;
             }
             Request::ExpireDeviceCode { id } => auth.expire_code(id).map_err(auth_failure)?,
+            Request::ListBranches => {
+                catalog = Some(setup_catalog(auth, connection_handle, database, workspace, &selection)?);
+            }
             Request::SelectBranch { branch } => {
-                if selection.repository.is_none() {
-                    return Err("Connect the sample repository first.".into());
+                let verified = setup_catalog(auth, connection_handle, database, workspace, &selection)?;
+                if !verified.branches.contains(&branch) {
+                    return Err("That branch is unavailable. Refresh the branch list.".into());
                 }
+                // The disposable provider has two seeded branches. The shared catalog
+                // reports arbitrary authorized names in a real repository.
+                let branch = match branch.as_str() {
+                    "main" => Branch::Main,
+                    "review" => Branch::Review,
+                    _ => return Err("That branch is unavailable in this fixture.".into()),
+                };
                 if selection.branch != Some(branch) {
-                    selection.branch = Some(branch);
                     let mut library = open_library(&mut db, workspace, branch)?;
-                    refresh(
-                        &mut library,
-                        database,
-                        workspace,
-                        &mut selection,
-                        None,
-                        auth,
-                        connection_handle,
-                    )?;
+                    let handle = connection_handle.ok_or_else(|| auth_failure(AuthError::StaleHandle))?;
+                    auth.use_mock_access(handle, |repo| {
+                        let transport = MockHttp::open(database, workspace, branch, Link::Connected)
+                            .map_err(failure)?;
+                        let mut provider = Github::new(transport, repo.into(), branch.name().into())
+                            .map_err(failure)?;
+                        library.pull(&mut provider).map_err(|_| {
+                            "Could not open the selected branch. The previous branch and saved edits are unchanged.".to_owned()
+                        })
+                    }).map_err(auth_failure)??;
+                    selection.branch = Some(branch);
                     self.session = None;
                 }
+                catalog = Some(verified);
             }
             Request::Disconnect => {
                 auth.disconnect().map_err(auth_failure)?;
@@ -282,6 +299,7 @@ impl Fixture {
             branch: selection.branch,
             connection: selection.connection,
             authorization: self.auth.as_mut().expect("fixture initialized").view(),
+            catalog,
             note,
         })
     }
@@ -401,12 +419,14 @@ impl Fixture {
                             }
                         }
                     }
-                    Condition::CompetingEdit | Condition::LoseConfirmation => {
+                    Condition::CompetingEdit | Condition::LoseConfirmation | Condition::ToggleIncompleteSnapshot => {
                         let mut transport =
                             MockHttp::open(database, workspace, branch, selection.connection)
                                 .map_err(failure)?;
                         if matches!(condition, Condition::CompetingEdit) {
                             transport.compete(path).map_err(failure)?;
+                        } else if matches!(condition, Condition::ToggleIncompleteSnapshot) {
+                            transport.toggle_incomplete_snapshot().map_err(failure)?;
                         } else {
                             transport.lose_reply().map_err(failure)?;
                         }
@@ -496,6 +516,25 @@ fn open_library(
         },
     )
     .map_err(failure)
+}
+
+fn setup_catalog(
+    auth: &mut FixtureAuth,
+    handle: Option<Uuid>,
+    database: &Path,
+    workspace: Uuid,
+    selection: &Selection,
+) -> Result<SetupCatalog, String> {
+    if selection.connection != Link::Connected {
+        return Err("Connect the repository before loading branches.".into());
+    }
+    let handle = handle.ok_or_else(|| auth_failure(AuthError::StaleHandle))?;
+    auth.use_mock_access(handle, |repo| {
+        let transport = MockHttp::open(database, workspace, Branch::Main, Link::Connected)
+            .map_err(failure)?;
+        Github::setup(transport, repo.into())
+            .map_err(|_| "Could not load branches for the verified repository. Try again.".into())
+    }).map_err(auth_failure)?
 }
 
 fn refresh(
@@ -669,7 +708,12 @@ mod tests {
         assert!(start.note.is_none());
         assert_eq!(start.connection, Link::Disconnected);
         assert!(dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).is_err());
+        assert!(dispatch(&mut app, json!({"op":"listBranches"})).is_err());
         connect(&mut app);
+        let catalog = dispatch(&mut app, json!({"op":"listBranches"})).unwrap().catalog.unwrap();
+        assert_eq!(catalog.default_branch.as_deref(), Some("main"));
+        assert_eq!(catalog.branches, ["main", "review"]);
+        assert!(dispatch(&mut app, json!({"op":"selectBranch","branch":"missing"})).is_err());
         dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).unwrap();
         let original = dispatch(&mut app, json!({"op":"open","sample":"plan"}))
             .unwrap()

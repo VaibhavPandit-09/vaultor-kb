@@ -454,3 +454,33 @@ fn matches_git_object_vectors() {
         "ef291492c35f7f7904032026012ab7da0ce87094"
     );
 }
+
+#[test]
+fn setup_returns_empty_branches_and_refuses_an_unavailable_or_wrong_repository() {
+    struct SetupResponse(HttpResponse);
+    impl GraphqlHttp for SetupResponse {
+        fn post(&mut self, _: &[u8], _: usize) -> Result<HttpResponse, HttpError> {
+            Ok(HttpResponse { status: self.0.status, body: self.0.body.clone() })
+        }
+    }
+    let response = |id: &str| HttpResponse {
+        status: 200,
+        body: json!({"data":{"viewer":{"login":"sample"},"node":{
+            "id":id,"visibility":"PRIVATE","viewerPermission":"WRITE","nameWithOwner":"sample/notes",
+            "defaultBranchRef":null,"refs":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}
+        }}}).to_string().into_bytes(),
+    };
+    let catalog = Github::setup(SetupResponse(response("R_setup")), "R_setup".into()).unwrap();
+    assert_eq!(catalog.account, "sample");
+    assert_eq!(catalog.repository, "sample/notes");
+    assert!(catalog.branches.is_empty());
+    assert!(catalog.default_branch.is_none());
+    assert_eq!(
+        Github::setup(SetupResponse(response("R_other")), "R_setup".into()),
+        Err(Error::AccessDenied)
+    );
+    assert_eq!(
+        Github::setup(SetupResponse(HttpResponse { status: 503, body: vec![] }), "R_setup".into()),
+        Err(Error::Unavailable)
+    );
+}
