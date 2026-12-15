@@ -90,6 +90,11 @@ jobs:
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
+      - name: Resolve pinned Android build plugins
+        run: |
+          curl --fail --show-error --silent --output /dev/null \
+            https://dl.google.com/dl/android/maven2/com/android/application/com.android.application.gradle.plugin/9.2.1/com.android.application.gradle.plugin-9.2.1.pom
+          mobile/android/gradlew -p android-next --no-daemon --info :app:help
       - name: Build editor and x86_64 JNI
         run: |
           npm ci --prefix mobile --no-audit --no-fund

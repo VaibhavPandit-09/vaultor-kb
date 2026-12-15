@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Android fixture Gradle repository routing
+
+The Android plugin resolver routes Android and AndroidX plugin groups directly to Google Maven while keeping Kotlin on the existing repositories. The fixture workflow checks pinned plugin resolution before the native build after two hosted resolution failures. Product behavior, dependency versions and Help are unchanged.
+
+
 ### 2026-12-15 — Android Synced Library device authorization and Keystore fixture
 
 The separate opt-in Library authorization route reuses the shared GitHub App device flow with deterministic OAuth and scope replies. Its repository-scoped access and refresh pair use a dedicated Android Keystore key and authenticated, atomic files outside both backups and note storage. The installed qualification journey checks approval cancellation and expiry, process restart, refresh rotation, interrupted refresh, revocation, and explicit Sync after reconnect. User Help and Feature Catalogue are unchanged because the route is debug-only. Live OAuth/REST transport and approved App and scope selection remain separate.
