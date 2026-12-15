@@ -576,6 +576,9 @@ fn observe(
             selection.connection = Link::Offline;
             Ok(Attempt::Retry)
         }
+        Err(SyncError::Provider(GithubError::InvalidResponse)) => Err(
+            "Could not verify a complete repository snapshot. Your cached notes and saved local edits are still available. Try Pull again before syncing.".into(),
+        ),
         Err(error) => Err(failure(error)),
     }
 }
@@ -602,6 +605,19 @@ fn failure(_: impl std::fmt::Debug) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_snapshot_reports_retained_cache_without_changing_connection() {
+        let mut selection = Selection { connection: Link::Connected, ..Selection::default() };
+        let error = observe(
+            &mut selection,
+            Err(SyncError::Provider(GithubError::InvalidResponse)),
+        )
+        .unwrap_err();
+        assert!(error.contains("Could not verify a complete repository snapshot"));
+        assert!(error.contains("cached notes and saved local edits"));
+        assert_eq!(selection.connection, Link::Connected);
+    }
 
     #[test]
     fn fixture_accepts_canonical_snapshot_after_workspace_creation() {

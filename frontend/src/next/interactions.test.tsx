@@ -80,6 +80,7 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
     auth={status:'disconnected',connectionHandle:null,authorization:null};
    }
    if(request.op==='save'&&note)note={...note,markdown:'# kept locally',local:'queued'};
+   if(request.op==='pull')throw 'Could not verify a complete repository snapshot. Your cached notes and saved local edits are still available. Try Pull again before syncing.';
    if(request.op==='sync'&&note)note={...note,conflict:'changed',cachedMarkdown:'# competing edit'};
    return {...view,note,authorization:auth};
   }
@@ -119,6 +120,10 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
   fireEvent.click(await within(dialog).findByRole('button',{name:'Approve simulated device'}));
   await within(dialog).findByText('Mock repository connected.');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Pull fixture'}));
+  expect((await within(dialog).findByRole('alert')).textContent).toContain('Could not verify a complete repository snapshot');
+  expect(within(dialog).getByText('Saved locally. Waiting to sync.')).toBeTruthy();
+  expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Sync fixture'}));
   await within(dialog).findByText(/repository copy changed/);
   fireEvent.click(within(dialog).getByText('Review cached repository copy'));
