@@ -26,9 +26,11 @@ Managed and linked-note titles use the original scroll-driven note heading. Link
 
 ### Local Synced Library fixture
 
-If your experimental build was launched with the disposable sync fixture enabled, open **Sync fixture** from Library and choose a sample note. **Save locally** protects the Markdown on this device. Save before switching samples or closing the fixture. **Pull fixture** refreshes the local simulated provider's snapshot. **Sync fixture** attempts a simulated write. If you simulate going offline, the last cached state and any local edits remain available. If you simulate a conflicting edit, compare the cached fixture copy without losing your own text.
+Open **Sync fixture** from Library in a disposable qualification build, choose **Notes sandbox**, and connect the mock repository. Pick a branch and a sample note. **Save locally** protects the Markdown on this device. Save before switching branches or notes, or closing the fixture. **Pull fixture** refreshes the simulated repository snapshot. **Sync fixture** attempts a simulated write.
 
-These samples are separate from workspace notes. Stable installations do not expose this fixture.
+If you simulate offline or revoked access, or disconnect, the last cache and saved local edits remain available. After reconnecting, a competing edit can appear as a conflict. Open **Review cached repository copy** to see that version while your text stays in the editor.
+
+The fixture uses sample notes and simulated GitHub replies. It does not sign in to a GitHub account. Ordinary installations do not expose it.
 
 ## Open Notes and journeys
 

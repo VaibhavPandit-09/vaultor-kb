@@ -155,18 +155,21 @@ fn close_next(window: tauri::WebviewWindow, quit: bool, tray: tauri::State<'_, T
     windows_shell::close_to_tray(&window)
 }
 
-type SyncFixture = vaultor_next::synced_library_fixture::Fixture;
-
+#[cfg(feature = "synced-library-qualification")]
 struct DesktopSyncFixture {
     database: Option<std::path::PathBuf>,
-    bridge: Arc<std::sync::Mutex<SyncFixture>>,
+    bridge: Arc<std::sync::Mutex<vaultor_next::synced_library_fixture::Fixture>>,
 }
 
 #[tauri::command]
-fn synced_library_fixture_available(fixture: tauri::State<'_, DesktopSyncFixture>) -> bool {
-    fixture.database.is_some()
+fn synced_library_fixture_available(app: tauri::AppHandle) -> bool {
+    #[cfg(feature = "synced-library-qualification")]
+    { app.state::<DesktopSyncFixture>().database.is_some() }
+    #[cfg(not(feature = "synced-library-qualification"))]
+    { let _ = app; false }
 }
 
+#[cfg(feature = "synced-library-qualification")]
 #[tauri::command]
 async fn synced_library_fixture(
     workspace: String,
@@ -775,13 +778,16 @@ fn main() {
                 .as_ref()
                 .and_then(|path| std::path::Path::new(path).parent())
                 .unwrap_or(&data);
-            let fixture_database = (override_root.as_ref().is_some_and(|path| std::path::Path::new(path).is_absolute())
-                && std::env::var("VAULTOR_NEXT_SYNC_FIXTURE").is_ok_and(|value| value == "1"))
-                .then(|| profile_root.join("synced-library-fixture.sqlite"));
-            app.manage(DesktopSyncFixture {
-                database: fixture_database,
-                bridge: Arc::default(),
-            });
+            #[cfg(feature = "synced-library-qualification")]
+            {
+                let fixture_database = (override_root.as_ref().is_some_and(|path| std::path::Path::new(path).is_absolute())
+                    && std::env::var("VAULTOR_NEXT_SYNC_FIXTURE").is_ok_and(|value| value == "1"))
+                    .then(|| profile_root.join("synced-library-github-fixture.sqlite"));
+                app.manage(DesktopSyncFixture {
+                    database: fixture_database,
+                    bridge: Arc::default(),
+                });
+            }
             let access_dir = profile_root.join("host-access");
             let pool = Arc::new(OwnerPool::new());
             #[cfg(feature = "host")]
@@ -934,6 +940,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             workspace,
             synced_library_fixture_available,
+            #[cfg(feature = "synced-library-qualification")]
             synced_library_fixture,
             #[cfg(feature = "host")]
             desktop_host::hosting,

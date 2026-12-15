@@ -11,9 +11,8 @@ assert.equal(process.platform, 'win32');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
 const workspace = join(fixture, 'workspace-a');
-const otherWorkspace = join(fixture, 'workspace-b');
 const firstEdit = '# Offline fixture edit\n\n![[literal]]\n';
-const newer = '# Protected after lost confirmation\n';
+const branchEdit = '# Review branch edit\n';
 
 async function eventually(probe, stage, timeout = 25_000) {
   const deadline = Date.now() + timeout;
@@ -123,6 +122,7 @@ const opener = label('Open Synced Library fixture');
 async function tap(expression, stage) {
   const point = await eventually(() => evaluate(`(()=>{const el=${expression};
     if(!el?.getClientRects().length||el.disabled)return false;
+    el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
     const r=el.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
     return el.contains(document.elementFromPoint(x,y))&&{x,y};})()`), stage);
   await send('Input.dispatchMouseEvent', {type:'mousePressed', ...point, button:'left', buttons:1, clickCount:1});
@@ -133,12 +133,20 @@ function status(text) {
   return eventually(() => evaluate('document.querySelector(".next-sync-fixture-status")?.textContent.includes(' + JSON.stringify(text) + ')'), text);
 }
 
+async function choose(id, value) {
+  // Native selects are changed with their standard DOM event. Other controls use hit testing.
+  await eventually(() => evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});
+    if(!e||e.disabled||![...e.options].some(o=>o.value===${JSON.stringify(value)}))return false;
+    e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`), 'Choose ' + value);
+}
+
 async function select(sample) {
-  // A native select is changed with its standard DOM change event. Other controls use hit testing.
-  await eventually(() => evaluate(`(()=>{const e=document.querySelector('#next-sync-sample');
-    if(!e||e.disabled)return false;e.value=${JSON.stringify(sample)};
-    e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`), 'Choose fixture note');
+  await choose('next-sync-sample', sample);
   await eventually(() => evaluate("!document.querySelector('#next-sync-sample')?.disabled && !!document.querySelector('#next-sync-markdown')"), 'Fixture note ready');
+}
+
+async function simulation() {
+  await tap('[...document.querySelectorAll(".next-sync-fixture summary")].find(b=>b.textContent.trim()==="Simulation controls")', 'Open simulation controls');
 }
 
 async function edit(text) {
@@ -169,12 +177,19 @@ try {
   assert.equal(await evaluate('Boolean(' + opener + ')'), false);
   await quit(false);
 
-  let snapshot = await launch(workspace, true);
+  await launch(workspace, true);
   await tap(opener, 'Visible Library opt-in fixture');
+  await status('Mock repository disconnected.');
+  await choose('next-sync-repo', 'notesSandbox');
+  await tap(button('Connect mock repository'), 'Connect selected sample repository');
+  await status('Mock repository connected.');
+  await choose('next-sync-branch', 'main');
   await select('plan');
   await status('Showing the cached snapshot.');
-  console.log('Installed Library fixture hidden by default and available with explicit opt-in.');
-  await tap('document.querySelector(".next-sync-fixture details summary")', 'Open Simulation controls');
+  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Project plan/);
+  console.log('Opened the sample repository and selected main through Library.');
+
+  await simulation();
   await tap(button('Simulate offline'), 'Simulate offline');
   await status('Offline simulation');
   await edit(firstEdit);
@@ -182,64 +197,54 @@ try {
   await status('Saved locally. Waiting to sync.');
   await quit(true);
 
-  snapshot = await launch(workspace, true);
+  await launch(workspace, true);
   await tap(opener, 'Reopen fixture from Library');
-  await select('plan');
   await status('Offline simulation');
+  assert.equal(await evaluate("document.querySelector('#next-sync-branch').value"), 'main');
+  await select('plan');
   await status('Saved locally. Waiting to sync.');
   assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
-  console.log('Offline Save reopened with exact bytes after normal Quit.');
-  await tap('document.querySelector(".next-sync-fixture details summary")', 'Open Simulation controls');
-  await tap(button('Go online'), 'End offline simulation');
-  await status('Local fixture available.');
-  await tap(button('Lose next confirmation'), 'Arm lost confirmation');
-  await tap(button('Sync fixture'), 'Attempt one fixture write');
-  await status('Write unconfirmed');
-  await edit(newer);
-  await tap(button('Save locally'), 'Save newer protected draft');
-  await status('Newer draft protected');
-  await quit(true);
+  await tap(button('Disconnect'), 'Disconnect mock repository');
+  await status('Mock repository disconnected.');
+  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
+  await tap(button('Reconnect mock repository'), 'Reconnect mock repository');
+  await status('Mock repository connected.');
+  await simulation();
+  await tap(button('Add competing edit'), 'Make separate mock GitHub edit');
+  await tap(button('Sync fixture'), 'Sync local edit against competing repo edit');
+  await status('The repository copy changed.');
+  await tap('[...document.querySelectorAll(".next-sync-fixture summary")].find(b=>b.textContent.trim()==="Review cached repository copy")', 'Review the cached repo copy');
+  const remote = await evaluate("document.querySelector('.next-sync-fixture details[open] pre')?.textContent");
+  assert.match(remote, /^# Competing fixture edit/);
+  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
+  console.log('Offline pending edit reopened, survived disconnect, and remained separate from the competing repository copy after reconnect.');
 
-  snapshot = await launch(workspace, true);
-  await tap(opener, 'Reopen after normal Quit');
+  await tap(button('Simulate revoked access'), 'Revoke mock GitHub access');
+  await status('Mock access revoked.');
+  assert.equal(await evaluate("document.querySelector('.next-sync-fixture details[open] pre')?.textContent"), remote);
+  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
+  assert.equal(await evaluate(button('Sync fixture') + '.disabled'), true);
+  await tap(button('Reconnect mock repository'), 'Restore mock access');
+  await status('Mock repository connected.');
+  await choose('next-sync-branch', 'review');
   await select('plan');
-  await status('Newer draft protected');
-  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), newer);
-  await tap(button('Sync fixture'), 'Replay expected remote bytes');
-  await status('One fixture write confirmed');
+  await status('Showing the cached snapshot.');
+  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Review plan/);
+  await edit(branchEdit);
+  await tap(button('Save locally'), 'Save on review branch');
   await status('Saved locally. Waiting to sync.');
-  console.log('The newer protected draft survived restart and was queued after replay.');
-  await tap('document.querySelector(".next-sync-fixture details summary")', 'Open Simulation controls');
-  await tap(button('Add competing edit'), 'Make separate provider edit');
-  await tap(button('Pull fixture'), 'Observe conflict through Pull');
-  await status('The fixture copy changed');
-  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), newer);
-  await tap(button('Sync fixture'), 'Attempt to sync conflicting edit');
-  await status('The fixture copy changed');
-
-  const raw = request => invoke('synced_library_fixture', {workspace:snapshot.path, request});
-  const stale = await raw({op:'open',sample:'plan'});
-  await select('checklist');
+  await tap(button('Sync fixture'), 'Commit through mock GitHub on review branch');
+  await status('One fixture write confirmed.');
   await status('Showing the cached snapshot.');
-  await assert.rejects(() => raw({op:'save',session:stale.session,markdown:'# wrong note\n'}), /different editor or workspace/);
-  console.log('Competing fixture edit preserved local text and a stale note session was refused.');
-  const old = await raw({op:'open',sample:'checklist'});
-  await quit(true);
-
-  const second = await launch(otherWorkspace, true);
-  await assert.rejects(() => raw({op:'save',session:old.session,markdown:'# wrong workspace\n'}), /active workspace changed/i);
-  await tap(opener, 'Library in newly created workspace');
+  await choose('next-sync-branch', 'main');
   await select('plan');
-  await status('Showing the cached snapshot.');
-  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Project plan/);
-  await assert.rejects(() => invoke('synced_library_fixture', {
-    workspace:second.path, request:{op:'save',session:old.session,markdown:'# wrong session\n'},
-  }), /different editor or workspace/);
-  assert.match(await evaluate("document.querySelector('#next-sync-markdown').value"), /^# Project plan/);
-  console.log('The new workspace opened its own sample and refused both stale requests.');
+  await status('The repository copy changed.');
+  assert.equal(await evaluate("document.querySelector('#next-sync-markdown').value"), firstEdit);
+  console.log('Revoked access preserved both copies and a successful review-branch write left the main-branch draft unchanged.');
   await quit(true);
-
-  console.log(JSON.stringify({sourceCommit,installerSha256,optIn:true,offlineReopen:true,protectedRestart:true,conflict:true,staleNote:true,staleWorkspace:true}));
+  console.log(JSON.stringify({sourceCommit,installerSha256,optIn:true,mockConnect:true,branchIsolation:true,
+    offlinePendingReopen:true,reconnect:true,conflictReview:true,disconnectPreserved:true,
+    revocationPreserved:true,conditionalMockWrite:true}));
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();

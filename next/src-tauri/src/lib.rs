@@ -22,7 +22,9 @@ mod m4_tests;
 mod m5_tests;
 mod search;
 pub mod synced_library;
-#[cfg(any(feature = "desktop", test))]
+#[cfg(feature = "github-sync")]
+pub mod synced_library_github;
+#[cfg(any(feature = "synced-library-qualification", all(test, feature = "github-sync")))]
 pub mod synced_library_fixture;
 pub mod transfers;
 pub mod worker;

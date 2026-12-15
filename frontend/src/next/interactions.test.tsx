@@ -47,16 +47,24 @@ function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=
  return render(<EscapeManagerProvider><NextApp/></EscapeManagerProvider>);
 }
 afterEach(cleanup);
-it('opens the local sync fixture from Library, protects unsaved input, and shows cached conflict state',async()=>{
+it('connects a sample repo from Library, saves offline, and reviews a conflict after reconnecting',async()=>{
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;
- const queued={session:'case',markdown:'# kept locally',offline:true,local:'protectedDraft',conflict:null,cachedMarkdown:null,attempt:'none'};
+ let note:{session:string;sample:string;markdown:string;local:string;conflict:string|null;cachedMarkdown:string|null;attempt:string}|null=null;
+ let view:{repository:string|null;branch:string|null;connection:string}={repository:null,branch:null,connection:'disconnected'};
  nativeInvoke.mockImplementation(async(name,args)=>{
   if(name==='synced_library_fixture_available')return true;
   if(name==='synced_library_fixture'){
-   if(args?.request?.op==='open')return {...queued,markdown:'# sample',local:'cached'};
-   if(args?.request?.op==='save')return queued;
-   if(args?.request?.op==='pull')return {...queued,offline:false,conflict:'changed',cachedMarkdown:'# competing edit'};
+   const request=args?.request as {op:string;condition?:string};
+   if(request.op==='connect')view={...view,repository:'notesSandbox',connection:'connected'};
+   if(request.op==='selectBranch')view={...view,branch:'main'};
+   if(request.op==='open')note={session:'case',sample:'plan',markdown:'# sample',local:'cached',conflict:null,cachedMarkdown:null,attempt:'none'};
+   if(request.op==='scenario'&&request.condition==='offline')view={...view,connection:'offline'};
+   if(request.op==='scenario'&&request.condition==='revoke')view={...view,connection:'revoked'};
+   if(request.op==='disconnect')view={...view,connection:'disconnected'};
+   if(request.op==='save'&&note)note={...note,markdown:'# kept locally',local:'queued'};
+   if(request.op==='sync'&&note)note={...note,conflict:'changed',cachedMarkdown:'# competing edit'};
+   return {...view,note};
   }
   return fallback(name,args);
  });
@@ -66,18 +74,38 @@ it('opens the local sync fixture from Library, protects unsaved input, and shows
   opener.focus();
   fireEvent.click(opener);
   const dialog=screen.getByRole('dialog',{name:'Synced Library fixture'});
-  fireEvent.change(within(dialog).getByLabelText('Sample note'),{target:{value:'plan'}});
+  await within(dialog).findByText(/Mock repository disconnected/);
+  fireEvent.change(within(dialog).getByLabelText('Repository'),{target:{value:'notesSandbox'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'Connect mock repository'}));
+  await within(dialog).findByText('Mock repository connected.');
+  fireEvent.change(within(dialog).getByLabelText('Branch'),{target:{value:'main'}});
+  fireEvent.change(await within(dialog).findByLabelText('Sample note'),{target:{value:'plan'}});
   const body=await within(dialog).findByRole('textbox',{name:'Markdown'});
-  expect(within(dialog).getByRole('status').textContent).toContain('Offline simulation');
+  fireEvent.click(within(dialog).getByText('Simulation controls'));
+  fireEvent.click(within(dialog).getByRole('button',{name:'Simulate offline'}));
+  await within(dialog).findByText(/Offline simulation/);
   fireEvent.change(body,{target:{value:'# kept locally'}});
-  expect((within(dialog).getByLabelText('Sample note') as HTMLSelectElement).disabled).toBe(true);
+  expect((within(dialog).getByLabelText('Branch') as HTMLSelectElement).disabled).toBe(true);
   fireEvent.click(within(dialog).getByRole('button',{name:'Close modal'}));
   expect(within(dialog).getByRole('alert').textContent).toContain('Save locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Save locally'}));
-  await within(dialog).findByText(/Newer draft protected/);
+  await within(dialog).findByText('Saved locally. Waiting to sync.');
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_fixture',{workspace:'fixture',request:{op:'save',session:'case',markdown:'# kept locally'}});
-  fireEvent.click(within(dialog).getByRole('button',{name:'Pull fixture'}));
-  await within(dialog).findByText(/fixture copy changed/);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Disconnect'}));
+  await within(dialog).findByText(/Mock repository disconnected/);
+  expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
+  await within(dialog).findByText('Mock repository connected.');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Sync fixture'}));
+  await within(dialog).findByText(/repository copy changed/);
+  fireEvent.click(within(dialog).getByText('Review cached repository copy'));
+  expect(within(dialog).getByText('# competing edit')).toBeTruthy();
+  expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
+  const simulation=within(dialog).getByText('Simulation controls');
+  if (!simulation.parentElement?.hasAttribute('open')) fireEvent.click(simulation);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Simulate revoked access'}));
+  await within(dialog).findByText(/Mock access revoked/);
+  expect((within(dialog).getByRole('button',{name:'Sync fixture'}) as HTMLButtonElement).disabled).toBe(true);
   expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
   fireEvent.keyDown(window,{key:'Escape'});
   await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Synced Library fixture'})).toBeNull());

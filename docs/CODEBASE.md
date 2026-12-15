@@ -531,6 +531,14 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Exercise the GitHub adapter through the desktop fixture
+
+The Library fixture now connects a generated repository, selects a branch, and routes Pull and Sync through the real GitHub adapter with simulated HTTP replies. Disconnect and mock revocation keep cached Markdown and local edits. The mock entry point requires a dedicated qualification build feature. See the [desktop and native credential contracts](architecture/SYNCED-LIBRARY.md) and updated Next Help.
+
+### 2026-12-15 — Add the shared GitHub Synced Library provider
+
+The optional Rust adapter verifies pinned private GitHub tree and blob snapshots. A single-file write uses the exact expected branch head and retains the SQLite outbox on ambiguous outcomes. The [Synced Library contract](architecture/SYNCED-LIBRARY.md) covers the mock HTTP evidence and live qualification requirements. The desktop fixture and bundled Help still describe the local-only UI.
+
 ### 2026-12-15 — Normalize the newly created workspace in the desktop sync fixture guard
 
 Installed Windows refused a fixture command using the active workspace's canonical snapshot path when startup had recorded that root before its directory existed. The fixture now canonicalizes the owner-controlled root after startup and still rejects a stale workspace or editor session. A focused Rust guard test covers the pre-creation root and a different workspace. Regular Library and Help behavior are unaffected.

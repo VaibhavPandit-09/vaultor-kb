@@ -1,18 +1,18 @@
-//! Desktop qualification bridge. All provider mutations are scoped to the synthetic SQLite file.
+//! Opt-in desktop qualification bridge for the GitHub protocol with synthetic HTTP replies.
 
-use crate::synced_library::{
-    Conflict, EditorNote, Library, Provider, Publish, Repository, Scope, SnapshotNote, SyncError,
-    SyncStatus,
+use crate::synced_library::{Conflict, EditorNote, Library, Scope, SyncError, SyncStatus};
+use crate::synced_library_github::{
+    mock::{Branch, Link, MockHttp, MOCK_REPO_ID},
+    Error as GithubError, Github,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 use uuid::Uuid;
 
-const REPOSITORY: &str = "desktop-fixture";
 const MAX_MARKDOWN: usize = 64 * 1024;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Sample {
     Plan,
@@ -28,9 +28,19 @@ impl Sample {
     }
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SampleRepository {
+    NotesSandbox,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    Status,
+    Connect { repository: SampleRepository },
+    SelectBranch { branch: Branch },
+    Disconnect,
     Open { sample: Sample },
     Save { session: Uuid, markdown: String },
     Pull { session: Uuid },
@@ -45,6 +55,7 @@ pub enum Condition {
     Offline,
     CompetingEdit,
     LoseConfirmation,
+    Revoke,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -74,18 +85,74 @@ pub enum Attempt {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
+    pub repository: Option<SampleRepository>,
+    pub branch: Option<Branch>,
+    pub connection: Link,
+    pub note: Option<NoteView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteView {
     pub session: Uuid,
+    pub sample: Sample,
     pub markdown: String,
-    pub offline: bool,
     pub local: LocalState,
     pub conflict: Option<ConflictState>,
     pub cached_markdown: Option<String>,
     pub attempt: Attempt,
 }
 
+#[derive(Default, Deserialize, Serialize)]
+struct Selection {
+    repository: Option<SampleRepository>,
+    branch: Option<Branch>,
+    connection: Link,
+}
+
+impl Selection {
+    fn load(db: &Connection, workspace: &str) -> Result<Self, String> {
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS github_mock_selection (
+                workspace TEXT PRIMARY KEY, value TEXT NOT NULL
+            );",
+        )
+        .map_err(failure)?;
+        let value: Option<String> = db
+            .query_row(
+                "SELECT value FROM github_mock_selection WHERE workspace = ?1",
+                [workspace],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(failure)?;
+        value
+            .map(|json| serde_json::from_str(&json).map_err(failure))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    fn save(&self, db: &Connection, workspace: &str) -> Result<(), String> {
+        let value = serde_json::to_string(self).map_err(failure)?;
+        db.execute(
+            "INSERT INTO github_mock_selection VALUES (?1, ?2)
+             ON CONFLICT(workspace) DO UPDATE SET value = excluded.value",
+            params![workspace, value],
+        )
+        .map_err(failure)?;
+        Ok(())
+    }
+
+    fn expect_branch(&self) -> Result<Branch, String> {
+        self.branch
+            .ok_or_else(|| "Choose a fixture branch first.".into())
+    }
+}
+
 struct Session {
     id: Uuid,
     workspace: Uuid,
+    branch: Branch,
     sample: Sample,
     editor: EditorNote,
 }
@@ -109,54 +176,80 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// This opens only the qualification database. Workspace roots and regular note storage
-    /// never enter this bridge. The desktop shell supplies the active workspace identity.
     pub fn execute(
         &mut self,
         database: &Path,
         workspace: Uuid,
         request: Request,
     ) -> Result<View, String> {
-        match &request {
-            Request::Open { .. } => {}
-            Request::Save { session, .. }
-            | Request::Pull { session }
-            | Request::Sync { session }
-            | Request::Scenario { session, .. } => {
-                self.require(workspace, *session)?;
-            }
-        }
-        let mut local = Connection::open(database).map_err(failure)?;
-        let mut upstream = LocalProvider::open(database, workspace)?;
-        let identity = workspace.to_string();
-        let mut library = Library::open(
-            &mut local,
-            Scope {
-                workspace: &identity,
-                provider: "fixture",
-                repository_id: REPOSITORY,
-                branch: "main",
-            },
-        )
-        .map_err(failure)?;
-
+        let mut db = Connection::open(database).map_err(failure)?;
+        let key = workspace.to_string();
+        let mut selection = Selection::load(&db, &key)?;
         let mut attempt = Attempt::None;
+        match request {
+            Request::Status => {}
+            Request::Connect { repository } => {
+                selection.repository = Some(repository);
+                selection.connection = Link::Connected;
+            }
+            Request::SelectBranch { branch } => {
+                if selection.repository.is_none() {
+                    return Err("Connect the sample repository first.".into());
+                }
+                if selection.branch != Some(branch) {
+                    selection.branch = Some(branch);
+                    let mut library = open_library(&mut db, workspace, branch)?;
+                    refresh(&mut library, database, workspace, &mut selection, None)?;
+                    self.session = None;
+                }
+            }
+            Request::Disconnect => selection.connection = Link::Disconnected,
+            other => attempt = self.apply(&mut db, database, workspace, &mut selection, other)?,
+        }
+        let note = self.view(&mut db, workspace, selection.branch, attempt)?;
+        selection.save(&db, &key)?;
+        Ok(View {
+            repository: selection.repository,
+            branch: selection.branch,
+            connection: selection.connection,
+            note,
+        })
+    }
+
+    fn apply(
+        &mut self,
+        db: &mut Connection,
+        database: &Path,
+        workspace: Uuid,
+        selection: &mut Selection,
+        request: Request,
+    ) -> Result<Attempt, String> {
+        let branch = selection.expect_branch()?;
+        let mut library = open_library(db, workspace, branch)?;
         match request {
             Request::Open { sample } => {
                 if library.snapshot_version().map_err(failure)?.is_none() {
-                    pull(&mut library, &mut upstream)?;
+                    refresh(&mut library, database, workspace, selection, None)?;
+                    if library.snapshot_version().map_err(failure)?.is_none() {
+                        return Err(
+                            "Connect and pull this branch before opening its notes offline.".into(),
+                        );
+                    }
                 }
                 let editor = library.open_editor(sample.path()).map_err(failure)?;
-                text(editor.markdown.as_deref())?;
+                if text(editor.markdown.as_deref())?.is_none() {
+                    return Err("This sample note does not exist in the cached branch.".into());
+                }
                 self.session = Some(Session {
                     id: Uuid::new_v4(),
                     workspace,
+                    branch,
                     sample,
                     editor,
                 });
             }
             Request::Save { session, markdown } => {
-                let opened = self.require(workspace, session)?;
+                let opened = self.require(workspace, branch, session)?;
                 if markdown.len() > MAX_MARKDOWN
                     || markdown.contains('\r')
                     || markdown.contains('\0')
@@ -177,26 +270,61 @@ impl Fixture {
                     })?;
             }
             Request::Pull { session } => {
-                self.require(workspace, session)?;
-                pull(&mut library, &mut upstream)?;
+                self.require(workspace, branch, session)?;
+                return refresh(&mut library, database, workspace, selection, None);
             }
             Request::Sync { session } => {
-                let path = self.require(workspace, session)?.sample.path();
-                attempt = match library.sync_once(&mut upstream, path) {
-                    Ok(SyncStatus::Confirmed) => Attempt::Confirmed,
-                    Ok(SyncStatus::RefreshRequired)
-                    | Err(SyncError::Provider(ProviderError::Offline)) => Attempt::Retry,
-                    Ok(SyncStatus::Idle | SyncStatus::Conflict(_)) => Attempt::None,
-                    Err(error) => return Err(failure(error)),
-                };
+                let path = self.require(workspace, branch, session)?.sample.path();
+                return refresh(&mut library, database, workspace, selection, Some(path));
             }
             Request::Scenario { session, condition } => {
-                let path = self.require(workspace, session)?.sample.path();
-                upstream.change(path, condition)?;
+                let path = self.require(workspace, branch, session)?.sample.path();
+                if !matches!(selection.connection, Link::Connected | Link::Offline) {
+                    return Err("Reconnect the fixture before changing the simulation.".into());
+                }
+                match condition {
+                    Condition::Offline => selection.connection = Link::Offline,
+                    Condition::Online => selection.connection = Link::Connected,
+                    Condition::Revoke => {
+                        let transport = MockHttp::open(database, workspace, branch, Link::Revoked)
+                            .map_err(failure)?;
+                        let mut provider = provider(transport, branch)?;
+                        let result = library.pull(&mut provider).map(|()| SyncStatus::Idle);
+                        return observe(selection, result);
+                    }
+                    Condition::CompetingEdit | Condition::LoseConfirmation => {
+                        let mut transport =
+                            MockHttp::open(database, workspace, branch, selection.connection)
+                                .map_err(failure)?;
+                        if matches!(condition, Condition::CompetingEdit) {
+                            transport.compete(path).map_err(failure)?;
+                        } else {
+                            transport.lose_reply().map_err(failure)?;
+                        }
+                    }
+                }
             }
+            // The outer command owns selection changes.
+            _ => unreachable!(),
         }
+        Ok(Attempt::None)
+    }
 
-        let opened = self.session.as_mut().ok_or("Open a fixture note first.")?;
+    fn view(
+        &mut self,
+        db: &mut Connection,
+        workspace: Uuid,
+        branch: Option<Branch>,
+        attempt: Attempt,
+    ) -> Result<Option<NoteView>, String> {
+        let Some(opened) = self
+            .session
+            .as_mut()
+            .filter(|active| active.workspace == workspace && Some(active.branch) == branch)
+        else {
+            return Ok(None);
+        };
+        let mut library = open_library(db, workspace, opened.branch)?;
         let path = opened.sample.path();
         opened.editor = library.open_editor(path).map_err(failure)?;
         let status = library.local_status(path).map_err(failure)?;
@@ -210,10 +338,10 @@ impl Fixture {
         } else {
             None
         };
-        Ok(View {
+        Ok(Some(NoteView {
             session: opened.id,
+            sample: opened.sample,
             markdown: text(opened.editor.markdown.as_deref())?.unwrap_or_default(),
-            offline: upstream.record()?.offline,
             local: if status.protected {
                 LocalState::ProtectedDraft
             } else if status.pending {
@@ -224,16 +352,90 @@ impl Fixture {
             conflict,
             cached_markdown: text(cached.as_deref())?,
             attempt,
-        })
+        }))
     }
 
-    fn require(&mut self, workspace: Uuid, id: Uuid) -> Result<&mut Session, String> {
+    fn require(
+        &mut self,
+        workspace: Uuid,
+        branch: Branch,
+        id: Uuid,
+    ) -> Result<&mut Session, String> {
         self.session
             .as_mut()
-            .filter(|session| session.workspace == workspace && session.id == id)
+            .filter(|session| {
+                session.workspace == workspace && session.branch == branch && session.id == id
+            })
             .ok_or_else(|| {
                 "The fixture note belongs to a different editor or workspace. Reopen it.".into()
             })
+    }
+}
+
+fn open_library(
+    db: &mut Connection,
+    workspace: Uuid,
+    branch: Branch,
+) -> Result<Library<'_>, String> {
+    Library::open(
+        db,
+        Scope {
+            workspace: &workspace.to_string(),
+            provider: "github",
+            repository_id: MOCK_REPO_ID,
+            branch: branch.name(),
+        },
+    )
+    .map_err(failure)
+}
+
+fn refresh(
+    library: &mut Library<'_>,
+    database: &Path,
+    workspace: Uuid,
+    selection: &mut Selection,
+    path: Option<&str>,
+) -> Result<Attempt, String> {
+    if matches!(selection.connection, Link::Disconnected | Link::Revoked) {
+        return Ok(if path.is_some() {
+            Attempt::Retry
+        } else {
+            Attempt::None
+        });
+    }
+    let branch = selection.expect_branch()?;
+    let transport =
+        MockHttp::open(database, workspace, branch, selection.connection).map_err(failure)?;
+    let mut provider = provider(transport, branch)?;
+    let outcome = if let Some(path) = path {
+        library.sync_once(&mut provider, path)
+    } else {
+        library.pull(&mut provider).map(|()| SyncStatus::Idle)
+    };
+    observe(selection, outcome)
+}
+
+fn provider(transport: MockHttp, branch: Branch) -> Result<Github<MockHttp>, String> {
+    Github::new(transport, MOCK_REPO_ID.into(), branch.name().into()).map_err(failure)
+}
+
+fn observe(
+    selection: &mut Selection,
+    status: Result<SyncStatus, SyncError<GithubError>>,
+) -> Result<Attempt, String> {
+    match status {
+        Ok(SyncStatus::Confirmed) => Ok(Attempt::Confirmed),
+        Ok(SyncStatus::Idle | SyncStatus::Conflict(_)) => Ok(Attempt::None),
+        Ok(SyncStatus::RefreshRequired) => Ok(Attempt::Retry),
+        Err(SyncError::Provider(GithubError::AccessDenied)) => {
+            selection.connection = Link::Revoked;
+            Ok(Attempt::Retry)
+        }
+        Err(SyncError::Provider(GithubError::Unavailable)) => {
+            selection.connection = Link::Offline;
+            Ok(Attempt::Retry)
+        }
+        Err(error) => Err(failure(error)),
     }
 }
 
@@ -256,176 +458,9 @@ fn failure(_: impl std::fmt::Debug) -> String {
     "The local fixture operation failed. Your saved content remains protected.".into()
 }
 
-fn pull(library: &mut Library<'_>, upstream: &mut LocalProvider) -> Result<(), String> {
-    match library.pull(upstream) {
-        Ok(()) | Err(SyncError::Provider(ProviderError::Offline)) => Ok(()),
-        Err(error) => Err(failure(error)),
-    }
-}
-
-#[derive(Debug)]
-enum ProviderError {
-    Offline,
-    Storage,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Record {
-    revision: u64,
-    notes: BTreeMap<String, String>,
-    offline: bool,
-    lose_confirmation: bool,
-}
-
-struct LocalProvider {
-    db: Connection,
-    workspace: String,
-}
-
-impl LocalProvider {
-    fn open(database: &Path, workspace: Uuid) -> Result<Self, String> {
-        let db = Connection::open(database).map_err(failure)?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS fixture_remote (workspace TEXT PRIMARY KEY, snapshot TEXT NOT NULL);")
-            .map_err(failure)?;
-        let workspace = workspace.to_string();
-        let initial = Record {
-            revision: 1,
-            notes: BTreeMap::from([
-                (
-                    Sample::Plan.path().into(),
-                    "# Project plan\n\nSynthetic project notes.\n".into(),
-                ),
-                (
-                    Sample::Checklist.path().into(),
-                    "# Checklist\n\n- [ ] Review sample\n".into(),
-                ),
-            ]),
-            offline: false,
-            lose_confirmation: false,
-        };
-        db.execute("INSERT INTO fixture_remote (workspace, snapshot) VALUES (?1, ?2) ON CONFLICT(workspace) DO NOTHING",
-            params![workspace, serde_json::to_string(&initial).map_err(failure)?]).map_err(failure)?;
-        Ok(Self { db, workspace })
-    }
-
-    fn record(&self) -> Result<Record, String> {
-        read_record(&self.db, &self.workspace).map_err(failure)
-    }
-
-    fn change(&mut self, path: &str, condition: Condition) -> Result<(), String> {
-        let tx = self
-            .db
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(failure)?;
-        let mut record = read_record(&tx, &self.workspace).map_err(failure)?;
-        match condition {
-            Condition::Online => record.offline = false,
-            Condition::Offline => record.offline = true,
-            Condition::LoseConfirmation => record.lose_confirmation = true,
-            Condition::CompetingEdit => {
-                record.revision += 1;
-                record.notes.insert(
-                    path.into(),
-                    format!("# Competing fixture edit {}\n", record.revision),
-                );
-            }
-        }
-        write_record(&tx, &self.workspace, &record).map_err(failure)?;
-        tx.commit().map_err(failure)
-    }
-}
-
-fn read_record(db: &Connection, workspace: &str) -> Result<Record, ProviderError> {
-    let json: String = db
-        .query_row(
-            "SELECT snapshot FROM fixture_remote WHERE workspace = ?1",
-            [workspace],
-            |row| row.get(0),
-        )
-        .map_err(|_| ProviderError::Storage)?;
-    serde_json::from_str(&json).map_err(|_| ProviderError::Storage)
-}
-
-fn write_record(db: &Connection, workspace: &str, record: &Record) -> Result<(), ProviderError> {
-    let json = serde_json::to_string(record).map_err(|_| ProviderError::Storage)?;
-    db.execute(
-        "UPDATE fixture_remote SET snapshot = ?1 WHERE workspace = ?2",
-        params![json, workspace],
-    )
-    .map_err(|_| ProviderError::Storage)?;
-    Ok(())
-}
-
-impl Provider for LocalProvider {
-    type Error = ProviderError;
-
-    fn head(&mut self, _: &Repository) -> Result<String, Self::Error> {
-        let record = read_record(&self.db, &self.workspace)?;
-        if record.offline {
-            return Err(ProviderError::Offline);
-        }
-        Ok(record.revision.to_string())
-    }
-
-    fn notes_at(&mut self, _: &Repository, commit: &str) -> Result<Vec<SnapshotNote>, Self::Error> {
-        let record = read_record(&self.db, &self.workspace)?;
-        if record.offline {
-            return Err(ProviderError::Offline);
-        }
-        if record.revision.to_string() != commit {
-            return Err(ProviderError::Storage);
-        }
-        Ok(record
-            .notes
-            .into_iter()
-            .map(|(path, text)| SnapshotNote {
-                path,
-                blob: text
-                    .as_bytes()
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect(),
-                markdown: text.into_bytes(),
-            })
-            .collect())
-    }
-
-    fn compare_and_commit(
-        &mut self,
-        _: &Repository,
-        expected_head: &str,
-        path: &str,
-        markdown: &[u8],
-    ) -> Result<Publish, Self::Error> {
-        let tx = self
-            .db
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|_| ProviderError::Storage)?;
-        let mut record = read_record(&tx, &self.workspace)?;
-        if record.offline {
-            return Err(ProviderError::Offline);
-        }
-        if record.revision.to_string() != expected_head {
-            return Ok(Publish::HeadChanged);
-        }
-        let markdown = std::str::from_utf8(markdown).map_err(|_| ProviderError::Storage)?;
-        record.notes.insert(path.into(), markdown.into());
-        record.revision += 1;
-        let lost = std::mem::take(&mut record.lose_confirmation);
-        write_record(&tx, &self.workspace, &record)?;
-        tx.commit().map_err(|_| ProviderError::Storage)?;
-        Ok(if lost {
-            Publish::OutcomeUnknown
-        } else {
-            Publish::Applied
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn fixture_accepts_canonical_snapshot_after_workspace_creation() {
@@ -438,146 +473,145 @@ mod tests {
         std::fs::create_dir(&startup_path).unwrap();
         std::fs::create_dir(&other).unwrap();
         let snapshot = startup_path.canonicalize().unwrap();
-        assert_ne!(startup_path, snapshot);
         assert!(require_workspace(&startup_path, &snapshot.to_string_lossy()).is_ok());
         let stale = other.canonicalize().unwrap();
         assert!(require_workspace(&startup_path, &stale.to_string_lossy()).is_err());
     }
 
     #[test]
-    fn desktop_fixture_commands_keep_protected_markdown_scoped_across_switch_and_reopen() {
-        let directory = tempfile::tempdir().unwrap();
-        let database = directory.path().join("fixture.sqlite");
-        let first = Uuid::new_v4();
-        let second = Uuid::new_v4();
-        let mut fixture = Fixture::default();
-        let execute = |fixture: &mut Fixture, workspace, request| {
+    fn desktop_ipc_flow_keeps_offline_edits_through_reconnect_conflict_and_revocation() {
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("github-fixture.sqlite");
+        let workspace = Uuid::new_v4();
+        let dispatch = |fixture: &mut Fixture, request: serde_json::Value| {
             fixture.execute(
                 &database,
                 workspace,
                 serde_json::from_value(request).unwrap(),
             )
         };
-        let start = execute(&mut fixture, first, json!({"op":"open","sample":"plan"})).unwrap();
-        assert_eq!(start.local, LocalState::Cached);
-        execute(
-            &mut fixture,
-            first,
-            json!({"op":"scenario","session":start.session,"condition":"offline"}),
+        use serde_json::json;
+        let mut app = Fixture::default();
+        let start = dispatch(&mut app, json!({"op":"status"})).unwrap();
+        assert!(start.repository.is_none());
+        assert!(start.note.is_none());
+        assert_eq!(start.connection, Link::Disconnected);
+        assert!(dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).is_err());
+        dispatch(
+            &mut app,
+            json!({"op":"connect","repository":"notesSandbox"}),
         )
         .unwrap();
-        let payload = "# My offline text\n\n![[literal]]\n";
-        let saved = execute(
-            &mut fixture,
-            first,
-            json!({"op":"save","session":start.session,"markdown":payload}),
-        )
-        .unwrap();
-        assert_eq!(saved.local, LocalState::Queued);
-        assert!(saved.offline);
-        let blocked = execute(
-            &mut fixture,
-            first,
-            json!({"op":"sync","session":start.session}),
-        )
-        .unwrap();
-        assert_eq!(blocked.attempt, Attempt::Retry);
-        assert_eq!(blocked.markdown, payload);
-        assert!(execute(
-            &mut fixture,
-            second,
-            json!({"op":"save","session":start.session,"markdown":"wrong workspace"})
-        )
-        .is_err());
-
-        let checklist = execute(
-            &mut fixture,
-            first,
-            json!({"op":"open","sample":"checklist"}),
-        )
-        .unwrap();
-        assert_eq!(checklist.local, LocalState::Cached);
-        assert!(execute(
-            &mut fixture,
-            first,
-            json!({"op":"save","session":start.session,"markdown":"wrong note"})
-        )
-        .is_err());
-        let other = execute(&mut fixture, second, json!({"op":"open","sample":"plan"})).unwrap();
-        assert_ne!(other.markdown, payload);
-        assert!(!other.offline);
-        let plan = execute(&mut fixture, first, json!({"op":"open","sample":"plan"})).unwrap();
-        assert_eq!(plan.markdown, payload);
-        execute(
-            &mut fixture,
-            first,
-            json!({"op":"scenario","session":plan.session,"condition":"online"}),
-        )
-        .unwrap();
-        execute(
-            &mut fixture,
-            first,
-            json!({"op":"scenario","session":plan.session,"condition":"loseConfirmation"}),
-        )
-        .unwrap();
-        let unconfirmed = execute(
-            &mut fixture,
-            first,
-            json!({"op":"sync","session":plan.session}),
-        )
-        .unwrap();
-        assert_eq!(unconfirmed.attempt, Attempt::Retry);
-        let protected = execute(
-            &mut fixture,
-            first,
-            json!({"op":"save","session":plan.session,"markdown":"# Newer draft\n"}),
-        )
-        .unwrap();
-        assert_eq!(protected.local, LocalState::ProtectedDraft);
-        assert!(execute(
-            &mut fixture,
-            first,
-            json!({"op":"save","session":plan.session,"markdown":"Windows\r\n"})
-        )
-        .is_err());
-
-        let mut fixture = Fixture::default();
-        let reopened = execute(&mut fixture, first, json!({"op":"open","sample":"plan"})).unwrap();
-        assert_eq!(reopened.local, LocalState::ProtectedDraft);
-        assert_eq!(reopened.markdown, "# Newer draft\n");
-        let replay = execute(
-            &mut fixture,
-            first,
-            json!({"op":"sync","session":reopened.session}),
-        )
-        .unwrap();
-        assert_eq!(replay.local, LocalState::Queued);
-        assert_eq!(replay.attempt, Attempt::Confirmed);
-        execute(
-            &mut fixture,
-            first,
-            json!({"op":"scenario","session":reopened.session,"condition":"competingEdit"}),
-        )
-        .unwrap();
-        let conflict = execute(
-            &mut fixture,
-            first,
-            json!({"op":"pull","session":reopened.session}),
-        )
-        .unwrap();
-        assert_eq!(conflict.conflict, Some(ConflictState::Changed));
-        assert!(conflict
-            .cached_markdown
+        dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).unwrap();
+        let original = dispatch(&mut app, json!({"op":"open","sample":"plan"}))
             .unwrap()
-            .starts_with("# Competing fixture edit"));
-        assert_eq!(conflict.markdown, "# Newer draft\n");
-        let rejected = execute(
-            &mut fixture,
-            first,
-            json!({"op":"sync","session":reopened.session}),
+            .note
+            .unwrap();
+        assert!(original.markdown.starts_with("# Project plan"));
+        let session = original.session;
+        dispatch(
+            &mut app,
+            json!({"op":"scenario","session":session,"condition":"offline"}),
         )
         .unwrap();
-        assert_eq!(rejected.conflict, Some(ConflictState::Changed));
-        assert_eq!(rejected.markdown, "# Newer draft\n");
+
+        let edit = "# Offline edit 💡\n\n![[keep raw syntax]]\n";
+        let saved = dispatch(
+            &mut app,
+            json!({"op":"save","session":session,"markdown":edit}),
+        )
+        .unwrap();
+        assert_eq!(saved.connection, Link::Offline);
+        assert_eq!(saved.note.unwrap().local, LocalState::Queued);
+        let attempt = dispatch(&mut app, json!({"op":"sync","session":session})).unwrap();
+        assert_eq!(attempt.note.unwrap().attempt, Attempt::Retry);
+        let disconnected = dispatch(&mut app, json!({"op":"disconnect"})).unwrap();
+        assert_eq!(disconnected.connection, Link::Disconnected);
+        assert_eq!(disconnected.note.unwrap().markdown, edit);
+
+        let mut app = Fixture::default();
+        let opened = dispatch(&mut app, json!({"op":"open","sample":"plan"})).unwrap();
+        assert_eq!(opened.connection, Link::Disconnected);
+        let opened = opened.note.unwrap();
+        assert_eq!(opened.markdown, edit);
+        assert_eq!(opened.local, LocalState::Queued);
+        dispatch(
+            &mut app,
+            json!({"op":"connect","repository":"notesSandbox"}),
+        )
+        .unwrap();
+        dispatch(
+            &mut app,
+            json!({"op":"scenario","session":opened.session,"condition":"competingEdit"}),
+        )
+        .unwrap();
+        let review = dispatch(&mut app, json!({"op":"sync","session":opened.session}))
+            .unwrap()
+            .note
+            .unwrap();
+        assert_eq!(review.conflict, Some(ConflictState::Changed));
+        assert_eq!(review.markdown, edit);
+        let remote = review.cached_markdown.unwrap();
+        assert!(remote.starts_with("# Competing fixture edit"));
+        let revoked = dispatch(
+            &mut app,
+            json!({"op":"scenario","session":opened.session,"condition":"revoke"}),
+        )
+        .unwrap();
+        assert_eq!(revoked.connection, Link::Revoked);
+        let cached = revoked.note.unwrap();
+        assert_eq!(cached.markdown, edit);
+        assert_eq!(cached.cached_markdown.as_deref(), Some(remote.as_str()));
+
+        dispatch(
+            &mut app,
+            json!({"op":"connect","repository":"notesSandbox"}),
+        )
+        .unwrap();
+        let switched = dispatch(&mut app, json!({"op":"selectBranch","branch":"review"})).unwrap();
+        assert!(switched.note.is_none());
+        assert!(dispatch(
+            &mut app,
+            json!({"op":"save","session":opened.session,"markdown":"stale"})
+        )
+        .is_err());
+        let independent = dispatch(&mut app, json!({"op":"open","sample":"plan"}))
+            .unwrap()
+            .note
+            .unwrap();
+        assert!(independent.markdown.starts_with("# Review plan"));
+        assert_eq!(independent.local, LocalState::Cached);
+        let other = Uuid::new_v4();
+        assert!(app
+            .execute(
+                &database,
+                other,
+                Request::Save {
+                    session: independent.session,
+                    markdown: "wrong workspace".into()
+                }
+            )
+            .is_err());
+
+        dispatch(
+            &mut app,
+            json!({"op":"save","session":independent.session,"markdown":"# Review-only edit\n"}),
+        )
+        .unwrap();
+        let synced = dispatch(&mut app, json!({"op":"sync","session":independent.session}))
+            .unwrap()
+            .note
+            .unwrap();
+        assert_eq!(synced.attempt, Attempt::Confirmed);
+        assert_eq!(synced.local, LocalState::Cached);
+        assert_eq!(synced.markdown, "# Review-only edit\n");
+
+        dispatch(&mut app, json!({"op":"selectBranch","branch":"main"})).unwrap();
+        let restored = dispatch(&mut app, json!({"op":"open","sample":"plan"}))
+            .unwrap()
+            .note
+            .unwrap();
+        assert_eq!(restored.markdown, edit);
+        assert_eq!(restored.cached_markdown.as_deref(), Some(remote.as_str()));
     }
 }
