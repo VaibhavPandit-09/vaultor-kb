@@ -39,6 +39,7 @@ impl Vault for Store {
 struct FixtureClock {
     started: Instant,
     advance_ms: u64,
+    wall_offset_seconds: u64,
 }
 
 impl Clock for FixtureClock {
@@ -50,7 +51,7 @@ impl Clock for FixtureClock {
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs()
-                .saturating_add(self.advance_ms / 1000),
+                .saturating_add(self.wall_offset_seconds),
         }
     }
 }
@@ -91,6 +92,7 @@ impl FixtureAuth {
             clock: FixtureClock {
                 started: Instant::now(),
                 advance_ms: 0,
+                wall_offset_seconds: 0,
             },
             store,
             http: Simulated::default(),
@@ -146,7 +148,7 @@ impl FixtureAuth {
 
     pub fn expire_access(&mut self, handle: Uuid) -> Result<(), Error> {
         self.validate_handle(handle)?;
-        self.advance(121_000);
+        self.clock.wall_offset_seconds = self.clock.wall_offset_seconds.saturating_add(121);
         Ok(())
     }
 
@@ -265,5 +267,22 @@ impl Http for Simulated {
             status: 200,
             body: Zeroizing::new(serde_json::to_vec(&result).map_err(|_| Error::InvalidReply)?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiring_device_code_does_not_move_mock_credential_wall_clock() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut auth =
+            FixtureAuth::open(&temp.path().join("fixture.sqlite"), Uuid::new_v4(), false).unwrap();
+        let instructions = auth.start().unwrap().authorization.unwrap();
+        auth.expire_code(instructions.id).unwrap();
+        assert_eq!(auth.view().status, Status::Expired);
+        assert_eq!(auth.clock.advance_ms, 61_000);
+        assert_eq!(auth.clock.wall_offset_seconds, 0);
     }
 }
