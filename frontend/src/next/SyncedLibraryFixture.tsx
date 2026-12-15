@@ -4,14 +4,14 @@ import { createPortal } from 'react-dom';
 import AppModal from '../components/modals/AppModal';
 
 type Sample = 'plan' | 'checklist';
-type Branch = 'main' | 'review';
+type Catalog = { account: string; repository: string; defaultBranch: string | null; branches: string[] };
 type Repository = 'notesSandbox';
-type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess' | 'loseRefreshReply';
+type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess' | 'loseRefreshReply' | 'toggleIncompleteSnapshot';
 type Request =
-  | { op: 'status' | 'disconnect' }
+  | { op: 'status' | 'disconnect' | 'listBranches' }
   | { op: 'connect'; repository: Repository }
   | { op: 'pollAuthorization' | 'approveDevice' | 'cancelAuthorization' | 'expireDeviceCode'; id: string }
-  | { op: 'selectBranch'; branch: Branch }
+  | { op: 'selectBranch'; branch: string }
   | { op: 'open'; sample: Sample }
   | { op: 'save'; session: string; markdown: string }
   | { op: 'pull' | 'sync'; session: string }
@@ -37,13 +37,14 @@ type DeviceInstructions = {
 
 type View = {
   repository: Repository | null;
-  branch: Branch | null;
+  branch: string | null;
   connection: 'disconnected' | 'connected' | 'offline' | 'reconnectRequired' | 'revoked';
   authorization: {
     status: 'disconnected' | 'awaitingApproval' | 'connected' | 'cancelled' | 'expired' | 'reconnectRequired' | 'revoked';
     connectionHandle: string | null;
     authorization: DeviceInstructions | null;
   };
+  catalog?: Catalog | null;
   note: NoteView | null;
 };
 
@@ -70,14 +71,26 @@ const conflicts: Record<NonNullable<NoteView['conflict']>, string> = {
 const requestFixture = (workspace: string, request: Request, connectionHandle: string | null = null) =>
   invoke<View>('synced_library_fixture', { workspace, request, connectionHandle });
 
+async function requestSetup(workspace: string, request: Request, connectionHandle: string | null = null): Promise<View> {
+  const result = await invoke<Pick<View, 'authorization' | 'branch' | 'catalog'>>('synced_library_setup', {
+    workspace, request: request.op === 'connect' ? { op: 'connect' } : request, connectionHandle,
+  });
+  const status = result.authorization.status;
+  const connection = status === 'connected' || status === 'reconnectRequired' || status === 'revoked'
+    ? status : 'disconnected';
+  return { ...result, connection, repository: null, note: null };
+}
+
 export default function SyncedLibraryFixture({
-  workspace, close, onBlockingChange,
+  workspace, close, onBlockingChange, production = false,
 }: {
   workspace: string;
+  production?: boolean;
   close: () => void;
   onBlockingChange: (blocking: boolean) => void;
 }) {
-  const [repository, setRepository] = useState<Repository | ''>('');
+  const requestSync = production ? requestSetup : requestFixture;
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [view, setView] = useState<View>();
   const [markdown, setMarkdown] = useState('');
   const [busy, setBusy] = useState(true);
@@ -97,10 +110,10 @@ export default function SyncedLibraryFixture({
     running.current = true;
     let current = true;
     onBlockingChange(true);
-    void requestFixture(workspace, { op: 'status' }).then(result => {
+    void requestSync(workspace, { op: 'status' }).then(result => {
       if (!current) return;
       setView(result);
-      setRepository(result.repository ?? '');
+      setCatalog(result.catalog ?? null);
       setMarkdown(result.note?.markdown ?? '');
     }).catch(failure => {
       if (current) setError(String(failure));
@@ -115,7 +128,7 @@ export default function SyncedLibraryFixture({
       alive.current = false;
       onBlockingChange(false);
     };
-  }, [workspace, onBlockingChange]);
+  }, [workspace, onBlockingChange, requestSync]);
 
   const perform = async (request: Request) => {
     if (running.current) return;
@@ -126,13 +139,24 @@ export default function SyncedLibraryFixture({
     let remainsDirty = dirty;
     const wasCancelled = () => request.op === 'pollAuthorization' && request.id === cancelledAttempt.current;
     try {
-      const result = await requestFixture(workspace, request, view?.authorization.connectionHandle);
+      const result = await requestSync(workspace, request, view?.authorization.connectionHandle);
       if (!alive.current || wasCancelled()) return;
       setView(result);
+      if (result.catalog) setCatalog(result.catalog);
+      else if (result.connection !== 'connected' || request.op === 'connect') setCatalog(null);
       setMarkdown(result.note?.markdown ?? '');
       remainsDirty = false;
     } catch (failure) {
-      if (alive.current && !wasCancelled()) setError(String(failure));
+      if (alive.current && !wasCancelled()) {
+        setError(String(failure));
+        if (production) {
+          const status = await requestSetup(workspace, { op: 'status' }).catch(() => undefined);
+          if (alive.current && status) {
+            setView(status);
+            if (status.connection !== 'connected') setCatalog(null);
+          }
+        }
+      }
     } finally {
       running.current = false;
       if (alive.current && !wasCancelled()) {
@@ -150,7 +174,7 @@ export default function SyncedLibraryFixture({
     setError('');
     onBlockingChange(true);
     try {
-      const result = await requestFixture(workspace, { op: 'cancelAuthorization', id });
+      const result = await requestSync(workspace, { op: 'cancelAuthorization', id });
       if (alive.current) setView(result);
     } catch (failure) {
       if (alive.current) setError(String(failure));
@@ -185,49 +209,53 @@ export default function SyncedLibraryFixture({
   };
 
   return createPortal(
-    <AppModal open title="Synced Library fixture" widthClassName="max-w-2xl"
-      description="Sample repository using simulated GitHub responses on this device."
+    <AppModal open title={production ? "Set up Synced Library" : "Synced Library fixture"} widthClassName="max-w-2xl"
+      description={production ? "Connect the configured private GitHub repository and choose a branch." : "Sample repository using simulated GitHub responses on this device."}
       onClose={dismiss}>
       <div className="next-sync-fixture">
         <div className="next-sync-fixture-actions">
-          <label htmlFor="next-sync-repo">Repository</label>
-          <select id="next-sync-repo" value={repository} disabled={locked}
-            onChange={event => setRepository(event.target.value as Repository | '')}>
-            <option value="" disabled>Choose a sample repository</option>
-            <option value="notesSandbox">Notes sandbox</option>
-          </select>
           <button type="button" className="library-button"
-            disabled={locked || !repository || !!device || hasGrant}
-            onClick={() => { if (repository) void perform({ op: 'connect', repository }); }}>
-            {view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
+            disabled={locked || !!device || hasGrant}
+            onClick={() => void perform({ op: 'connect', repository: 'notesSandbox' })}>
+            {production ? 'Connect GitHub' : view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
           </button>
-          {view?.repository && view.connection !== 'disconnected' &&
+          {(production || view?.repository) && view && view.connection !== 'disconnected' &&
             <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'disconnect' })}>Disconnect</button>}
         </div>
-        {device && <section aria-label="Simulated GitHub device approval">
-          <p>Simulation code <strong>{device.userCode}</strong></p>
-          <p>Live authorization would use {device.verificationUri}. Approve the simulated device here.</p>
+        {device && <section aria-label={production ? "GitHub device approval" : "Simulated GitHub device approval"}>
+          <p>{production ? "Device code" : "Simulation code"} <strong>{device.userCode}</strong></p>
+          <p>{production ? "In your browser, open " : "Live authorization would use "}{device.verificationUri}.{production ? " Enter the device code to continue." : " Approve the simulated device here."}</p>
           <div className="next-sync-fixture-actions">
-            <button type="button" className="library-button" disabled={locked}
-              onClick={() => void perform({ op: 'approveDevice', id: device.id })}>Approve simulated device</button>
+            {!production && <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'approveDevice', id: device.id })}>Approve simulated device</button>}
             <button type="button" className="library-button" disabled={dirty}
               onClick={() => void cancelAuthorization(device.id)}>Cancel authorization</button>
-            <button type="button" className="library-button" disabled={locked}
-              onClick={() => void perform({ op: 'expireDeviceCode', id: device.id })}>Expire test code</button>
+            {!production && <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'expireDeviceCode', id: device.id })}>Expire test code</button>}
           </div>
         </section>}
         {view?.authorization.status === 'expired' && <p role="status">The approval code expired.</p>}
         {view?.authorization.status === 'cancelled' && <p role="status">Authorization cancelled.</p>}
-        {view?.repository && (!device || view.branch) && <div className="next-sync-fixture-actions">
-          <label htmlFor="next-sync-branch">Branch</label>
-          <select id="next-sync-branch" value={view.branch ?? ''} disabled={locked}
-            onChange={event => void perform({ op: 'selectBranch', branch: event.target.value as Branch })}>
-            <option value="" disabled>Choose a branch</option>
-            <option value="main">main</option>
-            <option value="review">review</option>
-          </select>
-          {view.branch && <>
+        {view && (production || view.repository) && (!device || view.branch) && <div className="next-sync-fixture-actions">
+          {view.connection === 'connected' && <>
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Refresh branches' : 'Load branches'}</button>
+            {catalog && <>
+              <p>Account: {catalog.account} · Repository: {catalog.repository}</p>
+              {catalog.branches.length ? <>
+                <label htmlFor="next-sync-branch">Branch</label>
+                <select id="next-sync-branch" value={view.branch ?? ''} disabled={locked}
+                  onChange={event => void perform({ op: 'selectBranch', branch: event.target.value })}>
+                  <option value="" disabled>Choose a branch</option>
+                  {catalog.branches.map(branch => <option key={branch} value={branch}>
+                    {branch}{branch === catalog.defaultBranch ? ' (default)' : ''}
+                  </option>)}
+                </select>
+              </> : <p role="status">No branches are available in this repository.</p>}
+            </>}
+          </>}
+          {view.branch && !production && <>
             <label htmlFor="next-sync-sample">Sample note</label>
             <select id="next-sync-sample" value={note?.sample ?? ''} disabled={locked}
               onChange={event => void perform({ op: 'open', sample: event.target.value as Sample })}>
@@ -238,7 +266,11 @@ export default function SyncedLibraryFixture({
           </>}
         </div>}
         {view && <div role="status" className="next-sync-fixture-status">
-          <p>{connectionStatus[view.connection]}</p>
+          <p>{production
+            ? view.connection === 'connected'
+              ? (view.branch ? `Selected branch: ${view.branch}. Setup does not publish notes.` : 'GitHub connected. Load branches to choose one.')
+              : 'GitHub is disconnected. Connect to load branches.'
+            : connectionStatus[view.connection]}</p>
           {note && <>
             <p>{dirty ? 'Unsaved changes in this editor.' : localStatus[note.local]}</p>
             {note.conflict && <p>{conflicts[note.conflict]}</p>}
@@ -284,6 +316,8 @@ export default function SyncedLibraryFixture({
                 onClick={() => scenario('expireAccess')}>Expire test access token</button>
               <button type="button" className="library-button" disabled={locked}
                 onClick={() => scenario('loseRefreshReply')}>Lose next refresh reply</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('toggleIncompleteSnapshot')}>Toggle incomplete snapshot</button>
             </div>
           </details>}
         </>}

@@ -80,8 +80,10 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
     auth={status:'disconnected',connectionHandle:null,authorization:null};
    }
    if(request.op==='save'&&note)note={...note,markdown:'# kept locally',local:'queued'};
+   if(request.op==='pull')throw 'Could not verify a complete repository snapshot. Your cached notes and saved local edits are still available. Try Pull again before syncing.';
    if(request.op==='sync'&&note)note={...note,conflict:'changed',cachedMarkdown:'# competing edit'};
-   return {...view,note,authorization:auth};
+   const catalog=request.op==='listBranches' ? {account:'disposable-user',repository:'disposable-user/notes-sandbox',defaultBranch:'main',branches:['main','review']} : null;
+   return {...view,note,catalog,authorization:auth};
   }
   return fallback(name,args);
  });
@@ -92,7 +94,6 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(opener);
   const dialog=screen.getByRole('dialog',{name:'Synced Library fixture'});
   await within(dialog).findByText(/Mock repository disconnected/);
-  fireEvent.change(within(dialog).getByLabelText('Repository'),{target:{value:'notesSandbox'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Connect mock repository'}));
   await within(dialog).findByText('DEMO-CODE');
   fireEvent.click(within(dialog).getByRole('button',{name:'Cancel authorization'}));
@@ -100,6 +101,10 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
   fireEvent.click(await within(dialog).findByRole('button',{name:'Approve simulated device'}));
   await within(dialog).findByText('Mock repository connected.');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Load branches'}));
+  expect(await within(dialog).findByText(/disposable-user\/notes-sandbox/)).toBeTruthy();
+  expect(within(dialog).getByRole('option',{name:'main (default)'})).toBeTruthy();
+  expect(within(dialog).getByRole('option',{name:'review'})).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText('Branch'),{target:{value:'main'}});
   fireEvent.change(await within(dialog).findByLabelText('Sample note'),{target:{value:'plan'}});
   const body=await within(dialog).findByRole('textbox',{name:'Markdown'});
@@ -107,7 +112,8 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(within(dialog).getByRole('button',{name:'Simulate offline'}));
   await within(dialog).findByText(/Offline simulation/);
   fireEvent.change(body,{target:{value:'# kept locally'}});
-  expect((within(dialog).getByLabelText('Branch') as HTMLSelectElement).disabled).toBe(true);
+  expect(within(dialog).queryByLabelText('Branch')).toBeNull();
+  expect((within(dialog).getByLabelText('Sample note') as HTMLSelectElement).disabled).toBe(true);
   fireEvent.click(within(dialog).getByRole('button',{name:'Close modal'}));
   expect(within(dialog).getByRole('alert').textContent).toContain('Save locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Save locally'}));
@@ -119,6 +125,10 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
   fireEvent.click(await within(dialog).findByRole('button',{name:'Approve simulated device'}));
   await within(dialog).findByText('Mock repository connected.');
+  fireEvent.click(within(dialog).getByRole('button',{name:'Pull fixture'}));
+  expect((await within(dialog).findByRole('alert')).textContent).toContain('Could not verify a complete repository snapshot');
+  expect(within(dialog).getByText('Saved locally. Waiting to sync.')).toBeTruthy();
+  expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Sync fixture'}));
   await within(dialog).findByText(/repository copy changed/);
   fireEvent.click(within(dialog).getByText('Review cached repository copy'));

@@ -531,6 +531,14 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-15 — Discover branches under the verified Synced Library grant
+
+Library setup verifies the configured private repository and shows its account, default and paginated branch choices. Windows exposes setup only with a complete native deployment pin. The [shared setup contract](architecture/SYNCED-LIBRARY.md#setup-contract-for-android) defines the read-only catalog and branch scope. The production editor and outbox remain disabled.
+
+### 2026-12-15 — Explain an incomplete Synced Library snapshot in Library
+
+The fixture reports a snapshot verification failure and keeps the last good cache and queued edits available. Next Help documents the Pull retry. The provider atomicity test, native error-mapping test and Library renderer test cover retention and feedback.
+
 ### 2026-12-15 — Distinguish an interrupted Synced Library refresh from revocation
 
 The desktop fixture offers explicit reconnect after a lost refresh reply or unavailable stored grant. Cached notes and queued edits stay accessible; authorization alone does not publish them. The focused Rust authorization and bridge tests cover the reconnect state, handle invalidation and the queued draft. Next Help describes the distinction. See the [cross-device acceptance plan](architecture/SYNCED-LIBRARY.md#live-windows-and-android-acceptance).
