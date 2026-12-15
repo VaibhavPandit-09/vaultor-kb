@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,7 +12,9 @@ assert.equal(process.platform, 'win32');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
 const workspace = join(fixture, 'workspace-a');
-const firstEdit = '# Offline fixture edit\n\n![[literal]]\n';
+const firstEdit = '# My local draft\n\n![[literal]]\n';
+const firstRemote = '# First independent remote edit\n';
+const unseenRemote = '# Newer independent remote edit\n';
 const credentialPattern = /ghu_disposable|ghr_disposable|synthetic_device|access_token|refresh_token|device_code/i;
 let credentialInLogs = false;
 const nativeRoot = join(fixture, 'synced-library-editor-qualification');
@@ -198,6 +200,50 @@ function remoteBranch(branch) {
   }
 }
 
+// Inject a second writer and a lost reply at the existing synthetic provider boundary.
+// This database exists only beneath the unique disposable runner directory.
+function changeRemote(branch, change) {
+  const db = new DatabaseSync(join(nativeRoot, 'synced-library.sqlite3'));
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const rows = db.prepare('SELECT workspace, payload FROM github_mock_branches WHERE branch = ?').all(branch);
+    assert.equal(rows.length, 1, 'one disposable branch record');
+    const [row] = rows;
+    const payload = JSON.parse(row.payload);
+    change(payload);
+    const result = db.prepare('UPDATE github_mock_branches SET payload = ? WHERE workspace = ? AND branch = ?')
+      .run(JSON.stringify(payload), row.workspace, branch);
+    assert.equal(result.changes, 1);
+    db.exec('COMMIT');
+  } finally {
+    db.close();
+  }
+  return remoteBranch(branch);
+}
+
+function compete(body) {
+  return changeRemote('review', state => {
+    state.notes['plan.md'] = body;
+    state.revision++;
+  });
+}
+
+async function reviewCopies(remote) {
+  const summary = '[...document.querySelectorAll(".next-sync-fixture summary")].find(e=>e.textContent.trim()==="Review cached repository copy")';
+  if (!await evaluate('(' + summary + ')?.parentElement.open')) {
+    await tap(summary, 'Show the repository version next to the local draft');
+  }
+  await eventually(() => evaluate("document.querySelector('.next-sync-fixture details[open] pre')?.textContent === " + JSON.stringify(remote)),
+    'The exact repository copy is visible');
+  assert.equal(await editor(), firstEdit);
+}
+
+async function keepLocal() {
+  await tap(button('Keep my edit…'), 'Choose the saved local draft');
+  await tap(button('Confirm keep local'), 'Confirm against the reviewed snapshot');
+  await eventually(() => evaluate('!(' + button('Sync this note') + ').disabled'), 'Resolved draft is queued for explicit Sync');
+}
+
 async function approve() {
   await eventually(() => evaluate(`document.querySelector('[aria-label="GitHub device approval"]')?.textContent.includes("DEMO-CODE")`), 'Approval code');
   await checkPublicView();
@@ -240,64 +286,67 @@ try {
   await openNote('plan.md');
   assert.match(await editor(), /^# Review plan/);
   const review = remoteBranch('review');
-  const initial = await checkPublicView();
 
-  await tap(button('Disconnect'), 'Go offline by disconnecting the grant');
-  await status('GitHub is disconnected.');
   await edit(firstEdit);
-  await tap(button('Save locally'), 'Persist the offline Markdown edit');
+  await tap(button('Save locally'), 'Persist the competing local Markdown edit');
   await status('Saved locally. Waiting to sync.');
-  assert.deepEqual(remoteBranch('review'), review, 'offline Save must not write');
+  assert.deepEqual(remoteBranch('review'), review, 'local Save must not write remotely');
+
+  const firstHead = compete(firstRemote);
+  assert.equal(firstHead.revision, review.revision + 1);
+  await tap(button('Sync this note'), 'Discover the first competing repository change');
+  await status('The repository copy changed.');
+  await reviewCopies(firstRemote);
+  assert.deepEqual(remoteBranch('review'), firstHead, 'the first conflict must refuse to write');
+
+  const unseenHead = compete(unseenRemote);
+  assert.equal(unseenHead.revision, firstHead.revision + 1);
+  await reviewCopies(firstRemote);
+  await keepLocal();
+  assert.deepEqual(remoteBranch('review'), unseenHead, 'resolving against the reviewed copy must not write');
+  await tap(button('Sync this note'), 'Retry after the unseen repository change');
+  await status('The repository copy changed.');
+  await reviewCopies(unseenRemote);
+  assert.deepEqual(remoteBranch('review'), unseenHead, 'explicit Sync must not overwrite an unseen change');
+  console.log('Both conflict copies remained visible, and resolving the first did not overwrite the unseen second edit.');
+
+  await keepLocal();
+  assert.deepEqual(remoteBranch('review'), unseenHead, 'reviewing the latest conflict still must not write');
+  changeRemote('review', state => { state.lose_reply = true; });
+  await tap(button('Sync this note'), 'Accept a commit and lose its simulated reply');
+  await status('Sync is unconfirmed. Pull or retry when available.');
+  const accepted = {
+    revision:unseenHead.revision + 1, notes:{...unseenHead.notes, 'plan.md':firstEdit}
+  };
+  assert.deepEqual(remoteBranch('review'), accepted);
+  const previousEditor = (await checkPublicView()).note.session;
   await quit(true);
 
   snapshot = await launch(workspace, true);
-  await tap(opener, 'Open Synced Library after full restart');
-  await status('Cached branch: review');
-  await openNote('plan.md');
-  await status('Saved locally. Waiting to sync.');
-  assert.equal(await editor(), firstEdit);
-  const recovered = await checkPublicView();
-  assert.notEqual(recovered.note.session, initial.note.session);
-  assert.equal(recovered.authorization.connectionHandle, null);
-  assert.deepEqual(remoteBranch('review'), review, 'reopen must not write');
-
-  await tap(button('Connect GitHub'), 'Reconnect the same repository');
-  await approve();
-  await status('Saved locally. Waiting to sync.');
-  assert.deepEqual(remoteBranch('review'), review, 'reauthorization must not write');
-  await tap(button('Pull'), 'Refresh without publishing');
-  await status('Cached notes refreshed.');
-  assert.deepEqual(remoteBranch('review'), review, 'Pull must not write');
-
-  await tap(button('Load branches'), 'Load branch choices again after restart');
-  await choose('next-sync-branch','main');
-  await status('Selected branch: main');
-  const connected = await checkPublicView();
-  await assert.rejects(() => invoke('synced_library_setup', {
-    workspace:snapshot.path,
-    request:{op:'sync',session:recovered.note.session},
-    connectionHandle:connected.authorization.connectionHandle,
-  }), /note changed/i);
-  assert.deepEqual(remoteBranch('review'), review, 'a stale editor cannot redirect the queued edit');
-
-  await choose('next-sync-branch','review');
+  await tap(opener, 'Reopen the normal Library editor after restart');
   await status('Selected branch: review');
   await openNote('plan.md');
   await status('Saved locally. Waiting to sync.');
   assert.equal(await editor(), firstEdit);
-  await tap(button('Sync this note'), 'Explicitly sync the recovered Markdown edit');
+  const recovered = await checkPublicView();
+  assert.notEqual(recovered.note.session, previousEditor);
+  assert.equal(recovered.note.conflict, null);
+  assert.deepEqual(remoteBranch('review'), accepted, 'opening the pending note must not publish');
+
+  await tap(button('Sync this note'), 'Retry the previously accepted write');
   await status('Sync confirmed.');
-  assert.deepEqual(remoteBranch('review'), {
-    revision:review.revision + 1, notes:{...review.notes, 'plan.md':firstEdit}
-  });
-  assert.equal(remoteBranch('main').revision, 1);
+  await status('Showing the cached snapshot.');
+  const confirmed = await checkPublicView();
+  assert.equal(confirmed.note.conflict, null);
+  assert.equal(confirmed.note.local, 'cached');
   assert.equal(await editor(), firstEdit);
-  await checkPublicView();
+  assert.deepEqual(remoteBranch('review'), accepted, 'the retry must not create another commit');
+  assert.equal(remoteBranch('main').revision, 1);
   await quit(true);
   assert(!credentialInLogs, 'credential material appeared in native or WebView2 logs');
-  console.log(JSON.stringify({sourceCommit,installerSha256,normalLibraryEditor:true,offlineSave:true,
-    restartRecovered:true,reconnectAndPullNoWrite:true,staleEditorRefused:true,explicitSyncOnce:true,
-    rawMarkdownPreserved:true,credentialsAbsent:true}));
+  console.log(JSON.stringify({sourceCommit,installerSha256,unconfiguredHidden:true,normalLibraryEditor:true,
+    competingCopiesVisible:true,resolveIsLocal:true,unseenChangePreserved:true,lostConfirmationAccepted:true,
+    restartRecovered:true,explicitRetryNoDuplicate:true,noFalseConflict:true,credentialsAbsent:true}));
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();

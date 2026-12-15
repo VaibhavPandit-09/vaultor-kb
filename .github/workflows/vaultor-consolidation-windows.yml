@@ -1,4 +1,4 @@
-name: Installed Windows Synced Library production editor path
+name: Installed Windows Synced Library conflict and retry
 on:
   push:
     branches: [codex/consolidation-qualification]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == 'bd170f4e9a2de568bde82c5c89d1244439be83bd' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/consolidation-qualification' && github.event.before == '54fecf55e21dce520b81c297bdc4608c24e8f5c0' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
