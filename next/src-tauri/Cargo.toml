@@ -14,6 +14,7 @@ host = ["dep:axum", "dep:axum-server", "dep:futures-util", "dep:getrandom", "dep
 tls-ca = ["dep:rcgen", "dep:x509-parser", "dep:zeroize"]
 qualification-feed = ["desktop"]
 github-sync = ["dep:base64", "dep:sha1", "reqwest?/blocking"]
+synced-library-qualification = ["desktop"]
 
 [[bin]]
 name = "vaultor-next"
