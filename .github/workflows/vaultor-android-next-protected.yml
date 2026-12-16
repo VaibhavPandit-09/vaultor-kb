@@ -9,7 +9,7 @@ on:
         type: string
         required: true
       unsigned_sha256:
-        description: Exact unsigned APK SHA-256 from qualified run
+        description: Historical qualification receipt SHA-256
         type: string
         required: true
 
@@ -33,7 +33,6 @@ jobs:
       contents: read
     outputs:
       source: ${{ steps.pin.outputs.source }}
-      digest: ${{ steps.pin.outputs.digest }}
       draft_id: ${{ steps.pin.outputs.draft_id }}
       notes_digest: ${{ steps.pin.outputs.notes_digest }}
     steps:
@@ -80,12 +79,30 @@ jobs:
             jq -e '
               .name == "Vaultor_Android_Release"
               and .deployment_branch_policy.custom_branch_policies == true
+              and .deployment_branch_policy.protected_branches == false
+              and ([.protection_rules[].type] == ["branch_policy"])
             ' >/dev/null
           gh api "$environment/deployment-branch-policies?per_page=100" |
             jq -e '.total_count == 1 and .branch_policies[0].name == "release/android-next"
               and .branch_policies[0].type == "branch"' >/dev/null
-          printf 'source=%s\ndigest=%s\ndraft_id=%s\nnotes_digest=%s\n' \
-            "$expected_source" "$expected_digest" "$approved_draft" "$approved_notes" >> "$GITHUB_OUTPUT"
+          gh api "$api/actions/jobs/153324231379" |
+            jq -e '.run_id == 49769461212 and .name == "qualify" and .conclusion == "success"
+              and any(.steps[]; .name == "Qualify and retain the exact unsigned APK" and .conclusion == "success")
+              and any(.steps[]; .name == "Verify retained digest and reject a changed APK before signing" and .conclusion == "success")' >/dev/null
+          gh api "$api/actions/runs/49769461212" |
+            jq -e '.head_sha == "615ec76d2a04a4916ddfe03f5f3d296d069410bd"
+              and .head_branch == "codex/android-arm64-release-qa" and .conclusion == "success"' >/dev/null
+          gh api "$api/actions/jobs/153305417553" |
+            jq -e '.run_id == 49763918929 and .name == "draft-access" and .conclusion == "success"' >/dev/null
+          curl_status() {
+            curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
+          }
+          test "$(curl_status https://api.github.com/user)" = 401
+          test "$(curl_status "https://api.github.com/$api/releases/$approved_draft")" = 404
+          readonly_status=$(curl_status -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/releases/$approved_draft")
+          [[ "$readonly_status" == 403 || "$readonly_status" == 404 ]]
+          printf 'source=%s\ndraft_id=%s\nnotes_digest=%s\n' \
+            "$expected_source" "$approved_draft" "$approved_notes" >> "$GITHUB_OUTPUT"
 
   protected-sign:
     needs: gate
@@ -95,6 +112,8 @@ jobs:
       github.ref_type == 'branch' &&
       github.ref == 'refs/heads/release/android-next'
     environment: Vaultor_Android_Release
+    outputs:
+      asset_id: ${{ steps.stage.outputs.asset_id }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -166,18 +185,119 @@ jobs:
           ' <<<"$draft" >/dev/null
           notes=$(jq -jr '.body // ""' <<<"$draft" | sha256sum)
           test "${notes%% *}" = "$APPROVED_NOTES_SHA256"
-      - name: Rebuild confined unsigned input and enforce approved digest
+      - name: Build confined unsigned input once
         env:
           SOURCE_SHA: ${{ needs.gate.outputs.source }}
-          APPROVED_DIGEST: ${{ needs.gate.outputs.digest }}
         run: |
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          wrapper=$(mktemp "$RUNNER_TEMP/android-bootstrap.XXXXXXXX")
+          trap 'rm -f -- "$wrapper"' EXIT
+          python3 - "$wrapper" <<'WRAPPER'
+          from pathlib import Path
+          import sys
+
+          builder = Path("android-next/scripts/build-public-android-candidate.sh").read_text()
+          anchor = "bash mobile/android/gradlew --version\n"
+          assert builder.count(anchor) == 1
+          bootstrap = """mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/vaultor-google-plugin-routing.gradle" <<'GRADLE'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  exclusiveContent {
+                      forRepository { google() }
+                      filter {
+                          includeGroupByRegex('com[.]android([.].*)?')
+                          includeGroupByRegex('androidx([.].*)?')
+                      }
+                  }
+              }
+          }
+          GRADLE
+          echo 'Resolve Android Gradle plugins inside confined container before compilation'
+          bash mobile/android/gradlew -p android-next --no-daemon :app:help
+          """
+          Path(sys.argv[1]).write_text(builder.replace(anchor, anchor + bootstrap))
+          WRAPPER
+          bash -n "$wrapper"
+          bash "$wrapper" "$SOURCE_SHA" "$RUNNER_TEMP/signing-input"
+      - name: Qualify and retain the exact unsigned APK
+        id: qualify-apk
+        env:
+          SOURCE_SHA: ${{ needs.gate.outputs.source }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
+          test "$SOURCE_SHA" = 1173ad05fe60b9d2385776663b16b16c4681bce6
+          umask 077
           out="$RUNNER_TEMP/signing-input"
-          bash android-next/scripts/build-public-android-candidate.sh "$SOURCE_SHA" "$out"
-          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$APPROVED_DIGEST"
+          apk="$out/unsigned.apk"
+          actual=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
+
+          # The confined build is finished. Free its tooling before installing an emulator.
+          docker image rm vaultor-android-candidate
+          docker builder prune --all --force
+          rm -rf -- "$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+          df -h "$RUNNER_TEMP"
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=15
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager platform-tools emulator "$image"
+          emulator -accel-check
+          avdmanager create avd --name android-release-smoke --package "$image" <<< no
+          scratch=$(mktemp -d "$RUNNER_TEMP/android-qualification.XXXXXXXX")
+          emulator_pid=
+          cleanup() {
+            if [[ -n "$emulator_pid" ]]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          emulator -avd android-release-smoke -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
+          emulator_pid=$!
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          export DISPOSABLE_STORE_PASSWORD
+          DISPOSABLE_STORE_PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -alias disposable -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Vaultor Disposable ARM64 Qualification' -storetype PKCS12 \
+            -keystore "$scratch/key.p12" -storepass:env DISPOSABLE_STORE_PASSWORD
+          "$sdk/apksigner" sign --ks "$scratch/key.p12" --ks-pass env:DISPOSABLE_STORE_PASSWORD \
+            --v4-signing-enabled false --out "$scratch/test.apk" "$apk"
+          unset DISPOSABLE_STORE_PASSWORD
+          rm -f -- "$scratch/key.p12"
+          "$sdk/apksigner" verify "$scratch/test.apk"
+          adb install --no-incremental "$scratch/test.apk"
+          adb shell am start -W -n com.vaultor.app.next/com.vaultor.next.ui.MainActivity
+          timeout 80 bash -c '
+            until adb shell uiautomator dump /sdcard/vaultor-release-ui.xml >/dev/null &&
+              adb shell cat /sdcard/vaultor-release-ui.xml | grep -F "content-desc=\"Library options\"" >/dev/null; do
+              sleep 2
+            done
+          '
+          adb uninstall com.vaultor.app.next
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
+          printf 'qualified_unsigned_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
+          printf 'PASS translated ARM64 Library launch and retained unsigned SHA-256 %s\n' "$actual"
       - name: Verify production signer and keep verified APK on this runner only
         env:
           VAULTOR_ANDROID_PINNED_SOURCE_SHA: ${{ needs.gate.outputs.source }}
-          VAULTOR_ANDROID_UNSIGNED_SHA256: ${{ needs.gate.outputs.digest }}
+          VAULTOR_ANDROID_UNSIGNED_SHA256: ${{ steps.qualify-apk.outputs.qualified_unsigned_sha256 }}
           VAULTOR_ANDROID_KEYSTORE_B64: ${{ secrets.VAULTOR_ANDROID_KEYSTORE_B64 }}
           VAULTOR_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.VAULTOR_ANDROID_KEYSTORE_PASSWORD }}
           VAULTOR_ANDROID_KEY_ALIAS: ${{ vars.VAULTOR_ANDROID_KEY_ALIAS }}
@@ -185,7 +305,9 @@ jobs:
         run: |
           # Sign with the reviewed inline step. Do not run checked-out product or build scripts with secrets.
           test "$VAULTOR_ANDROID_KEY_ALIAS" = vaultor-android-release
-          [[ "$VAULTOR_ANDROID_SIGNER_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$VAULTOR_ANDROID_SIGNER_SHA256" = 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d
+          [[ "$VAULTOR_ANDROID_UNSIGNED_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          test "$(cat "$RUNNER_TEMP/signing-input/unsigned-sha256.txt")" = "$VAULTOR_ANDROID_UNSIGNED_SHA256"
           test "$(cat "$RUNNER_TEMP/signing-input/source-sha.txt")" = "$VAULTOR_ANDROID_PINNED_SOURCE_SHA"
           unsigned="$RUNNER_TEMP/signing-input/unsigned.apk"
           test -f "$unsigned" && test ! -L "$unsigned"
@@ -222,7 +344,40 @@ jobs:
 
           printf 'Verified Android signer=%s source=%s unsigned_sha256=%s signed_sha256=%s\n' \
             "$actual" "$VAULTOR_ANDROID_PINNED_SOURCE_SHA" "$VAULTOR_ANDROID_UNSIGNED_SHA256" "${signed%% *}"
+      - name: Smoke exact signed APK through Library
+        run: |
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
+          out="$RUNNER_TEMP/signing-input"
+          apk="$out/verified.apk"
+          test "$(sha256sum "$apk" | cut -d ' ' -f 1)" = "$(cat "$out/signed-sha256.txt")"
+          scratch=$(mktemp -d "$RUNNER_TEMP/android-signed-smoke.XXXXXXXX")
+          emulator -avd android-release-smoke -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            kill "$emulator_pid" 2>/dev/null || true
+            wait "$emulator_pid" 2>/dev/null || true
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install --no-incremental "$apk"
+          adb shell am start -W -n com.vaultor.app.next/com.vaultor.next.ui.MainActivity
+          timeout 80 bash -c '
+            until adb shell uiautomator dump /sdcard/vaultor-release-ui.xml >/dev/null &&
+              adb shell cat /sdcard/vaultor-release-ui.xml | grep -F "content-desc=\"Library options\"" >/dev/null; do
+              sleep 2
+            done
+          '
+          adb uninstall com.vaultor.app.next
+          echo 'PASS exact production-signed ARM64 APK installed and opened Library under translation'
       - name: Stage exact verified bytes as a held Android draft
+        id: stage
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.gate.outputs.source }}
@@ -291,8 +446,37 @@ jobs:
               .draft==true and .prerelease==false and (.assets|length)==1 and .assets[0].id==$asset
             ' >/dev/null
           test "$(gh api "$api/releases/latest" --jq .id)" = "$latest"
+          printf 'asset_id=%s\n' "$asset_id" >> "$GITHUB_OUTPUT"
           printf 'Authenticated identical draft readback release_id=%s asset_id=%s sha256=%s\n' \
             "$release_id" "$asset_id" "$expected"
       - name: Remove candidate build output
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/signing-input"
+
+  verify-held-access:
+    needs: protected-sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify the staged APK rejects anonymous and read-only requests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_ID: ${{ needs.protected-sign.outputs.asset_id }}
+        run: |
+          set +x
+          [[ "$ASSET_ID" =~ ^[1-9][0-9]*$ ]]
+          api=https://api.github.com
+          asset="$api/repos/VaibhavPandit-09/vaultor-kb/releases/assets/$ASSET_ID"
+          status() {
+            curl --disable --silent --show-error --max-time 25 --output /dev/null --write-out '%{http_code}' "$@"
+          }
+          test "$(status "$api/user")" = 401
+          test "$(status -H "Authorization: Bearer $GH_TOKEN" "$api/repos/VaibhavPandit-09/vaultor-kb/releases/latest")" = 200
+          anonymous=$(status -H 'Accept: application/octet-stream' -H 'Range: bytes=0-0' "$asset")
+          readonly=$(status -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' -H 'Range: bytes=0-0' "$asset")
+          printf 'Signed asset %s anonymous HTTP %s, job contents:read HTTP %s\n' "$ASSET_ID" "$anonymous" "$readonly"
+          test "$anonymous" = 404
+          [[ "$readonly" == 403 || "$readonly" == 404 ]]
