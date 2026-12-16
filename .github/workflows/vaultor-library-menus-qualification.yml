@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-library-menus-qualification' && github.event.created == true && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-library-menus-qualification' && github.event.before == 'b3b33ebc3e59857f88d5fc5ef7d11425fa76dc58' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
@@ -74,7 +74,7 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
           try {
             node docs/desktop/windows-library-menus-qualification.mjs $target $fixture $pin $sha
-            if ($LASTEXITCODE -ne 0) { throw 'Installed type chooser check failed' }
+            if ($LASTEXITCODE -ne 0) { throw 'Installed Library menu check failed' }
           } finally {
             $uninstaller = Join-Path $target 'uninstall.exe'
             if (Test-Path -LiteralPath $uninstaller) { Start-Process -Wait -FilePath $uninstaller -ArgumentList '/S' }

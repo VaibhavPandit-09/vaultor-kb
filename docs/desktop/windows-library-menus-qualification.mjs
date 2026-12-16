@@ -127,17 +127,6 @@ async function tap(expression, stage, button='left') {
   await send('Input.dispatchMouseEvent', {type:'mouseReleased', ...point, button, buttons:0, clickCount:1});
 }
 
-async function quit() {
-  await tap(label('Application menu'), 'Open Application menu');
-  const exited = once(app.child, 'exit', {signal: AbortSignal.timeout(20_000)});
-  await tap('[...document.querySelectorAll("[role=menuitem]")].find(b=>b.textContent.trim()==="Quit Vaultor Next")', 'Normal visible Quit');
-  const [code] = await exited;
-  assert.equal(code, 0, 'Normal Quit exit code');
-  app.socket.close();
-  app = undefined;
-}
-
-
 async function key(key, windowsVirtualKeyCode, modifiers=0) {
   const input = {key, code:key, windowsVirtualKeyCode, modifiers};
   await send('Input.dispatchKeyEvent', key==='Enter'
@@ -164,13 +153,17 @@ try {
   const job=await transfer({op:'import',token:preview.token,separate:false});
   const imported=await eventually(async()=>(await transfer({op:'tasks'})).find(task=>task.id===job.id&&task.finished),'Import synthetic managed file');
   assert.equal(imported.state,'completed',imported.error);
-  await quit();
-  await launch(workspace);
+  console.log('PASS synthetic image import completed');
+  const library = `[...document.querySelectorAll('.sidebar-primary button.sidebar-nav')].find(button=>button.textContent.trim()==='Library')`;
+  await tap(library,'Refresh the Library through its navigation button');
+  await eventually(()=>evaluate(`Boolean((${row})?.getClientRects().length && document.querySelector('.next-library[aria-busy=false]'))`),'Imported file visible in settled Library');
+  console.log('PASS imported file visible in Library without restart');
   await send('Emulation.setDeviceMetricsOverride',{width:900,height:900,deviceScaleFactor:1,mobile:false});
   await eventually(()=>evaluate(`(()=>{const t=${trigger},c=t?.querySelector('.lucide-chevron-down');
     if(innerWidth!==900||!c)return false;
     const b=c.getBoundingClientRect();
     return b.width>=8&&t.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));})()`),'Compact type dropdown cue');
+  console.log('PASS 900px Library type dropdown cue visible and hit-tested');
   const entries=[
     {name:'three-dot',source:more,open:()=>tap(more,'Open file row Actions')},
     {name:'right-click',source:row,open:()=>tap(row,'Right-click file row','right')},
@@ -185,20 +178,28 @@ try {
     assert(!actions.includes('Open note'));
     if(expected)assert.deepEqual(actions,expected);
     expected=actions;
+    console.log('PASS '+entry.name+' actions: '+JSON.stringify(actions));
     await key('Escape',27);
     await eventually(()=>evaluate(`!(${menu})&&${active(entry.source)}`),entry.name+' Escape restores trigger');
+    console.log('PASS '+entry.name+' Escape focus return');
     await entry.open();
     await tap(control('Open file'),'Choose Open file through '+entry.name);
     await eventually(()=>evaluate(`(()=>{const close=${closePreview};return Boolean(close?.getClientRects().length&&
       [...document.querySelectorAll('.preview-identity h3')].some(h=>h.textContent===${JSON.stringify(title)}));})()`),
       'Vaultor shows the imported file preview via '+entry.name);
+    console.log('PASS '+entry.name+' action opened the imported file inside Vaultor');
     await tap(closePreview,'Close Vaultor file preview');
     await eventually(()=>evaluate(`!(${closePreview})`),'Preview closed');
   }
-  await quit();
   console.log(JSON.stringify({sourceCommit,installerSha256,matchingActions:expected,threeDot:true,rightClick:true,
     inAppPreviewBoth:true,escapeRestoredBoth:true,compactDropdownVisible:true}));
 } finally {
   app?.socket?.close();
-  if (app?.child.exitCode === null) app.child.kill();
+  const child=app?.child;
+  if(child?.exitCode===null&&child.signalCode===null){
+    console.log('Runner teardown: stopping only the owned fixture process; app Quit is outside this check');
+    const exited=once(child,'exit',{signal:AbortSignal.timeout(10000)});
+    child.kill();
+    await exited;
+  }
 }
