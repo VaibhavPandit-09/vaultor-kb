@@ -127,7 +127,7 @@ jobs:
           launch_library()
           state("content-desc", "New note", click=True)
           state("class", "android.webkit.WebView")
-          state("text", "Saved on device")
+          state("text", "Saved on this device")
           state("text", "Note 1", click=True, widget="android.widget.EditText")
           deadline = time.monotonic() + 35
           while time.monotonic() < deadline:
