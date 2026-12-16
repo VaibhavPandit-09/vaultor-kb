@@ -1,0 +1,61 @@
+name: Android 0.2.2 anonymous privacy probe
+on:
+  push:
+    branches: [codex/android-022-privacy-probe]
+    paths: [.github/workflows/android-022-privacy-probe.yml]
+permissions: {}
+jobs:
+  probe:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/android-022-privacy-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify anonymous GitHub responses and report rate metadata
+        shell: bash
+        run: |
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
+          dir=$(mktemp -d "$RUNNER_TEMP/android-privacy.XXXXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          header() {
+            awk -v field="$1" 'index(tolower($0), tolower(field) ":")==1 {
+              sub(/^[^:]+:[[:space:]]*/, ""); sub(/\r$/, ""); value=$0
+            } END { print value }' "$dir/$2.headers"
+          }
+          sample() {
+            local name="$1" url="$2" status limit remaining reset retry classification
+            status=$(curl --disable --proto '=https' --silent --show-error --max-time 18 \
+              --dump-header "$dir/$name.headers" --output "$dir/$name.body" \
+              --write-out '%{http_code}' "$url")
+            limit=$(header x-ratelimit-limit "$name")
+            remaining=$(header x-ratelimit-remaining "$name")
+            reset=$(header x-ratelimit-reset "$name")
+            retry=$(header retry-after "$name")
+            classification=none
+            if [[ "$status" == 403 || "$status" == 429 ]]; then
+              classification=unclassified
+              if [[ "$remaining" == 0 ]]; then
+                classification=primary-rate-limit
+              elif jq -e '.message? | strings | test("secondary rate limit"; "i")' "$dir/$name.body" >/dev/null 2>&1; then
+                classification=secondary-rate-limit
+              elif jq -e '.message? | strings | test("rate limit"; "i")' "$dir/$name.body" >/dev/null 2>&1; then
+                classification=reported-rate-limit
+              elif jq -e '.message? | strings | test("policy|access restricted|blocked"; "i")' "$dir/$name.body" >/dev/null 2>&1; then
+                classification=reported-policy
+              fi
+            fi
+            printf '%s HTTP %s limit=%s remaining=%s reset_epoch=%s retry_after=%s classification=%s\n' \
+              "$name" "$status" "${limit:--}" "${remaining:--}" "${reset:--}" "${retry:--}" "$classification"
+            if [[ "$reset" =~ ^[0-9]{1,12}$ ]]; then date -u -d "@$reset" '+rate_reset_utc=%FT%TZ'; fi
+            printf '%s' "$status" > "$dir/$name.status"
+          }
+          repo=VaibhavPandit-09/vaultor-kb
+          api="https://api.github.com/repos/$repo"
+          web="https://github.com/$repo/releases/tag"
+          sample anonymous-identity https://api.github.com/user
+          sample anonymous-draft "$api/releases/484789171"
+          sample public-web-control "$web/android-next-v0.2.1"
+          sample draft-web "$web/android-next-v0.2.2"
+          test "$(cat "$dir/anonymous-identity.status")" = 401
+          test "$(cat "$dir/anonymous-draft.status")" = 404
+          test "$(cat "$dir/public-web-control.status")" = 200
+          test "$(cat "$dir/draft-web.status")" = 404
