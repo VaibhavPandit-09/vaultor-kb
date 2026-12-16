@@ -1,4 +1,4 @@
-name: Android ARM64 unsigned release qualification
+name: Diagnose Android ARM64 unsigned candidate digest
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.sha }}
+          ref: 1173ad05fe60b9d2385776663b16b16c4681bce6
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -52,13 +52,69 @@ jobs:
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' "ndk;$NDK_VERSION"
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
-      - name: Build and verify exact ARM64 candidate without signing
+      - name: Rebuild exact source and report verification checks
         env:
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
+          APPROVED_DIGEST: b91515d943a26bbed48ae13055cc611f195943670de6b24f68cf1d58fe288988
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$GITHUB_SHA" = "$SOURCE_SHA"
-          out="$RUNNER_TEMP/android-candidate"
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          printf 'Runner image version %s\n' "${ImageVersion:-unknown}"
+          cat "$ANDROID_SDK_ROOT/platforms/android-37.0/source.properties"
+          out="$RUNNER_TEMP/signing-input"
           trap 'rm -rf -- "$out"' EXIT
           bash android-next/scripts/build-public-android-candidate.sh "$SOURCE_SHA" "$out"
-          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$(cat "$out/unsigned-sha256.txt")"
+          apk="$out/unsigned.apk"
+          tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          actual=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          printf 'Rebuilt APK SHA-256 %s, %s bytes\n' "$actual" "$(stat -c %s "$apk")"
+          printf 'Approved APK SHA-256 %s, 91503260 bytes\n' "$APPROVED_DIGEST"
+          package=$("$tools/aapt" dump badging "$apk")
+          sed -n '/^package:/p; /^sdkVersion:/p; /^native-code:/p' <<< "$package"
+          failed=0
+          check() {
+            local label=$1
+            shift
+            if "$@"; then printf 'PASS %s\n' "$label"; else printf 'FAIL %s\n' "$label"; failed=1; fi
+          }
+          check 'regular, non-symlink APK' test -f "$apk"
+          check 'not a symlink' test ! -L "$apk"
+          check 'source receipt' test "$(cat "$out/source-sha.txt")" = "$SOURCE_SHA"
+          check 'internal SHA-256 receipt' test "$(cat "$out/unsigned-sha256.txt")" = "$actual"
+          check 'approved SHA-256' test "$actual" = "$APPROVED_DIGEST"
+          check 'package com.vaultor.app.next' grep -Eq "^package: name='com[.]vaultor[.]app[.]next'" <<< "$package"
+          check 'versionCode 42' grep -Eq "^package: .* versionCode='42'" <<< "$package"
+          check 'versionName 0.2.0' grep -Eq "^package: .* versionName='0[.]2[.]0'( |$)" <<< "$package"
+          check 'minimum API 36' grep -Fxq "sdkVersion:'36'" <<< "$package"
+          check 'ARM64 only' grep -Fxq "native-code: 'arm64-v8a'" <<< "$package"
+          check 'not debuggable' test -z "$(grep -F application-debuggable <<< "$package" || true)"
+          check '16 KiB zip alignment' "$tools/zipalign" -c -P 16 4 "$apk"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo 'FAIL unsigned package'
+            failed=1
+          else
+            echo 'PASS unsigned package'
+          fi
+          python3 - "$apk" <<'FINGERPRINT'
+          import hashlib
+          import json
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              contents, layout = [], []
+              for entry in apk.infolist():
+                  digest = hashlib.sha256(apk.read(entry)).hexdigest()
+                  contents.append((entry.filename, entry.file_size, digest))
+                  layout.append((entry.filename, entry.header_offset, entry.compress_type,
+                                 entry.compress_size, entry.date_time, entry.extra.hex()))
+                  if entry.filename.startswith(("classes", "lib/", "assets/")) or entry.filename in (
+                      "AndroidManifest.xml", "resources.arsc",
+                  ):
+                      print("APK entry", json.dumps(contents[-1]))
+              for name, records in (("ordered layout", layout), ("sorted payloads", sorted(contents))):
+                  print(name, "entries", len(records), "sha256",
+                        hashlib.sha256(json.dumps(records, separators=(",", ":")).encode()).hexdigest())
+          FINGERPRINT
+          exit "$failed"
