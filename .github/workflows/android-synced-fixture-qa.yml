@@ -105,8 +105,11 @@ jobs:
           export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
           cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release --features synced-library-fixture 2>&1 | tee qualification/jni-build.txt
           install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
-      - name: Compile fixture application
+      - name: Compile fixture applications for an in-place update
         run: |
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true -PvaultorDisposableBaseline=true :app:assembleDebug
+          cp android-next/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/baseline.apk"
+          sha256sum "$RUNNER_TEMP/baseline.apk"
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true :app:assembleDebug 2>&1 | tee qualification/gradle-build.txt
           find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
           "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose --print-certs android-next/app/build/outputs/apk/debug/app-debug.apk
@@ -133,5 +136,5 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          python3 android-next/scripts/verify_synced_library_editor.py \
+          python3 android-next/scripts/verify_synced_library_editor.py "$RUNNER_TEMP/baseline.apk" \
             android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/github-library-editor.txt
