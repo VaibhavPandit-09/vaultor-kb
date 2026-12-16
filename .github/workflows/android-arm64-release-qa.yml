@@ -1,4 +1,4 @@
-name: Diagnose Android Gradle inside confined builder
+name: Qualify retained Android ARM64 input
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/android-arm64-release-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'af2222e7cf3b686948f6a67ddc2ab047f59b5d67'
+      github.event.before == 'd658418780715933ca4959aeea196a936f6e8fcf'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -53,63 +53,135 @@ jobs:
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' "ndk;$NDK_VERSION"
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
-      - name: Resolve exact Gradle configuration inside confined build container
+      - name: Check Google’s pinned Android Gradle plugin endpoint
+        run: |
+          curl --disable --fail --silent --show-error --retry 2 --max-time 30 --output /dev/null \
+            https://dl.google.com/dl/android/maven2/com/android/application/com.android.application.gradle.plugin/9.2.1/com.android.application.gradle.plugin-9.2.1.pom
+      - name: Build confined unsigned input once
         env:
           SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
         run: |
-          set -euo pipefail
-          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          script="$RUNNER_TEMP/confined-plugin-preflight.sh"
-          python3 - "$script" <<'WRAPPER'
+          wrapper=$(mktemp "$RUNNER_TEMP/android-bootstrap.XXXXXXXX")
+          trap 'rm -f -- "$wrapper"' EXIT
+          python3 - "$wrapper" <<'WRAPPER'
           from pathlib import Path
           import sys
-          source = Path("android-next/scripts/build-public-android-candidate.sh").read_text()
-          start = source.index("bash mobile/android/gradlew --version")
-          end = source.index("\nBUILD\n", start)
-          probe = """
-          status() {
-              local label=$1 url=$2
-              local result code
-              set +e
-              result=$(curl --disable --silent --max-time 20 --output /dev/null --write-out '%{http_code}' "$url")
-              code=$?
-              set -e
-              printf 'Container HTTP %s status=%s curl_exit=%s\\n' "$label" "$result" "$code"
+
+          builder = Path("android-next/scripts/build-public-android-candidate.sh").read_text()
+          anchor = "bash mobile/android/gradlew --version\n"
+          assert builder.count(anchor) == 1
+          bootstrap = """mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/vaultor-google-plugin-routing.gradle" <<'GRADLE'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  exclusiveContent {
+                      forRepository { google() }
+                      filter {
+                          includeGroupByRegex('com[.]android([.].*)?')
+                          includeGroupByRegex('androidx([.].*)?')
+                      }
+                  }
+              }
           }
-          marker=com/android/application/com.android.application.gradle.plugin/9.2.1/com.android.application.gradle.plugin-9.2.1.pom
-          status Google-marker "https://dl.google.com/dl/android/maven2/$marker"
-          status Google-AGP https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/9.2.1/gradle-9.2.1.pom
-          status Central-marker "https://repo.maven.apache.org/maven2/$marker"
-          status Plugin-Portal-marker "https://plugins.gradle.org/m2/$marker"
-          status Central-Kotlin https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom
-          rc=0
-          bash mobile/android/gradlew -p android-next --no-daemon --info :app:help > /tmp/plugin-preflight.log 2>&1 || rc=$?
-          python3 - <<'REPORT'
-          import re
-          from pathlib import Path
-          allow_hosts = {"dl.google.com", "maven.google.com", "repo.maven.apache.org", "plugins.gradle.org"}
-          content = Path("/tmp/plugin-preflight.log").read_text()
-          for line in content.splitlines():
-              for host, route in re.findall(r"https://([a-z0-9.-]+)(/[a-zA-Z0-9/_.-]+)", line):
-                  if host not in allow_hosts:
-                      continue
-                  code = re.search(r"(?:status code |HTTP )(\d{3})", line)
-                  outcome = code.group(1) if code else next((match for match in ("Resource missing", "Downloading", "Could not", "Failed") if match in line), "lookup")
-                  if outcome == "Downloading" and "com.android.application.gradle.plugin" not in route and "/android/tools/build/gradle/" not in route:
-                      continue
-                  print(f"Gradle route {host}{route} outcome={outcome}")
-          for marker in ("PKIX path building failed", "UnknownHostException", "Read timed out",
-                         "Plugin [id: 'com.android.application'", "BUILD SUCCESSFUL", "BUILD FAILED"):
-              if marker in content:
-                  print(f"Gradle result {marker}")
-          REPORT
-          printf 'Confined Gradle :app:help exit=%s\\n' "$rc"
-          exit "$rc"
+          GRADLE
+          echo 'Resolve Android Gradle plugins inside confined container before compilation'
+          bash mobile/android/gradlew -p android-next --no-daemon :app:help
           """
-          Path(sys.argv[1]).write_text(source[:start] + probe + source[end:end + len("\nBUILD\n")])
+          Path(sys.argv[1]).write_text(builder.replace(anchor, anchor + bootstrap))
           WRAPPER
-          bash -n "$script"
-          out="$RUNNER_TEMP/android-plugin-diagnostic"
-          trap 'rm -rf -- "$out" "$script"' EXIT
-          bash "$script" "$SOURCE_SHA" "$out"
+          bash -n "$wrapper"
+          bash "$wrapper" "$SOURCE_SHA" "$RUNNER_TEMP/signing-input"
+      - name: Qualify and retain the exact unsigned APK
+        id: qualify-apk
+        env:
+          SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
+          test "$SOURCE_SHA" = 1173ad05fe60b9d2385776663b16b16c4681bce6
+          umask 077
+          out="$RUNNER_TEMP/signing-input"
+          apk="$out/unsigned.apk"
+          actual=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
+
+          # The confined build is finished. Free its tooling before installing an emulator.
+          docker image rm vaultor-android-candidate
+          docker builder prune --all --force
+          rm -rf -- "$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+          df -h "$RUNNER_TEMP"
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=15
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager emulator "$image"
+          emulator -accel-check
+          avdmanager create avd --name android-release-smoke --package "$image" <<< no
+          scratch=$(mktemp -d "$RUNNER_TEMP/android-qualification.XXXXXXXX")
+          emulator_pid=
+          cleanup() {
+            if [[ -n "$emulator_pid" ]]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          emulator -avd android-release-smoke -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
+          emulator_pid=$!
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          export DISPOSABLE_STORE_PASSWORD
+          DISPOSABLE_STORE_PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -alias disposable -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Vaultor Disposable ARM64 Qualification' -storetype PKCS12 \
+            -keystore "$scratch/key.p12" -storepass:env DISPOSABLE_STORE_PASSWORD
+          "$sdk/apksigner" sign --ks "$scratch/key.p12" --ks-pass env:DISPOSABLE_STORE_PASSWORD \
+            --v4-signing-enabled false --out "$scratch/test.apk" "$apk"
+          unset DISPOSABLE_STORE_PASSWORD
+          rm -f -- "$scratch/key.p12"
+          "$sdk/apksigner" verify "$scratch/test.apk"
+          adb install --no-incremental "$scratch/test.apk"
+          adb shell am start -W -n com.vaultor.app.next/com.vaultor.next.ui.MainActivity
+          timeout 80 bash -c '
+            until adb shell uiautomator dump /sdcard/vaultor-release-ui.xml >/dev/null &&
+              adb shell cat /sdcard/vaultor-release-ui.xml | grep -F "content-desc=\"Library options\"" >/dev/null; do
+              sleep 2
+            done
+          '
+          adb uninstall com.vaultor.app.next
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
+          printf 'qualified_unsigned_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
+          printf 'PASS translated ARM64 Library launch and retained unsigned SHA-256 %s\n' "$actual"
+      - name: Verify retained digest and reject a changed APK before signing
+        env:
+          SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
+          QUALIFIED_DIGEST: ${{ steps.qualify-apk.outputs.qualified_unsigned_sha256 }}
+        run: |
+          out="$RUNNER_TEMP/signing-input"
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$QUALIFIED_DIGEST"
+          changed=$(mktemp -d "$RUNNER_TEMP/android-changed.XXXXXXXX")
+          trap 'rm -rf -- "$changed"' EXIT
+          cp "$out/"{unsigned.apk,source-sha.txt,unsigned-sha256.txt} "$changed/"
+          printf 'x' >> "$changed/unsigned.apk"
+          if bash android-next/scripts/check-public-android-candidate.sh "$changed" "$SOURCE_SHA" "$QUALIFIED_DIGEST"; then
+            echo 'Changed APK unexpectedly passed'
+            exit 1
+          fi
+          echo 'PASS immutable candidate verified and changed bytes refused'
+      - name: Remove confined APKs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/signing-input"
