@@ -557,7 +557,7 @@ impl<T: GraphqlHttp> Provider for Github<T> {
     }
 }
 
-fn valid_node(value: &str) -> bool {
+pub fn valid_node(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 256
         && value.bytes().all(|byte| {

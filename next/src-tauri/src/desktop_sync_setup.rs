@@ -36,28 +36,42 @@ pub fn configuration(workspace: Uuid) -> Option<Configuration> {
     fn id(value: Option<&str>) -> Option<u64> {
         value?.parse::<u64>().ok().filter(|value| *value > 0)
     }
-    fn identifier(value: Option<&str>) -> Option<String> {
-        value.filter(|value| !value.is_empty() && value.len() <= 128 &&
-            value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
-            .map(str::to_owned)
-    }
     #[cfg(feature = "synced-library-pinned-qualification")]
     if let Some(fixed) = (|| Some(Trust {
         workspace,
-        client_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_CLIENT_ID"))?,
+        client_id: client_identifier(option_env!("VAULTOR_SYNC_GITHUB_CLIENT_ID"))?,
         account_id: id(option_env!("VAULTOR_SYNC_GITHUB_ACCOUNT_ID"))?,
         app_id: id(option_env!("VAULTOR_SYNC_GITHUB_APP_ID"))?,
         installation_id: id(option_env!("VAULTOR_SYNC_GITHUB_INSTALLATION_ID"))?,
         repository_id: id(option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_ID"))?,
-        repository_node_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID"))?,
+        repository_node_id: option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID")
+            .filter(|id| vaultor_next::synced_library_github::valid_node(id))?.into(),
     }))() {
         return Some(Configuration::Fixed(fixed));
     }
     Some(Configuration::App(AppIdentity {
         workspace,
-        client_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"))?,
+        client_id: client_identifier(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"))?,
         app_id: id(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID"))?,
     }))
+}
+
+fn client_identifier(value: Option<&str>) -> Option<String> {
+    value.filter(|value| !value.is_empty() && value.len() <= 128
+        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')))
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod configuration_tests {
+    use super::client_identifier;
+
+    #[test]
+    fn accepts_dotted_and_undotted_github_app_client_ids() {
+        assert_eq!(client_identifier(Some("Iv1.synthetic")), Some("Iv1.synthetic".into()));
+        assert_eq!(client_identifier(Some("Iv23synthetic")), Some("Iv23synthetic".into()));
+        assert!(client_identifier(Some("Iv1.synthetic&secret=value")).is_none());
+    }
 }
 
 struct NativeClock(Instant);

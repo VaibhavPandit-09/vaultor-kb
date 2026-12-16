@@ -65,7 +65,8 @@ Library screen and checks the repository's initial heads. Only then start
 code displayed on the isolated client. Keep codes and tokens off chat, scripts
 and logs. After consent the operator selects the permitted branch and folder
 and runs the recorded Pull, offline Save and explicit Sync cases. No App
-registration or approval is required for the controlled-response tests.
+registration or approval is required for the controlled-response tests. Keep the
+existing private fixture and App settings in place after the test.
 
 A production deployment still needs the public client ID and numeric App ID
 of a production registration configured as above. Creating and configuring

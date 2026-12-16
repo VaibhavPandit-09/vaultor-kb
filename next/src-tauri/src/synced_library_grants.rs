@@ -1,5 +1,6 @@
 //! Discovery reads only repositories visible to this GitHub App user grant.
 use super::{request, Error, Http, Operation};
+use crate::synced_library_github::valid_node;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashSet, time::{Duration, Instant}};
@@ -50,7 +51,7 @@ pub fn discover(
         let repos = pages(http, token, deadline, || Operation::Repositories(installation_id), "repositories")?;
         grants.extend(repos.iter().filter_map(|row| {
             let repository_id = id(&row["id"])?;
-            let node_id = slug(&row["node_id"])?;
+            let node_id = row["node_id"].as_str().filter(|id| valid_node(id))?;
             let name = slug(&row["name"])?;
             let full_name = format!("{owner}/{name}");
             let public = match row["visibility"].as_str()? {
@@ -94,7 +95,7 @@ fn id(value: &Value) -> Option<u64> {
 
 fn slug(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| {
-        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'=')
+        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
     }))
 }
 
@@ -204,6 +205,22 @@ mod tests {
         let mut wrong_install = Script([(0, "1", json!({"total_count":1,"installations":[installation(4,"selected","write")]}))].into());
         assert_eq!(revalidate(&mut wrong_install, "synthetic-access", 2, 10, &original), Err(Error::GrantUnavailable));
         assert_eq!(revalidate(&mut Script([].into()), "synthetic-access", 2, 99, &original), Err(Error::GrantUnavailable));
+    }
+
+    #[test]
+    fn discovery_accepts_legacy_base64_graphql_node_ids() {
+        let mut legacy = repo(1, "private", true);
+        legacy["node_id"] = json!("MDEw+/VlcjE=");
+        let mut script = Script([
+            (0, "1", json!({"total_count":1,"installations":[installation(3,"selected","write")]})),
+            (3, "1", json!({"total_count":1,"repositories":[legacy]})),
+        ].into());
+        let grants = discover(&mut script, "synthetic-access", 2, 10, None).unwrap();
+        assert_eq!(grants.len(), 1);
+        revalidate(&mut Script([
+            (0, "1", json!({"total_count":1,"installations":[installation(3,"selected","write")]})),
+            (3, "1", json!({"total_count":1,"repositories":[legacy]})),
+        ].into()), "synthetic-access", 2, 10, &grants[0]).unwrap();
     }
 
     #[test]
