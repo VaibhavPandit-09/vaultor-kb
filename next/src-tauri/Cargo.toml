@@ -28,6 +28,7 @@ path = "src/bin/host.rs"
 required-features = ["host"]
 
 [build-dependencies]
+serde_json = "1"
 tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]

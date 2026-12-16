@@ -68,7 +68,32 @@ and runs the recorded Pull, offline Save and explicit Sync cases. No App
 registration or approval is required for the controlled-response tests. Keep the
 existing private fixture and App settings in place after the test.
 
-A production deployment still needs the public client ID and numeric App ID
-of a production registration configured as above. Creating and configuring
-that registration requires an authorized GitHub App administrator. The
-qualification registration and its private installation are separate.
+See the [operator checklist](OPERATOR-LIVE.md) for host readiness, approval
+handoff and repeatable read-only receipts.
+
+## Production App administrator input
+
+The Windows production build requires `VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID`
+and `VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID`. Here “public” describes the identifiers.
+It does not require making the registration public. An authorized GitHub App
+administrator can configure a dedicated private App for an owner-only release.
+GitHub limits a private App's installation to its owning account or organization.
+For repositories hosted by other GitHub accounts, use a separate registration
+that permits installation by those accounts. A public registration does not
+make the repositories it accesses public.
+
+Enable device flow and expiring user access tokens. Grant Contents read/write
+and Metadata read at repository level. Leave organization, user, workflow and
+administration permissions unrequested and webhooks off. Choose selected
+repositories during installation. Both public and private selected repositories
+require the same write eligibility. No private key, client secret, PAT or
+service is needed for this desktop flow. Keep the currently approved private QA
+App and its one-repository grant unchanged.
+
+Build-time IDs establish the production App identity. They do not establish an
+installing user's repository grant. The native client checks the current user
+grant whenever it runs repository operations, and blocks online Pull and Sync
+if access cannot be verified. Cached notes and queued edits remain local.
+
+[GitHub App registration visibility](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) ·
+[Installation roles](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party#requirements-to-install-a-github-app)
