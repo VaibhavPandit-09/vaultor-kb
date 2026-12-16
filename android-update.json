@@ -1,11 +1,11 @@
 {
   "applicationId": "com.vaultor.app.next",
   "signerSha256": "488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d",
-  "versionCode": 43,
-  "versionName": "0.2.1",
+  "versionCode": 44,
+  "versionName": "0.2.2",
   "minimumApi": 36,
   "abi": "arm64-v8a",
   "apk": "vaultor-android-next.apk",
-  "sha256": "8c0fbec60f4794e36effe98ba428db556f657dd9434f07ea36d33c1f463dd6a0",
-  "size": 91526559
+  "sha256": "b903c7ed434cf2d228eba45a71e3d506b8a7d270bb5f3fa4339f1e459b2f2ed6",
+  "size": 91542943
 }
