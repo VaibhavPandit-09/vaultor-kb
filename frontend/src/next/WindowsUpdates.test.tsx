@@ -37,15 +37,15 @@ it('shows the exact target notes as text before a deliberate install', async () 
   const {offer, install} = await check('0.28.1', notes);
   expect(offer.textContent).toContain(notes);
   expect(offer.querySelector('img')).toBeNull();
-  expect(offer.querySelector('a')).toBeNull();
+  expect(within(offer).getAllByRole('link')).toHaveLength(1);
   expect(install).not.toHaveBeenCalled();
-  expect(offer.textContent).toContain('Installed 0.28.0');
-  expect(offer.textContent).toContain('Available 0.28.1');
+  expect(screen.getByRole('region',{name:'Windows updates'}).textContent).toContain('Installed 0.28.0');
+  expect(screen.getByRole('region',{name:'Windows updates'}).textContent).toContain('Available 0.28.1');
   expect(invoke.mock.calls.map(([command])=>command)).toEqual(['next_update_info','check_next_update']);
-  expect(within(offer).queryByRole('button', {name:'Update and restart'})).toBeNull();
-  fireEvent.click(within(offer).getByRole('button', {name:'Download update'}));
+  expect(screen.queryByRole('button', {name:'Update and restart'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name:'Download update'}));
   expect(invoke).toHaveBeenLastCalledWith('download_next_update',{offerId:1,progress:expect.anything()});
-  fireEvent.click(await within(offer).findByRole('button', {name:'Update and restart'}));
+  fireEvent.click(await screen.findByRole('button', {name:'Update and restart'}));
   expect(install).toHaveBeenCalledWith('0.28.1');
 });
 
@@ -53,7 +53,7 @@ it('points to release history when target notes are unavailable', async () => {
   const {offer} = await check('0.28.1', null);
   expect(offer.textContent).toContain('Release notes for this version are unavailable here.');
   expect([...offer.querySelectorAll('p')].map(paragraph => paragraph.textContent)).toContain(
-    'This screen shows notes for the target version only. For changes after 0.28.0 through 0.28.1, see GitHub Releases at https://github.com/VaibhavPandit-09/vaultor-kb/releases.',
+    'These notes cover the target version only. For changes after 0.28.0 through 0.28.1, see GitHub release history.',
   );
 });
 
@@ -174,6 +174,7 @@ it('reports bytes, a measured rate and ETA, and only enables install after verif
   });
   expect(screen.getByText('2.0 KiB of 8.0 KiB (25%)')).toBeTruthy();
   expect(screen.getByText('1.0 KiB/s · About 6 sec remaining')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('Downloading the Windows installer…');
   act(()=>emit({phase:'waiting'}));
   expect(screen.getByRole('status').textContent).toContain('Waiting for more');
   expect(screen.queryByText(/remaining/)).toBeNull();
@@ -221,4 +222,24 @@ it('reports install failure without treating it as an update check or download e
   await screen.findByText('Finish or cancel work in Activity before updating');
   expect(screen.getByRole('button',{name:'Update and restart'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Retry download'})).toBeNull();
+});
+
+
+it('keeps the focused primary action ahead of both sets of notes through verification',async()=>{
+  const {offer}=await check('0.28.1','Long target notes. '.repeat(250));
+  const whatsNew=screen.getByText("What's New");
+  fireEvent.click(whatsNew);
+  const download=screen.getByRole('button',{name:'Download update'});
+  const checkAgain=screen.getByRole('button',{name:'Check for updates'});
+  expect(download.classList.contains('library-button-primary')).toBe(true);
+  expect(checkAgain.classList.contains('library-button-primary')).toBe(false);
+  expect(download.compareDocumentPosition(offer)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(download.compareDocumentPosition(whatsNew)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(whatsNew.closest('details')?.open).toBe(true);
+  download.focus();
+  fireEvent.click(download);
+  const install=await screen.findByRole('button',{name:'Update and restart'});
+  expect(install).toBe(download);
+  expect(document.activeElement).toBe(install);
+  expect(whatsNew.closest('details')?.open).toBe(true);
 });

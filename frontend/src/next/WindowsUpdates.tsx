@@ -144,8 +144,31 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
   }
 
   const canInstall=phase==='ready'||phase==='installing'||phase==='installError';
-  return <div className="next-installation-controls">
-    <div>{currentVersion?`Vaultor Next ${currentVersion}${available?'':' · development'}`:'Vaultor Next · Tauri / Rust / SQLite'}</div>
+  const hasAction=Boolean(offer&&!signatureError);
+  return <section className="next-installation-controls" aria-label="Windows updates">
+    {offer
+      ? <div className="next-update-versions"><span>Installed <strong>{currentVersion}</strong></span><span>Available <strong>{offer.version}</strong></span></div>
+      : <div>{currentVersion?`Vaultor Next ${currentVersion}${available?'':' · development'}`:'Vaultor Next · Tauri / Rust / SQLite'}</div>}
+    {available&&install&&<>
+      <div className="next-update-actions">
+        <button type="button" className={`library-button next-settings-action${hasAction?'':' library-button-primary'}`} aria-disabled={busy} onClick={()=>{if (!busy) void check();}}>{phase==='checkError'?'Retry update check':'Check for updates'}</button>
+        {offer&&hasAction&&<button type="button" className="library-button library-button-primary next-settings-action" aria-disabled={busy}
+          onClick={()=>{if (!busy) void (canInstall?apply(offer.version):download(offer));}}>
+          {canInstall?'Update and restart':phase==='downloadError'?'Retry download':'Download update'}
+        </button>}
+      </div>
+      <div role="status" aria-atomic="true">{error||messages[phase]}</div>
+      {transferring&&transfer&&phase!=='verifying'&&<TransferProgress transfer={transfer} waiting={phase!=='downloading'}/>}
+      {transferring&&<p className="next-update-secondary">Closing Settings does not stop the download.</p>}
+      {error&&<div>
+        {signatureError
+          ? <p>Do not run this installer. Report the verification error.</p>
+          : <p>No update was installed. Try again or visit{' '}
+          <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>official GitHub Releases</a>
+          {' '}for the latest stable Windows installer. Verify its SHA-256 before running it.</p>}
+      </div>}
+    </>}
+    {historyError&&<p role="status">Could not open GitHub. Visit {releaseHistory} in your browser.</p>}
     <details className="next-settings-disclosure">
       <summary>What's New <ChevronDown size={18} aria-hidden="true"/></summary>
       <section aria-label="Installed release notes">
@@ -156,31 +179,14 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
         <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>Earlier release notes on GitHub</a>
       </section>
     </details>
-    {historyError&&<p role="status">Could not open GitHub. Visit {releaseHistory} in your browser.</p>}
-    {available&&install&&<>
-      <button type="button" className="library-button next-settings-action" aria-disabled={busy} onClick={()=>{if (!busy) void check();}}>{phase==='checkError'?'Retry update check':'Check for updates'}</button>
-      <div role="status" aria-atomic="true">{error||messages[phase]}</div>
-      {error&&<div>
-        {signatureError
-          ? <p>Do not run this installer. Report the verification error.</p>
-          : <p>No update was installed. Try again or visit{' '}
-          <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>official GitHub Releases</a>
-          {' '}for the latest stable Windows installer. Verify its SHA-256 before running it.</p>}
-      </div>}
-      {offer&&<section className="next-update-offer" aria-label={`Release notes for ${offer.version}`}>
-        <div className="next-update-versions"><span>Installed <strong>{currentVersion}</strong></span><span>Available <strong>{offer.version}</strong></span></div>
-        <h3>Release notes for {offer.version}</h3>
-        {offer.notes
-          ? <p className="next-update-notes">{offer.notes}</p>
-          : <p>Release notes for this version are unavailable here.</p>}
-        <p className="next-update-notes">This screen shows notes for the target version only. For changes after {currentVersion} through {offer.version}, see GitHub Releases at {releaseHistory}.</p>
-        {transferring&&transfer&&phase!=='verifying'&&<TransferProgress transfer={transfer} waiting={phase!=='downloading'}/>}
-        {transferring&&<p>Closing Settings does not stop the download.</p>}
-        {!signatureError&&<button type="button" className="library-button next-settings-action" aria-disabled={busy}
-          onClick={()=>{if (!busy) void (canInstall?apply(offer.version):download(offer));}}>
-          {canInstall?'Update and restart':phase==='downloadError'?'Retry download':'Download update'}
-        </button>}
-      </section>}
-    </>}
-  </div>;
+    {offer&&<section className="next-update-offer" aria-label={`Release notes for ${offer.version}`}>
+      <h4>Release notes for {offer.version}</h4>
+      {offer.notes
+        ? <p className="next-update-notes">{offer.notes}</p>
+        : <p>Release notes for this version are unavailable here.</p>}
+      <p className="next-update-secondary">These notes cover the target version only. For changes after {currentVersion} through {offer.version}, see{' '}
+        <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>GitHub release history</a>.
+      </p>
+    </section>}
+  </section>;
 }
