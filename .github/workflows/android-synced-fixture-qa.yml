@@ -1,9 +1,9 @@
 # Review draft only. Intended for a separate product QA branch, never a release branch.
-name: Android Synced Library fixture QA
+name: Android Synced Library release-mode qualification
 
 on:
   push:
-    branches: [codex/android-sync-folder-parity]
+    branches: [codex/android-sync-folder-package-qa]
 
 permissions:
   contents: read
@@ -12,9 +12,9 @@ jobs:
   android-synced:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
-      github.ref == 'refs/heads/codex/android-sync-folder-parity'
+      github.ref == 'refs/heads/codex/android-sync-folder-package-qa'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     defaults:
       run:
         shell: bash
@@ -89,49 +89,67 @@ jobs:
           yes | sdkmanager --licenses > qualification/sdk-licenses.txt
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android,x86_64-linux-android
       - name: Resolve pinned Android build plugins
         run: |
           curl --fail --show-error --silent --output /dev/null \
             https://dl.google.com/dl/android/maven2/com/android/application/com.android.application.gradle.plugin/9.2.1/com.android.application.gradle.plugin-9.2.1.pom
           mobile/android/gradlew -p android-next --no-daemon --info :app:help
-      - name: Build editor and x86_64 JNI
+      - name: Build and inspect unsigned ARM64 packages
         run: |
           npm ci --prefix mobile --no-audit --no-fund
-          node android-next/editor/test-editor.mjs | tee qualification/editor.txt
-          ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
-          export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
-          export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
-          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release --features synced-library-fixture 2>&1 | tee qualification/jni-build.txt
-          install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
-      - name: Compile fixture application
-        run: |
-          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true :app:assembleDebug 2>&1 | tee qualification/gradle-build.txt
-          find android-next/app/build/outputs/apk -name '*.apk' -type f -exec sha256sum {} + | tee qualification/apk-sha256.txt
-          "$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --verbose --print-certs android-next/app/build/outputs/apk/debug/app-debug.apk
-      - name: Run focused Android tests on an ephemeral emulator
+          bash android-next/scripts/build_synced_library_release_gate.sh "$RUNNER_TEMP/synced-packages" arm64-v8a unconfigured | tee qualification/arm64-unconfigured.txt
+          bash android-next/scripts/build_synced_library_release_gate.sh "$RUNNER_TEMP/synced-packages" arm64-v8a configured | tee qualification/arm64-configured.txt
+      - name: Verify launch gate on a disposable Android emulator
         timeout-minutes: 35
-        env:
-          SOURCE_SHA: ${{ github.sha }}
         run: |
-          if [[ ! -c /dev/kvm ]]; then
-            echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
-            exit 1
-          fi
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo 'Instrumentation blocked: hosted runner does not expose accessible KVM.' | tee qualification/instrumentation.txt
-            exit 1
-          fi
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
           sdkmanager emulator "$ANDROID_IMAGE"
           emulator -accel-check | tee qualification/emulator-acceleration.txt
-          avdmanager create avd --name vaultor-ci --package "$ANDROID_IMAGE" <<< no
-          emulator -avd vaultor-ci -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > qualification/emulator.txt 2>&1 &
+          avdmanager create avd --name vaultor-release-gate --package "$ANDROID_IMAGE" <<< no
+          emulator -avd vaultor-release-gate -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > qualification/emulator.txt 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          disposable=$(mktemp -d "$RUNNER_TEMP/synced-gate.XXXXXX")
+          trap 'kill "$emulator_pid" 2>/dev/null || true; rm -rf -- "$disposable"' EXIT
+          export ANDROID_SERIAL=emulator-5554
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          python3 android-next/scripts/verify_synced_library_editor.py \
-            android-next/app/build/outputs/apk/debug/app-debug.apk | tee qualification/github-library-editor.txt
+          abi_list=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')
+          bridge=$(adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r')
+          printf 'guest_abi_list=%s\nnative_bridge=%s\n' "$abi_list" "$bridge" | tee qualification/emulator-abi.txt
+          if [[ ",$abi_list," == *,arm64-v8a,* ]]; then
+            abi=arm64-v8a
+          else
+            [[ ",$abi_list," == *,x86_64,* ]]
+            abi=x86_64
+            echo 'The guest does not advertise ARM64. Runtime gate coverage is x86_64.' | tee -a qualification/emulator-abi.txt
+            bash android-next/scripts/build_synced_library_release_gate.sh "$RUNNER_TEMP/synced-packages" "$abi" unconfigured | tee qualification/x86-64-unconfigured.txt
+          fi
+          printf 'installed_gate_target_abi=%s\n' "$abi" | tee -a qualification/emulator-abi.txt
+          mobile/android/gradlew -p android-next --no-daemon "-PabiFilters=$abi" \
+            -PvaultorSyncedLibraryFixture=false -PvaultorSyncedLibraryReleaseGateTest=true :app:assembleReleaseAndroidTest
+          mapfile -t tests < <(find android-next/app/build/outputs/apk/androidTest/release -type f -name '*.apk')
+          test "${#tests[@]}" = 1
+          export VAULTOR_DISPOSABLE_PASSWORD
+          VAULTOR_DISPOSABLE_PASSWORD=$(openssl rand -hex 20)
+          keytool -genkeypair -alias disposable-gate -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Vaultor Disposable Android Gate' -keystore "$disposable/key.p12" -storetype PKCS12 \
+            -storepass:env VAULTOR_DISPOSABLE_PASSWORD
+          apksigner="$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner"
+          "$apksigner" sign --ks "$disposable/key.p12" --ks-pass env:VAULTOR_DISPOSABLE_PASSWORD \
+            --v4-signing-enabled false --out "$disposable/app.apk" "$RUNNER_TEMP/synced-packages/$abi-unconfigured-unsigned.apk"
+          "$apksigner" sign --ks "$disposable/key.p12" --ks-pass env:VAULTOR_DISPOSABLE_PASSWORD \
+            --v4-signing-enabled false --out "$disposable/test.apk" "${tests[0]}"
+          unset VAULTOR_DISPOSABLE_PASSWORD
+          "$apksigner" verify "$disposable/app.apk"
+          sha256sum "$disposable/app.apk" "$disposable/test.apk"
+          "$apksigner" verify --print-certs "$disposable/app.apk"
+          "$apksigner" verify "$disposable/test.apk"
+          test -z "$(adb shell pm list packages com.vaultor.app.next | tr -d '\r')"
+          adb install --no-incremental "$disposable/app.apk"
+          adb install --no-incremental -t "$disposable/test.apk"
+          adb shell am instrument -w -e class com.vaultor.next.SyncedLibraryReleaseGateTest \
+            com.vaultor.app.next.test/androidx.test.runner.AndroidJUnitRunner | tee qualification/android-release-gate.txt
+          grep -q 'OK (1 test)' qualification/android-release-gate.txt
