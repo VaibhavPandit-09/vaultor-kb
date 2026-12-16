@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   disposable-webview:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == 'f4bb5d4d370883b6da8f3dfee6b27f944120287c' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == '6308e52c382b36fff4c79e1b814b2ab4318e2605' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -32,7 +32,7 @@ jobs:
           }
           $product = '8726db0e8e04df7367db10767dcaba813eda0ad9'
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or
-              (git rev-parse HEAD^).Trim() -cne $product) {
+              (git rev-parse HEAD^).Trim() -cne '6308e52c382b36fff4c79e1b814b2ab4318e2605') {
             throw 'Candidate checkout mismatch'
           }
           git merge-base --is-ancestor $product HEAD
@@ -69,7 +69,9 @@ jobs:
               Copy-Item -LiteralPath $installer -Destination $path
               Write-Output "Fixture $version installer SHA-256: $((Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant())"
             }
-            $env:VAULTOR_UPDATER_TARGET_IMAGE_SHA256 = (Get-FileHash -LiteralPath 'next/src-tauri/target/release/vaultor-next.exe').Hash.ToLowerInvariant()
+            $imageDigest = node docs/desktop/windows-candidate-evidence.mjs --nsis-image-sha256 next/src-tauri/target/release/vaultor-next.exe
+            if ($LASTEXITCODE -ne 0 -or $imageDigest -cnotmatch '^[0-9a-f]{64}$') { throw 'Expected NSIS payload digest failed' }
+            $env:VAULTOR_UPDATER_TARGET_IMAGE_SHA256 = $imageDigest
             Write-Output "Fixture target installed image SHA-256: $env:VAULTOR_UPDATER_TARGET_IMAGE_SHA256"
             node $cli signer sign --private-key-path $key --app-version 0.32.9 "$fixture/second.exe" *> $null
             if ($LASTEXITCODE -ne 0) { throw 'Disposable payload signing failed' }

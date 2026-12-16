@@ -901,8 +901,12 @@ async function installAndReadBack(startInstall) {
   }
   const upgraded = await eventually(() => request({kind:'snapshot'}), 'updated installed workspace');
   assert.equal(normalize(upgraded.path), normalize(workspacePath));
-  if (qualifyUpdaterInstall) assert.equal(sha(await readFile(exe)),process.env.VAULTOR_UPDATER_TARGET_IMAGE_SHA256);
   assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
+  if (qualifyUpdaterInstall) {
+    const installedDigest=sha(await readFile(exe));
+    assert.equal(installedDigest,process.env.VAULTOR_UPDATER_TARGET_IMAGE_SHA256,'Installed executable must match the target NSIS payload');
+    console.log(`Relaunched ${targetVersion} with verified NSIS payload SHA-256: ${installedDigest}`);
+  }
   assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
   assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
   assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
