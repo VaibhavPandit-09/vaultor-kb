@@ -1,4 +1,4 @@
-name: "Windows 0.32.6 — exact signed qualification and draft attachment"
+name: "Windows 0.32.7 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'c350f7a0ad427e7b27ee8c3f5c0fc3ae785ebcea' &&
+      github.event.before == 'e1f5d57686d29f023076b3fa21211edf74326530' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,12 +29,12 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: 'bf58034acd376e02529e2f51c515ce778da1b282'
-      TOOLING_SHA: 'bf58034acd376e02529e2f51c515ce778da1b282'
+      SOURCE_SHA: 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
+      TOOLING_SHA: 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
       REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
-      CANDIDATE_VERSION: '0.32.6'
-      APPROVED_DRAFT_ID: '483772424'
-      APPROVED_NOTES_SHA256: 'ee31694d8b3054a48a721b81d62c901a36bea6a99ed71a41a01352e95ed4de3d'
+      CANDIDATE_VERSION: '0.32.7'
+      APPROVED_DRAFT_ID: '484436763'
+      APPROVED_NOTES_SHA256: '75180c56353270c31b7dad64d194369d1ec8838b0d7346e8bb187a94eedbc22f'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Set up Node 24
@@ -83,6 +83,7 @@ jobs:
             docs/desktop/attach-qualified-draft.py
             docs/desktop/windows-0325-qualification/verify-trash-restore-0326.mjs
             docs/desktop/windows-0325-qualification/verify-search-options-0326.mjs
+            docs/desktop/windows-0325-qualification/verify-library-menus-0327.mjs
             docs/desktop/windows-0325-qualification/editor/**
             docs/desktop/windows-0325-qualification/qualify-windows.mjs
             docs/desktop/windows-0325-qualification/qualify-installed-highlights-trash.mjs
@@ -236,7 +237,7 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
-          $env:VAULTOR_SESSION_VERSION = '0.32.6'
+          $env:VAULTOR_SESSION_VERSION = '0.32.7'
           $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
@@ -287,21 +288,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Installed pin evidence failed' }
             $installDir = Split-Path -Parent $installed
             $probeTools = '../candidate-evidence/docs/desktop/windows-0325-qualification'
-            $trashFixture = New-Item -ItemType Directory -Path (Join-Path $fixture 'trash-restore-focus')
-            $trashResult = node "$probeTools/verify-trash-restore-0326.mjs" $installDir $trashFixture.FullName $env:SOURCE_SHA $env:INSTALLER_SHA256
-            if ($LASTEXITCODE -ne 0) { throw 'Exact installed Trash Restore focus check failed' }
-            $trash = $trashResult | ConvertFrom-Json
-            if ($trash.sourceCommit -cne $env:SOURCE_SHA -or $trash.installerSha256 -cne $env:INSTALLER_SHA256 -or
-                !$trash.keyboardContext -or !$trash.escapeUnchanged -or !$trash.remainingRowFocused -or
-                !$trash.emptyListFocused -or !$trash.restoredIdsVerified) { throw 'Installed Trash Restore receipt incomplete' }
-
-            $searchFixture = New-Item -ItemType Directory -Path (Join-Path $fixture 'search-options')
-            $searchResult = node "$probeTools/verify-search-options-0326.mjs" $installDir $searchFixture.FullName $env:SOURCE_SHA $env:INSTALLER_SHA256
-            if ($LASTEXITCODE -ne 0) { throw 'Exact installed Search options check failed' }
-            $search = $searchResult | ConvertFrom-Json
-            if ($search.sourceCommit -cne $env:SOURCE_SHA -or $search.installerSha256 -cne $env:INSTALLER_SHA256 -or
-                !$search.keyboardEnter -or !$search.escapeReturned -or $search.checks.Count -ne 2 -or
-                ($search.checks.width -join ',') -cne '1440,900') { throw 'Installed Search options receipt incomplete' }
+            $menuFixture = New-Item -ItemType Directory -Path (Join-Path $fixture 'library-menus')
+            $menuResult = node "$probeTools/verify-library-menus-0327.mjs" $installDir $menuFixture.FullName $env:SOURCE_SHA $env:INSTALLER_SHA256
+            if ($LASTEXITCODE -ne 0) { throw 'Exact installed Library menu check failed' }
+            $menuResult | Write-Output
+            $menu = $menuResult | Where-Object { $_.StartsWith('{"sourceCommit"') } | ConvertFrom-Json
+            if ($menu.sourceCommit -cne $env:SOURCE_SHA -or $menu.installerSha256 -cne $env:INSTALLER_SHA256 -or
+                !$menu.threeDot -or !$menu.rightClick -or !$menu.inAppPreviewBoth -or !$menu.escapeRestoredBoth -or
+                !$menu.compactDropdownVisible) { throw 'Installed Library menu receipt incomplete' }
           } finally {
             if (Test-Path -LiteralPath $uninstall) {
               $cleanup = Start-Process -FilePath $uninstall -ArgumentList '/S' -PassThru
@@ -326,8 +320,7 @@ jobs:
           $report | Add-Member -NotePropertyName installedTitlebar -NotePropertyValue $titlebar[0]
           $report | Add-Member -NotePropertyName installedEditorAffordances -NotePropertyValue $affordances[0]
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
-          $report | Add-Member -NotePropertyName installedTrashRestoreFocus -NotePropertyValue $trash
-          $report | Add-Member -NotePropertyName installedSearchOptions -NotePropertyValue $search
+          $report | Add-Member -NotePropertyName installedLibraryMenus -NotePropertyValue $menu
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
           $digests = [ordered]@{}
