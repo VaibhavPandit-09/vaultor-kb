@@ -80,9 +80,13 @@ def select(label, branch):
 
 def enter(value):
     device.tap(wait_for("class", "android.widget.EditText", enabled=True))
+    time.sleep(0.7)
     device.adb("shell", "input", "text", value)
+    field = wait_for("class", "android.widget.EditText", enabled=True)
+    assert field.get("text") == value, (field.get("text"), value)
     if "mInputShown=true" in device.adb("shell", "dumpsys", "input_method"):
         device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(0.7)
 
 
 def journal():
@@ -90,7 +94,9 @@ def journal():
     wait_for("text", "Use repository root")
     enter("Journal")
     click("Select folder")
-    wait_for("text", "Folder · Journal")
+    wait_for("text", "Folder selected")
+    wait_for("text", "Folder · Journal", contains=True)
+    print("Confirmed exact Journal selection", flush=True)
 
 
 def search(value):
@@ -246,4 +252,13 @@ def main(apk):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    try:
+        main(sys.argv[1])
+    except AssertionError:
+        # Only the synthetic emulator runs this script. Never report OAuth or input fields.
+        labels = [n.get("text", "") for n in device.read_screen().iter("node")
+                  if n.get("package") == PACKAGE and n.get("class") == "android.widget.TextView"]
+        print([v for v in labels if v.startswith(("Folder", "Selected branch", "Select folder", "Repository root",
+               "Enter an exact", "Could not", "The Synced Library", "Invalid GitHub", "GitHub access",
+               "Branch pulled", "Review changed", "Sync", "Cached", "Pending", "Journal", "Remote", "Clear search"))])
+        raise
