@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### Windows 0.32.7 release source
+
+Pins the compact Library resource filter cue and managed file menu label. Desktop versions and the shared Rust lock entry align, and release notes match bundled What’s New. Windows release qualification is separate. No architecture change.
+
 ### Library managed file menu label
 
 The Library three-dot and right-click menus label the managed file action Open file. Both routes share the existing file-opening logic. Focused renderer coverage checks matching actions and Escape focus return. No architecture change.

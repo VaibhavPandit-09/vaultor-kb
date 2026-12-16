@@ -167,3 +167,7 @@ For an authorized Mac companion, resolve the verified Windows v0.32.5 tag and us
 ### Trash Restore and Library Search options / 0.32.6
 
 For an authorized Mac companion, resolve the final Windows v0.32.6 tag. With disposable notes, verify keyboard focus after restoring a Trash row and the last row, then check the Search options dropdown cue, opening, and Escape focus at normal and compact widths. Verify offline What’s New. Native Mac input, packaging, signing, and updater trust need separate qualification.
+
+### Library menus / 0.32.7
+
+For an authorized Mac companion, resolve the final Windows v0.32.7 tag. In a disposable Library, verify the compact type chooser cue and focus return on Escape, then open a managed file from both row menus. Verify Open file and Open external copy are distinct, and check offline What’s New. Mac input, packaging, signing, and updater trust require separate qualification.
