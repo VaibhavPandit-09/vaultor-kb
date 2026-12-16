@@ -12,7 +12,8 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/android-arm64-release-qa' &&
-      github.event_name == 'push'
+      github.event_name == 'push' &&
+      github.event.before == 'aa518a68b3119e24b43d6c857f61ea89cbd6ac2c'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -150,3 +151,38 @@ jobs:
       - name: Remove confined APKs
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/signing-input"
+
+  draft-access:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/android-arm64-release-qa' &&
+      github.event_name == 'push' &&
+      github.event.before == 'd5c3a9834cc49989bc3e859448963ed830d2e8d7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check unauthenticated and read-only draft access without bytes or side effects
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          api=https://api.github.com
+          repo="$api/repos/VaibhavPandit-09/vaultor-kb"
+          public_status() {
+            curl --disable --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$1"
+          }
+          read_status() {
+            curl --disable --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer $GH_TOKEN" "$1"
+          }
+          test "$(public_status "$api/user")" = 401
+          test "$(public_status "$repo/releases/latest")" = 200
+          test "$(read_status "$repo/releases/latest")" = 200
+          anonymous=$(public_status "$repo/releases/482857233")
+          readonly=$(read_status "$repo/releases/482857233")
+          printf 'Draft 482857233 anonymous HTTP %s, job contents:read HTTP %s\n' "$anonymous" "$readonly"
+          test "$anonymous" = 404
+          [[ "$readonly" == 403 || "$readonly" == 404 ]]
