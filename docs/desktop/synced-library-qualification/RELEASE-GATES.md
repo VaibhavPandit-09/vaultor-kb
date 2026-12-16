@@ -4,6 +4,15 @@ Windows product checkpoint: `ffac0bf8992fb7089aacf13d7a2d34bcf4f7fb8d`. The isol
 
 The installed Windows fixture passed at QA checkout `11018f0f003d68db5ba148f99f1994f8c469fac7`. The unsigned installer SHA-256 was `a335b1b10c2968533f5012cdd0a1bd096ea5b023cc553abe8b6746cbd1b40292`. Hosted WebView2 exercised the visible Library setup, a simulated grant, folder Pull, offline body search and Save, normal Quit and restart, root outbox isolation, no write on reconnect or Pull, one explicit Sync, and unchanged sibling and control branch. [Installed Windows job](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49845617990/job/153590674550)
 
+The first installed [repository-picker job](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49852668644/job/153615936462)
+built source `5025cadb52b3a8b2f4e84ce5423ae9ce79b25694` and reached repository
+and branch selection. It timed out on the first folder state. The scoped test
+path plus SQLite's journal suffix can exceed the Windows legacy path limit.
+Controlled native-module coverage passed the same folder operation on Linux.
+The Windows cache now uses extended-length paths without changing the cache
+layout. The targeted installed retry tests that path and includes UI diagnostics.
+
+
 ## Android handoff
 
 Android release-mode package inspection and the synthetic conflict and restart workflow already passed on the isolated Android development line. Use the [shared folder API and invariants](../../architecture/SYNCED-LIBRARY.md#selected-folders-and-offline-search) to wire the existing native lease, editor and outbox to selected folders and offline search. Preserve Android's existing ABI and signing separation. Test restart with a queued folder edit, selecting a sibling or another branch, and syncing exactly one unchanged path. Existing Android evidence is for its pinned pre-folder builds. [Package gates](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49557165539) · [Synthetic conflict and restart](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49552965643)
@@ -16,7 +25,9 @@ Prepare exact installer/APK digests, private transfers, both running Library set
 
 ## Production configuration and release
 
-The complete native deployment pin gates ordinary builds. This checkpoint accepts public and private visibility under the same exact account, App, installation, repository IDs and write grant. Runtime setup still targets the single repository compiled into the build. The private qualification App pins cannot be compiled into a public production release. A general stable release needs a reviewed production app and a secure user-selected installation/repository binding on both clients. Authorization must still verify immutable IDs, exact repository selection and user push permission. Production provisioning and the live end-to-end path remain open.
+Windows now selects a public or private repository only from its GitHub App user grant. The native picker revalidates the exact account, installation, repository identifiers, owner, name and visibility before online access. App, account, installation and repository scopes keep separate caches and queues. See the [shared repository grant contract](REPOSITORY-GRANT-CONTRACT.md) for the cross-platform API and permission requirements.
+
+An approved production GitHub App registration still needs a public Client ID and numeric App ID. Ordinary Windows builds expect those identifiers only. The dedicated pinned qualification profile is separate from ordinary builds and the simulated transport. Never pair production registration with the existing private fixture. Android must finish parity independently. The retained private builds predate these changes, and no isolated interactive host pair is available through this task. Live authorization, real repository policy, and cross-device synchronization remain open.
 
 1. Integrate qualified Windows and Android source onto the current trunk through review, preserving changes shipped since the feature fork. Include keyboard-accessible folder selection and offline search on both platforms. Verify any managed collection and global search integration explicitly.
 2. Pass the private joint acceptance above on exact configured builds. Run production configuration and isolation checks with release-mode binaries. Verify the mock transport is absent and unconfigured builds do not expose the feature.

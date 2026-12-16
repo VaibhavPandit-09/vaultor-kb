@@ -38,7 +38,7 @@ pub struct NoteView {
 impl Notes {
     pub fn new(db: &Path, workspace: Uuid, repository: String) -> Result<Self, Error> {
         let workspace = workspace.to_string();
-        let connection = Connection::open(db)?;
+        let connection = open_cache(db)?;
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS desktop_sync_selection (
                 workspace TEXT NOT NULL, repository TEXT NOT NULL, branch TEXT NOT NULL,
@@ -63,7 +63,7 @@ impl Notes {
         if self.branch.as_ref() == Some(&branch) {
             return Ok(());
         }
-        let connection = Connection::open(&self.db)?;
+        let connection = open_cache(&self.db)?;
         let folder = selected_folder(&connection, &self.workspace, &self.repository, &branch)?;
         connection.execute(
             "INSERT INTO desktop_sync_selection VALUES (?1, ?2, ?3)
@@ -81,7 +81,7 @@ impl Notes {
         if self.folder == folder {
             return Ok(());
         }
-        let connection = Connection::open(&self.db)?;
+        let connection = open_cache(&self.db)?;
         if let Some(folder) = &folder {
             connection.execute(
                 "INSERT INTO desktop_sync_folders VALUES (?1, ?2, ?3, ?4)
@@ -106,7 +106,7 @@ impl Notes {
             let folder_id = Sha256::digest(folder.path().as_bytes());
             self.db.with_file_name(format!("synced-library-folder-{folder_id:x}.sqlite3"))
         });
-        Ok(Connection::open(path.as_deref().unwrap_or(&self.db))?)
+        open_cache(path.as_deref().unwrap_or(&self.db))
     }
 
     pub fn library<'a>(&self, db: &'a mut Connection) -> Result<Library<'a>, Error> {
@@ -216,6 +216,23 @@ impl Notes {
             conflict_review: opened.review.as_ref().map(|(receipt, _)| *receipt),
         }))
     }
+}
+
+#[cfg(windows)]
+fn open_cache(path: &Path) -> Result<Connection, Error> {
+    // SQLite appends journal and WAL suffixes. Resolve the existing parent
+    // to a Windows verbatim path, then use the locking long-path VFS.
+    let parent = std::fs::canonicalize(path.parent().ok_or(Error::InvalidPath)?)
+        .map_err(|_| Error::InvalidPath)?;
+    let absolute = parent.join(path.file_name().ok_or(Error::InvalidPath)?);
+    Ok(Connection::open_with_flags_and_vfs(
+        absolute, rusqlite::OpenFlags::default(), "win32-longpath",
+    )?)
+}
+
+#[cfg(not(windows))]
+fn open_cache(path: &Path) -> Result<Connection, Error> {
+    Ok(Connection::open(path)?)
 }
 
 fn selected_folder(connection: &Connection, workspace: &str, repository: &str, branch: &str) -> Result<Option<FolderScope>, Error> {
