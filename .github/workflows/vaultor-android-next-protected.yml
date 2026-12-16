@@ -211,6 +211,22 @@ jobs:
           import sys
 
           builder = Path("android-next/scripts/build-public-android-candidate.sh").read_text()
+          docker_build = "docker build --tag vaultor-android-candidate - <<'DOCKERFILE'"
+          apt_bootstrap = 'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \\'
+          assert builder.count(docker_build) == 1 and builder.count(apt_bootstrap) == 1
+          builder_context = '''tooling_context="$work/ubuntu-tooling"
+          mkdir -m 700 "$tooling_context"
+          install -m 644 /etc/ssl/certs/ca-certificates.crt "$tooling_context/ca-certificates.crt"
+          docker build --tag vaultor-android-candidate --file - "$tooling_context" <<'DOCKERFILE'
+          '''
+          snapshot_provisioning = r'''RUN --mount=type=bind,source=ca-certificates.crt,target=/tmp/vaultor-bootstrap-ca.crt,readonly \
+              sed -i 's|^URIs: .*$|URIs: https://snapshot.ubuntu.com/ubuntu/20261216T160000Z|' /etc/apt/sources.list.d/ubuntu.sources \
+              && grep -Fx 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' /etc/apt/sources.list.d/ubuntu.sources \
+              && apt-get -o Acquire::https::CAInfo=/tmp/vaultor-bootstrap-ca.crt -o APT::Update::Error-Mode=any update \
+              && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::CAInfo=/tmp/vaultor-bootstrap-ca.crt install -y --no-install-recommends \
+          '''
+          builder = builder.replace(docker_build, builder_context.rstrip("\n"))
+          builder = builder.replace(apt_bootstrap, snapshot_provisioning.rstrip("\n"))
           anchor = "bash mobile/android/gradlew --version\n"
           assert builder.count(anchor) == 1
           bootstrap = """mkdir -p "$GRADLE_USER_HOME/init.d"
