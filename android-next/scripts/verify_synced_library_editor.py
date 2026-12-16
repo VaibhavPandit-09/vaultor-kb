@@ -1,4 +1,5 @@
 """Drive the installed Library/editor against disposable GitHub replies and a real offline guest."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import time
 
 from verify_synced_fixture_process import PACKAGE, click, device, wait_for
 
-CACHE = "no_backup/github-library-fixture-cache.sqlite"
+CACHE = "no_backup/github-library-fixture-cache." + hashlib.sha256(b"Journal").hexdigest() + ".sqlite"
 REMOTE = "no_backup/github-library-fixture-remote.sqlite"
 FIRST_EDIT = "LibraryOfflineRestartFixture"
 SECOND_EDIT = "LibraryConflictingDraftFixture"
@@ -77,6 +78,30 @@ def select(label, branch):
     wait_for("text", f"Selected branch · {branch}")
 
 
+def enter(value):
+    device.tap(wait_for("class", "android.widget.EditText", enabled=True))
+    device.adb("shell", "input", "text", value)
+    if "mInputShown=true" in device.adb("shell", "dumpsys", "input_method"):
+        device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
+def journal():
+    click("Choose folder")
+    wait_for("text", "Use repository root")
+    enter("Journal")
+    click("Select folder")
+    wait_for("text", "Folder · Journal")
+
+
+def search(value):
+    enter(value)
+    click("Search offline")
+    wait_for("text", "Clear search · " + value)
+    wait_for("text", "Journal/plan.md", contains=True)
+    shown = [n.get("text", "") for n in device.read_screen().iter("node")]
+    assert not any(x in t for x in ("Journal-old", "control.md", "other.md") for t in shown)
+
+
 def edit(marker):
     device.tap(wait_for("class", "android.widget.EditText", enabled=True))
     device.adb("shell", "input", "text", marker)
@@ -100,17 +125,21 @@ def main(apk):
     open_library()
     connect()
     select("main (default)", "main")
+    journal()
     wait_for("text", "Pull this branch to cache its notes.")
+    assert not inspect(CACHE, "SELECT path FROM sync_library_notes")
     click("Pull branch")
     wait_for("text", "Branch pulled")
-    device.tap(wait_for("text", "plan.md", contains=True, enabled=True))
+    assert sorted(inspect(CACHE,"SELECT path FROM sync_library_notes")) == [("Journal/other.md",),("Journal/plan.md",)]
+    search("SyntheticJournalBody")
+    device.tap(wait_for("text", "Journal/plan.md", contains=True, enabled=True))
     wait_for("text", "Cached Markdown")
     assert remote()["main"]["revision"] == 1
     network(False)
     try:
         edit(FIRST_EDIT)
         pending = queued()
-        assert len(pending) == 1 and pending[0][1:4] == ("R_vaultor_disposable_notes", "main", "plan.md")
+        assert len(pending) == 1 and pending[0][1:4] == ("R_vaultor_disposable_notes", "main", "Journal/plan.md")
         assert FIRST_EDIT.encode() in pending[0][-1]
         before = device.adb("shell", "pidof", PACKAGE)
         assert before.isdigit()
@@ -120,7 +149,9 @@ def main(apk):
         after = device.adb("shell", "pidof", PACKAGE)
         assert after.isdigit() and after != before
         wait_for("text", "Selected branch · main")
-        device.tap(wait_for("text", "plan.md", contains=True, enabled=True))
+        wait_for("text", "Folder · Journal")
+        search(FIRST_EDIT)
+        device.tap(wait_for("text", "Journal/plan.md", contains=True, enabled=True))
         wait_for("text", FIRST_EDIT, contains=True)
         assert queued() == pending and remote()["main"]["revision"] == 1
     finally:
@@ -134,20 +165,30 @@ def main(apk):
     assert queued() == pending
     connect()
     assert remote()["main"]["revision"] == 1 and queued() == pending
+    click("Choose folder")
+    click("Use repository root")
+    wait_for("text", "Repository root")
+    wait_for("text", "Pull this branch to cache its notes.")
+    assert queued() == pending
+    journal()
     select("review", "review")
+    wait_for("text", "Repository root")
     click("Pull branch")
     wait_for("text", "Branch pulled")
     assert remote()["review"]["revision"] == 1 and queued() == pending
+    assert not inspect("no_backup/github-library-fixture-cache.sqlite","SELECT path FROM sync_library_notes WHERE path LIKE '.github/%'")
     select("main (default)", "main")
     click("Pull branch")
     wait_for("text", "Branch pulled")
     assert remote()["main"]["revision"] == 1 and queued() == pending
-    device.tap(wait_for("text", "plan.md", contains=True, enabled=True))
+    device.tap(wait_for("text", "Journal/plan.md", contains=True, enabled=True))
+    initial = remote()
     click("Sync note")
     wait_for("text", "Sync confirmed")
     first_confirmed = remote()
     assert first_confirmed["main"]["revision"] == 2
-    assert first_confirmed["main"]["notes"]["plan.md"].encode() == pending[0][-1]
+    assert [k for k,v in initial["main"]["notes"].items() if first_confirmed["main"]["notes"][k]!=v] == ["Journal/plan.md"]
+    assert first_confirmed["main"]["notes"]["Journal/plan.md"].encode() == pending[0][-1]
     assert first_confirmed["review"]["revision"] == 1 and not queued()
     print("Reconnect, selecting branches and Pull did not publish. Explicit Sync wrote only main.", flush=True)
 
@@ -165,7 +206,34 @@ def main(apk):
     wait_for("text", "Sync conflict. Review both versions.")
     assert queued() == conflicting and remote()["main"]["revision"] == 3
     assert remote()["review"] == first_confirmed["review"]
+    click("Simulate competing edit")
+    wait_for("text", "Competing fixture change saved")
+    click("Keep local version")
+    wait_for("text", "Review changed. Check both versions again.")
+    wait_for("text", "# Competing fixture edit 4", contains=True)
+    assert queued() == conflicting and remote()["main"]["revision"] == 4
+    click("Keep local version")
+    wait_for("text", "Local version queued. Sync to publish.")
+    assert queued()[0][-1] == conflicting[0][-1] and remote()["main"]["revision"] == 4
+    click("Sync note")
+    wait_for("text", "Sync confirmed")
+    assert not queued() and remote()["main"]["notes"]["Journal/plan.md"].encode() == conflicting[0][-1]
+    edit("DiscardWithConfirmation")
+    click("Simulate competing edit")
+    wait_for("text", "Competing fixture change saved")
+    click("Pull branch")
+    wait_for("text", "Remote note changed")
+    click("Use repository version")
+    click("Cancel")
+    assert queued() and remote()["main"]["revision"] == 6
+    click("Use repository version")
+    click("Discard local version")
+    wait_for("text", "Repository version accepted")
+    wait_for("text", "# Competing fixture edit 6", contains=True)
+    assert not queued() and remote()["main"]["revision"] == 6
     print(json.dumps({
+        "scoped_search_restart_and_control_exclusion": True,
+        "stale_review_blocked_and_both_choices_verified": True,
         "guest_default_network_removed_during_save_and_restart": True,
         "process_restart_pids": [int(before), int(after)],
         "disconnected_reattached_switched_branches_and_pulled_without_publication": True,
