@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### Library managed file menu label
+
+The Library three-dot and right-click menus label the managed file action Open file. Both routes share the existing file-opening logic. Focused renderer coverage checks matching actions and Escape focus return. No architecture change.
+
 ### Library type filter dropdown cue
 
 The compact resource type filter shows a down chevron using the existing popover. The Library interaction regression covers the missing cue, opening the filter, and Escape restoring focus. No architecture change.

@@ -1635,3 +1635,28 @@ it('shows a dropdown cue on the Library resource type filter and returns focus o
  expect(filter.getAttribute('aria-expanded')).toBe('false');
  expect(document.activeElement).toBe(filter);
 });
+
+it('labels a managed file consistently in both Library row menus and restores their focus',async()=>{
+ const file={...rows(1)[0],kind:'file',title:'Fixture PDF'};
+ setup();
+ const original=invoke.getMockImplementation()!;
+ invoke.mockImplementation(async r=>r.kind==='list'||r.kind==='search'?{items:[file],total:1,next:null}:original(r));
+ const row=await screen.findByRole('button',{name:'Fixture PDF'});
+ const more=screen.getByRole('button',{name:'Actions for Fixture PDF'});
+ let labels:string[]|undefined;
+ for(const opener of [more,row]){
+  opener.focus();
+  if(opener===more)fireEvent.click(opener);
+  else fireEvent.contextMenu(opener,{clientX:100,clientY:100});
+  const menu=await screen.findByRole('menu');
+  expect(within(menu).getByRole('menuitem',{name:'Open file'})).toBeTruthy();
+  expect(within(menu).getByRole('menuitem',{name:'Open external copy'})).toBeTruthy();
+  expect(within(menu).queryByRole('menuitem',{name:'Open note'})).toBeNull();
+  const visible=within(menu).getAllByRole('menuitem').map(action=>action.textContent??'');
+  if(labels)expect(visible).toEqual(labels);
+  labels=visible;
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(opener);
+ }
+});

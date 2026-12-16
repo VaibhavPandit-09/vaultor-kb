@@ -670,14 +670,15 @@ export default function NextApp() {
     const actions:ContextAction[]=[];
     const hasLinked=next.ids.some(resource=>resource.startsWith('linked:'));
     if(!inEditor&&!forced&&criteria.view==='trash'){showMenu(`${next.ids.length} trashed resources`,event,[{label:'Restore resources',run:()=>lifecycleChange(next.ids,'restore')},{label:'Permanently delete…',icon:Trash2,destructive:true,run:()=>lifecycleChange(next.ids,'purge')},{label:'Select this page',run:selection.all}],source);return;}
-    if(next.ids.length===1&&(forced?.file||page.items.find(item=>item.id===id)?.kind==='file'))actions.push({label:'Open external copy',run:()=>void run(async()=>{setNotice(await native('open',id));},false)},{label:'Reveal prepared copy',run:()=>void run(async()=>{setNotice(await native('reveal',id));},false)});
+    const isFile=forced?.file||page.items.find(item=>item.id===id)?.kind==='file';
+    if(next.ids.length===1&&isFile)actions.push({label:'Open external copy',run:()=>void run(async()=>{setNotice(await native('open',id));},false)},{label:'Reveal prepared copy',run:()=>void run(async()=>{setNotice(await native('reveal',id));},false)});
     const workspace=snapshot?.path;
     if(workspace&&next.ids.length<=16&&!hasLinked&&(forced?.file&&next.ids.length===1||next.ids.every(id=>page.items.some(row=>row.id===id&&row.kind==='file')))){
       actions.push({label:'Prepare Explorer drag…',run:()=>setDragExport({ids:next.ids,workspace})});
     }
     const renameId=renameTarget(next.ids);
     if(renameId)actions.push({label:'Rename…',hint:inEditor||forced?undefined:'F2',run:()=>renameResource(renameId)});
-    if(next.ids.length===1)actions.push({label:'Open note',icon:BookOpen,run:()=>openNote(id,false,true)},{label:'Open beside',icon:PanelRight,run:()=>openNote(id,true,true)});
+    if(next.ids.length===1)actions.push({label:isFile?'Open file':'Open note',icon:BookOpen,run:()=>openNote(id,false,true)},{label:'Open beside',icon:PanelRight,run:()=>openNote(id,true,true)});
     if(!hasLinked)actions.push({label:'Duplicate resources',hint:inEditor?undefined:'Ctrl+D',run:()=>duplicateResources(next.ids)});
     if(next.ids.length===1)actions.push({label:'Used in / links…',run:()=>void media<{id:string;title:string;kind:string}[]>({op:'summaries',ids:[id]}).then(([resource])=>{
       if(resource)setReferenceResource({id:resource.id,title:resource.title,type:resource.kind});
