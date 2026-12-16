@@ -27,7 +27,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -44,8 +44,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           if git symbolic-ref -q HEAD; then exit 1; fi
           test "$GITHUB_SHA" = "$CONTROL_SHA"
-          test "$(git rev-parse HEAD^)" = 2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805
-          printf 'Pinned product %s\n' "$(git rev-parse HEAD^)"
+          pin=2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805
+          git merge-base --is-ancestor "$pin" HEAD
+          test "$(git diff --name-only "$pin" HEAD)" = "$(printf '%s\n' .github/qualification/android-title-ime.py .github/workflows/android-022-ime-qualification.yml)"
+          printf 'Pinned product %s\n' "$pin"
           mkdir -p qualification
           {
             printf 'checkout_sha=%s\ncontrol_sha=%s\nworkflow_ref=%s\nrun_id=%s\nrun_attempt=%s\n' \
@@ -92,21 +94,21 @@ jobs:
           yes | sdkmanager --licenses > qualification/sdk-licenses.txt
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
-      - name: Build editor and x86_64 JNI
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+      - name: Build editor and ARM64 JNI
         run: |
           npm ci --prefix mobile --no-audit --no-fund
           ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
-          export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
-          export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
-          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release 2>&1 | tee qualification/jni-build.txt
-          install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android35-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
+          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target aarch64-linux-android --release 2>&1 | tee qualification/jni-build.txt
+          install -D next/vaultor-android-jni/target/aarch64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/arm64-v8a/libvaultor_android.so
       - name: Compile pinned code 44 and create an ephemeral same-signer pair
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}"
           rm -rf -- next/vaultor-android-jni/target
-          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorAndroidRelease=true             -PvaultorTestUpdateManifest=https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json :app:assembleRelease
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=arm64-v8a -PvaultorAndroidRelease=true             -PvaultorTestUpdateManifest=https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json :app:assembleRelease
           tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           work="$RUNNER_TEMP/title-ime"
           mkdir -m 700 "$work"
@@ -126,6 +128,7 @@ jobs:
             "$tools/apksigner" sign --ks "$keydir/key.p12" --ks-pass env:IME_DISPOSABLE_PASS               --v4-signing-enabled false --out "$work/code$variant.apk" "$input"
             "$tools/apksigner" verify --print-certs "$work/code$variant.apk" > "$work/cert$variant.txt"
             "$tools/aapt" dump badging "$work/code$variant.apk" | grep -F "package: name='com.vaultor.app.next' versionCode='$variant'"
+            "$tools/aapt" dump badging "$work/code$variant.apk" | grep -Fx "native-code: 'arm64-v8a'"
             sha256sum "$work/code$variant.apk"
           done
           grep 'certificate SHA-256 digest' "$work/cert43.txt" > "$work/expected-signer"
@@ -140,7 +143,21 @@ jobs:
           avdmanager create avd --name vaultor-ime --package "$ANDROID_IMAGE" <<< no
           emulator -avd vaultor-ime -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot             -accel on -gpu swiftshader_indirect -partition-size 4096 > qualification/emulator.txt 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          export VAULTOR_IME_EMULATOR_PID="$emulator_pid"
+          cleanup() {
+            status=$?
+            if (( status != 0 )); then
+              if ! kill -0 "$emulator_pid" 2>/dev/null; then
+                wait "$emulator_pid" || printf 'Emulator exit status %s\n' "$?"
+              fi
+              adb devices -l || true
+              tail -100 qualification/emulator.txt
+              cat /sys/fs/cgroup/memory.events 2>/dev/null || true
+              timeout 10 adb -s emulator-5554 logcat -b crash -d -t 100 || true
+            fi
+            kill "$emulator_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
           timeout 180 adb -s emulator-5554 wait-for-device
           timeout 180 bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb -s emulator-5554 shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so

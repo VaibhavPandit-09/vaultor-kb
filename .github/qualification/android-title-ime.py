@@ -1,9 +1,11 @@
 """A stock-shaped install-over and title/body keyboard journey against disposable data."""
+import os
 import re
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 PACKAGE = "com.vaultor.app.next"
 ACTIVITY = PACKAGE + "/com.vaultor.next.ui.MainActivity"
@@ -12,8 +14,30 @@ TITLE = "Keyboard fixture"
 BODY = "Body survives a blank title"
 
 
+class EmulatorExited(RuntimeError):
+    pass
+
+
+def assert_emulator_alive():
+    pid = int(os.environ["VAULTOR_IME_EMULATOR_PID"])
+    try:
+        os.kill(pid, 0)
+        if Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] == "Z":
+            raise ProcessLookupError(pid)
+    except (ProcessLookupError, FileNotFoundError) as failure:
+        raise EmulatorExited(f"Android emulator process {pid} exited during qualification") from failure
+
+
 def adb(*args, timeout=30):
-    return subprocess.check_output(["adb", "-s", "emulator-5554", *args], text=True, timeout=timeout)
+    assert_emulator_alive()
+    result = subprocess.run(["adb", "-s", "emulator-5554", *args],
+                            text=True, capture_output=True, timeout=timeout)
+    if result.returncode != 0:
+        print(f"ADB {args[:3]} exited {result.returncode}: {result.stderr.strip()[:500]}",
+              file=sys.stderr, flush=True)
+        assert_emulator_alive()
+        result.check_returncode()
+    return result.stdout
 
 
 def nodes():
@@ -54,15 +78,22 @@ def text_contains(value):
 
 
 def ime_ready(phase):
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + 35
     while time.monotonic() < deadline:
-        state = adb("shell", "dumpsys", "input_method")
-        if re.search(r"\bmInputShown=true\b", state) and PACKAGE in state:
-            print(f"IME visible for {phase}", flush=True)
-            return
-        time.sleep(.4)
-    raise AssertionError(f"IME never became visible for {phase}")
-
+        try:
+            if adb("get-state", timeout=4).strip() != "device":
+                time.sleep(.5)
+                continue
+            state = adb("shell", "dumpsys", "-t", "5", "input_method", timeout=8)
+            if re.search(r"\bmInputShown=true\b", state) and PACKAGE in state:
+                print(f"IME visible for {phase}", flush=True)
+                return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as failure:
+            if isinstance(failure, subprocess.TimeoutExpired):
+                print(f"ADB readiness probe timed out for {phase}", file=sys.stderr, flush=True)
+            assert_emulator_alive()
+        time.sleep(.5)
+    raise AssertionError(f"IME never became visible for {phase} within 35 seconds")
 
 def focus_title(value):
     wait("WebView ready", lambda n: n.get("class") == "android.webkit.WebView")
