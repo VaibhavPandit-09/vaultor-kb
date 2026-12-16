@@ -1,18 +1,18 @@
 # Review draft only. Intended for a separate product QA branch, never a release branch.
-name: Android pairing affordance QA
+name: Android Library Markdown import QA
 
 on:
   push:
-    branches: [codex/android-pairing-affordance]
+    branches: [codex/android-library-import]
 
 permissions:
   contents: read
 
 jobs:
-  android-pairing:
+  android-library-import:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
-      github.ref == 'refs/heads/codex/android-pairing-affordance'
+      github.ref == 'refs/heads/codex/android-library-import'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -128,7 +128,7 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          class='com.vaultor.next.UiRedesignR0R4Test#connections_recovers_from_rejected_pairing'
+          class='com.vaultor.next.LibraryMarkdownImportTest#libraryImportLaunchesDocumentPickerAndUsesItsResult'
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 \
             "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
           python3 - <<'PYTHON'
@@ -136,10 +136,10 @@ jobs:
           from xml.etree import ElementTree
           reports = Path("android-next/app/build/outputs/androidTest-results").rglob("TEST-*.xml")
           cases = [case for report in reports for case in ElementTree.parse(report).iter("testcase")]
-          assert len(cases) == 1, f"Expected one pairing test, found {len(cases)}"
+          assert len(cases) == 1, f"Expected one import test, found {len(cases)}"
           case = cases[0]
-          assert case.get("classname") == "com.vaultor.next.UiRedesignR0R4Test"
-          assert case.get("name") == "connections_recovers_from_rejected_pairing"
+          assert case.get("classname") == "com.vaultor.next.LibraryMarkdownImportTest"
+          assert case.get("name") == "libraryImportLaunchesDocumentPickerAndUsesItsResult"
           assert not any(case.find(result) is not None for result in ("skipped", "error", "failure"))
-          print("PASS Settings → Connections pending, rejected and fresh pairing requests")
+          print("PASS Library → Import Markdown, cancel and select")
           PYTHON
