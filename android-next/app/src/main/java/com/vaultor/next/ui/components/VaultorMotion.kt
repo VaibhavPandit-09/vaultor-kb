@@ -5,19 +5,25 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 
 @Immutable
 data class VaultorMotionConfig(
@@ -43,8 +49,9 @@ data class VaultorMotionConfig(
         if (reducedMotion) {
             EnterTransition.None togetherWith ExitTransition.None
         } else {
-            fadeIn(tween(160, easing = standardEasing)) togetherWith
-                fadeOut(tween(120, easing = accelerateExit))
+            (fadeIn(tween(210, easing = standardEasing)) +
+                slideInVertically(tween(210, easing = emphasizedDecelerate)) { it / 30 }) togetherWith
+                fadeOut(tween(140, easing = accelerateExit))
         }
 
     fun sharedAxisForwardTransform(): ContentTransform =
@@ -66,6 +73,18 @@ data class VaultorMotionConfig(
                 (fadeOut(tween(160, easing = accelerateExit)) +
                     slideOutHorizontally(tween(180, easing = accelerateExit)) { it / 16 })
         }
+}
+
+/** Moves only the incoming scene. In particular, a pooled editor is never drawn twice. */
+@Composable
+fun VaultorMotionConfig.sceneArrival(scene: Any, offset: Dp, enabled: Boolean = true): Modifier {
+    if (reducedMotion || !enabled) return Modifier
+    val progress = remember(scene) { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, forwardSpec()) }
+    return Modifier.graphicsLayer {
+        translationX = offset.toPx() * (1f - progress.value)
+        alpha = 0.78f + 0.22f * progress.value
+    }
 }
 
 @Composable

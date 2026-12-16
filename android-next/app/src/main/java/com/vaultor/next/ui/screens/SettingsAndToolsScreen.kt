@@ -1,5 +1,12 @@
 package com.vaultor.next.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +59,7 @@ import com.vaultor.next.gateway.WorkspaceDescriptor
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSettingsRow
 import com.vaultor.next.ui.components.VaultorSettingsSection
+import com.vaultor.next.ui.components.rememberVaultorMotionConfig
 import com.vaultor.next.ui.theme.LocalVaultorColors
 import com.vaultor.next.ui.theme.ThemeMode
 
@@ -89,6 +97,7 @@ fun SettingsAndToolsScreen(
     onOpenHelpAbout: () -> Unit,
 ) {
     val c = LocalVaultorColors.current
+    val motion = rememberVaultorMotionConfig(reducedMotionOverride)
 
     Column(
         modifier = Modifier
@@ -115,6 +124,7 @@ fun SettingsAndToolsScreen(
                                 previewBg = Color(0xFFF8FAFC),
                                 previewSurface = Color.White,
                                 previewAccent = Color(0xFF2563EB),
+                                reduceMotion = motion.reducedMotion,
                                 selected = theme == ThemeMode.Light,
                                 onClick = { onThemeChange(ThemeMode.Light) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_light"),
@@ -124,6 +134,7 @@ fun SettingsAndToolsScreen(
                                 previewBg = Color(0xFF101114),
                                 previewSurface = Color(0xFF16181D),
                                 previewAccent = Color(0xFF60A5FA),
+                                reduceMotion = motion.reducedMotion,
                                 selected = theme == ThemeMode.Dark,
                                 onClick = { onThemeChange(ThemeMode.Dark) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_dark"),
@@ -133,6 +144,7 @@ fun SettingsAndToolsScreen(
                                 previewBg = Color.Black,
                                 previewSurface = Color(0xFF0A0A0A),
                                 previewAccent = Color(0xFF60A5FA),
+                                reduceMotion = motion.reducedMotion,
                                 selected = theme == ThemeMode.OLED,
                                 onClick = { onThemeChange(ThemeMode.OLED) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_oled"),
@@ -274,6 +286,7 @@ private fun ThemeSwatchCard(
     previewSurface: Color,
     previewAccent: Color,
     selected: Boolean,
+    reduceMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -318,8 +331,15 @@ private fun ThemeSwatchCard(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (selected) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = c.accent, modifier = Modifier.size(15.dp))
+            Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = if (reduceMotion) EnterTransition.None else
+                        fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.6f),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(110)),
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = c.accent, modifier = Modifier.size(15.dp))
+                }
             }
             Text(
                 text = label,

@@ -109,6 +109,7 @@ import com.vaultor.next.storage.WorkspaceArchiveManager
 import com.vaultor.next.ui.components.StatusTone
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSheet
+import com.vaultor.next.ui.components.sceneArrival
 import com.vaultor.next.ui.components.rememberVaultorMotionConfig
 import com.vaultor.next.ui.screens.ActivityScreen
 import com.vaultor.next.ui.screens.BackupExportScreen
@@ -235,6 +236,7 @@ fun VaultorNextApp(
     var organizeTarget by remember { mutableStateOf<OpenNoteState?>(null) }
 
     var openNote by remember { mutableStateOf<OpenNoteState?>(null) }
+    var returningFromPhoneEditor by remember { mutableStateOf(false) }
     var openHighlightTarget by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
     var openOriginLabel by remember { mutableStateOf<String?>(null) }
 
@@ -532,140 +534,142 @@ fun VaultorNextApp(
         val activeOpen = openNote
 
         if (!isWideTwoPane && activeOpen != null) {
-            AnimatedContent(
-                targetState = activeOpen.id,
-                transitionSpec = { motionConfig.sharedAxisForwardTransform() },
-                label = "editor_single_pane",
-            ) { _ ->
-                NoteEditorScreen(
-                    note = activeOpen,
-                    workspaceId = activeWorkspace.id,
-                    workspaceName = activeWorkspace.name,
-                    isHostedWorkspace = activeWorkspace.isHosted,
-                    theme = theme,
-                    pool = webPool,
-                    appScope = appScope,
-                    collections = collections,
-                    tags = tags,
-                    libraryNotes = notes,
-                    haptics = haptics,
-                    originLabel = openOriginLabel,
-                    initialHighlightColor = prefs.lastHighlightColor,
-                    initialTextColor = prefs.lastTextColor,
-                    writingLiveDefault = writingLiveEnabled,
-                    writingModePref = writingMode,
-                    writingDialectPref = writingDialect,
-                    onPersistPreferencesColors = { hl, tc ->
-                        prefs.lastHighlightColor = hl
-                        prefs.lastTextColor = tc
-                    },
-                    onBack = {
-                        openNote = null
-                        openHighlightTarget = null
-                        openOriginLabel = null
-                        uiScope.launch {
-                            runCatching { reloadActiveWorkspaceData(filter) }
-                        }
-                    },
-                    onSave = { nid, rev, tok, seq, opId, ttl, doc ->
-                        withContext(Dispatchers.IO) {
-                            activeGateway().saveNote(nid, rev, tok, seq, opId, ttl, doc)
-                        }.also {
-                            pendingOps = offlineStore.listPending()
-                        }
-                    },
-                    onSavedSuccess = { _, _ ->
-                        highlightsRefreshNonce++
-                    },
-                    onOpenLinkedNote = { targetId -> openNoteById(targetId) },
-                    onTogglePin = { n ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setPinned(n.id, n.revision, !n.pinned) }
-                                openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+            Box(Modifier.fillMaxSize().then(motionConfig.sceneArrival(activeOpen.id, 28.dp))) {
+                key(activeOpen.id) {
+                    NoteEditorScreen(
+                        note = activeOpen,
+                        workspaceId = activeWorkspace.id,
+                        workspaceName = activeWorkspace.name,
+                        isHostedWorkspace = activeWorkspace.isHosted,
+                        theme = theme,
+                        pool = webPool,
+                        appScope = appScope,
+                        collections = collections,
+                        tags = tags,
+                        libraryNotes = notes,
+                        haptics = haptics,
+                        originLabel = openOriginLabel,
+                        initialHighlightColor = prefs.lastHighlightColor,
+                        initialTextColor = prefs.lastTextColor,
+                        writingLiveDefault = writingLiveEnabled,
+                        writingModePref = writingMode,
+                        writingDialectPref = writingDialect,
+                        onPersistPreferencesColors = { hl, tc ->
+                            prefs.lastHighlightColor = hl
+                            prefs.lastTextColor = tc
+                        },
+                        onBack = {
+                            returningFromPhoneEditor = true
+                            openNote = null
+                            openHighlightTarget = null
+                            openOriginLabel = null
+                            uiScope.launch {
+                                runCatching { reloadActiveWorkspaceData(filter) }
                             }
-                        }
-                    },
-                    onToggleMembership = { n, colId, member ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setMembership(n.id, n.revision, colId, member) }
-                                openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                        },
+                        onSave = { nid, rev, tok, seq, opId, ttl, doc ->
+                            withContext(Dispatchers.IO) {
+                                activeGateway().saveNote(nid, rev, tok, seq, opId, ttl, doc)
+                            }.also {
+                                pendingOps = offlineStore.listPending()
                             }
-                        }
-                    },
-                    onToggleTag = { n, tagId, assigned ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setTag(n.id, n.revision, tagId, assigned) }
-                                openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                        },
+                        onSavedSuccess = { _, _ ->
+                            highlightsRefreshNonce++
+                        },
+                        onOpenLinkedNote = { targetId -> openNoteById(targetId) },
+                        onTogglePin = { n ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setPinned(n.id, n.revision, !n.pinned) }
+                                    openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                                }
                             }
-                        }
-                    },
-                    onMoveToTrash = { n ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setTrashed(n.id, n.revision, true) }
-                                openNote = null
-                                openHighlightTarget = null
-                                openOriginLabel = null
-                                reloadActiveWorkspaceData(filter)
-                                haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
+                        },
+                        onToggleMembership = { n, colId, member ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setMembership(n.id, n.revision, colId, member) }
+                                    openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                                }
                             }
-                        }
-                    },
-                    onSaveCopy = { copyTitle, copyDoc ->
-                        withContext(Dispatchers.IO) {
-                            val copy = activeGateway().createNote(copyTitle, null)
-                            activeGateway().saveNote(
-                                copy.id,
-                                copy.revision,
-                                UUID.randomUUID().toString(),
-                                1L,
-                                UUID.randomUUID().toString(),
-                                copyTitle,
-                                copyDoc,
-                            )
-                            openNote = activeGateway().readNote(copy.id)
-                        }
-                    },
-                    onExportMarkdown = { n -> exportNoteToMarkdown(n.title, n.content) },
-                    onImportImage = { fname, bytes ->
-                        withContext(Dispatchers.IO) { activeGateway().importImage(fname, bytes) }
-                    },
-                    onReadMedia = { mediaId ->
-                        withContext(Dispatchers.IO) {
-                            activeGateway().readMedia(mediaId)
-                        }
-                    },
-                    onLoadWritingData = { nid ->
-                        withContext(Dispatchers.IO) { activeGateway().loadWritingData(nid) }
-                    },
-                    onAddDictionaryWord = { w ->
-                        withContext(Dispatchers.IO) { activeGateway().addDictionaryWord(w) }
-                    },
-                    onIgnoreLintHash = { nid, h ->
-                        withContext(Dispatchers.IO) { activeGateway().ignoreWritingHash(nid, h) }
-                    },
-                    onOpenFullHighlightsForNote = {
-                        openNote = null
-                        tab = AppTab.Highlights
-                    },
-                    onOpenConflictReview = {
-                        openNote = null
-                        pushRoute(AppRoute.OfflineSync)
-                    },
-                    initialHighlightId = openHighlightTarget?.first,
-                    initialBlockPath = openHighlightTarget?.second,
-                    initialOccurrenceIdx = openHighlightTarget?.third ?: 0,
-                    showBackButton = true,
-                )
+                        },
+                        onToggleTag = { n, tagId, assigned ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setTag(n.id, n.revision, tagId, assigned) }
+                                    openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                                }
+                            }
+                        },
+                        onMoveToTrash = { n ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setTrashed(n.id, n.revision, true) }
+                                    openNote = null
+                                    openHighlightTarget = null
+                                    openOriginLabel = null
+                                    reloadActiveWorkspaceData(filter)
+                                    haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
+                                }
+                            }
+                        },
+                        onSaveCopy = { copyTitle, copyDoc ->
+                            withContext(Dispatchers.IO) {
+                                val copy = activeGateway().createNote(copyTitle, null)
+                                activeGateway().saveNote(
+                                    copy.id,
+                                    copy.revision,
+                                    UUID.randomUUID().toString(),
+                                    1L,
+                                    UUID.randomUUID().toString(),
+                                    copyTitle,
+                                    copyDoc,
+                                )
+                                openNote = activeGateway().readNote(copy.id)
+                            }
+                        },
+                        onExportMarkdown = { n -> exportNoteToMarkdown(n.title, n.content) },
+                        onImportImage = { fname, bytes ->
+                            withContext(Dispatchers.IO) { activeGateway().importImage(fname, bytes) }
+                        },
+                        onReadMedia = { mediaId ->
+                            withContext(Dispatchers.IO) {
+                                activeGateway().readMedia(mediaId)
+                            }
+                        },
+                        onLoadWritingData = { nid ->
+                            withContext(Dispatchers.IO) { activeGateway().loadWritingData(nid) }
+                        },
+                        onAddDictionaryWord = { w ->
+                            withContext(Dispatchers.IO) { activeGateway().addDictionaryWord(w) }
+                        },
+                        onIgnoreLintHash = { nid, h ->
+                            withContext(Dispatchers.IO) { activeGateway().ignoreWritingHash(nid, h) }
+                        },
+                        onOpenFullHighlightsForNote = {
+                            openNote = null
+                            tab = AppTab.Highlights
+                        },
+                        onOpenConflictReview = {
+                            openNote = null
+                            pushRoute(AppRoute.OfflineSync)
+                        },
+                        initialHighlightId = openHighlightTarget?.first,
+                        initialBlockPath = openHighlightTarget?.second,
+                        initialOccurrenceIdx = openHighlightTarget?.third ?: 0,
+                        showBackButton = true,
+                    )
+                }
             }
             return@BoxWithConstraints
         }
 
         AnimatedContent(
             targetState = currentRoute,
+            modifier = motionConfig.sceneArrival(
+                "phone editor return", (-22).dp, enabled = !isWideTwoPane && returningFromPhoneEditor,
+            ),
             transitionSpec = {
                 if (targetState == AppRoute.RootTabs && initialState == AppRoute.RootTabs) {
                     motionConfig.tabContentTransform()
@@ -1352,7 +1356,10 @@ fun VaultorNextApp(
 
                         if (isWideTwoPane && activeOpen != null) {
                             VerticalDivider(color = c.divider, thickness = 0.75.dp)
-                            Box(Modifier.weight(0.55f).fillMaxHeight()) {
+                            Box(
+                                Modifier.weight(0.55f).fillMaxHeight()
+                                    .then(motionConfig.sceneArrival(activeOpen.id, 20.dp)),
+                            ) {
                                 key(activeOpen.id) {
                                     NoteEditorScreen(
                                         note = activeOpen,
