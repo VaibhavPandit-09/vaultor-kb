@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-synced-library' && github.event.before == '3bb18514c3d06b02d0ce3b2649e590cd028c2469' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-synced-library' && github.event.before == 'c59823f07cdde15e3db6dda1b0a269e83c310e8a' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
@@ -29,7 +29,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected disposable hosted execution' }
-          $pin = '5025cadb52b3a8b2f4e84ce5423ae9ce79b25694'
+          $pin = '3a6e36dad75f01284756797b50f556b90c6348ec'
           git diff --exit-code $pin HEAD -- . ':(exclude).github/workflows/windows-synced-library-grants-qualification.yml' ':(exclude)docs/desktop/synced-library-qualification/installed-repository-grants.mjs'
           if ($LASTEXITCODE -ne 0) { throw 'Qualified product bytes differ from the exact source' }
           npm.cmd ci --prefix frontend
@@ -64,12 +64,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $pin = '5025cadb52b3a8b2f4e84ce5423ae9ce79b25694'
+          $pin = '3a6e36dad75f01284756797b50f556b90c6348ec'
           $installer = @(Get-ChildItem -LiteralPath 'next/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
           if ($installer.Count -ne 1 -or (Test-Path ($installer[0].FullName + '.sig')) -or
               (Get-AuthenticodeSignature -LiteralPath $installer[0].FullName).Status -ne 'NotSigned') { throw 'Expected one unsigned NSIS installer' }
           $sha = (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $fixture = Join-Path $env:RUNNER_TEMP ('vaultor-sync-' + [guid]::NewGuid())
+          $fixture = Join-Path $env:RUNNER_TEMP ('vaultor-sync-long-path-qualification-' + [guid]::NewGuid())
           New-Item -ItemType Directory -Path $fixture | Out-Null
           $target = Join-Path $fixture 'install'
           Write-Output "Source $pin, unsigned installer SHA-256 $sha"

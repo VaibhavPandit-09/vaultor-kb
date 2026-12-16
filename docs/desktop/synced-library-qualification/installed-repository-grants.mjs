@@ -178,8 +178,21 @@ async function typeInto(id, text) {
 
 async function chooseFolder() {
   await typeInto('next-sync-folder',folder);
+  await evaluate(`(()=>{ window.__fixtureFolderSubmit = false;
+    document.querySelector('[aria-label="Select repository folder"]')
+      ?.addEventListener('submit', () => { window.__fixtureFolderSubmit = true; }, {once:true});
+  })()`);
   await tap(button('Use folder'),'Verify the selected directory');
-  await status('Folder: '+folder);
+  try {
+    await status('Folder: '+folder);
+  } catch (error) {
+    const UI = await evaluate(`JSON.stringify({submitted:window.__fixtureFolderSubmit,
+      status:document.querySelector('.next-sync-fixture-status')?.textContent,
+      alert:document.querySelector('.next-sync-fixture [role="alert"]')?.textContent})`);
+    assert(!credentialPattern.test(UI), 'credential material appeared in folder diagnostics');
+    console.error('Folder setup diagnostics: '+UI);
+    throw error;
+  }
 }
 
 async function search(query) {
@@ -254,6 +267,10 @@ async function checkPublicView() {
   assert(!credentialPattern.test(renderedState), 'credential material appeared in DOM or renderer storage');
   return view;
 }
+
+const folderCacheLength = join(nativeRoot, '0'.repeat(64), 'synced-library-folder-' + '0'.repeat(64) + '.sqlite3').length;
+assert(folderCacheLength > 260, 'fixture must exercise an extended-length SQLite cache path');
+console.log(JSON.stringify({folderCacheLength, rollbackJournalLength:folderCacheLength+'-journal'.length}));
 
 const editor = () => evaluate("document.querySelector('#next-sync-markdown').value");
 
@@ -352,7 +369,7 @@ try {
   assert(!credentialInLogs,'credential material appeared in native or WebView2 logs');
   console.log(JSON.stringify({sourceCommit,installerSha256,unconfiguredHidden:true,folder:folder,
     verifiedRepositoryChoice:true,forgedAndStaleChoicesRefused:true,revokedWriteRefused:true,
-    siblingsExcluded:true,offlineBodySearch:true,draftRecovered:true,rootOutboxIsolated:true,
+    folderCacheLength,siblingsExcluded:true,offlineBodySearch:true,draftRecovered:true,rootOutboxIsolated:true,
     reconnectAndPullDidNotWrite:true,exactSingleWrite:true,otherBranchIntact:true,credentialsAbsent:true}));
 
 } finally {
