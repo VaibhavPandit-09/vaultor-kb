@@ -74,7 +74,7 @@ jobs:
 
           package = "com.vaultor.app.next"
           activity = f"{package}/com.vaultor.next.ui.MainActivity"
-          title = "Live update preservation fixture"
+          title = "Note 1 Live update preservation fixture"
           system = {"com.android.settings", "com.google.android.packageinstaller",
                     "com.android.packageinstaller", "com.google.android.permissioncontroller",
                     "com.android.permissioncontroller"}
@@ -126,11 +126,24 @@ jobs:
           version(43)
           launch_library()
           state("content-desc", "New note", click=True)
+          state("class", "android.webkit.WebView")
+          state("text", "Saved on device")
           state("text", "Note 1", click=True, widget="android.widget.EditText")
+          deadline = time.monotonic() + 35
+          while time.monotonic() < deadline:
+              try:
+                  focused = any(n.get("package") == package and n.get("class") == "android.widget.EditText"
+                                and n.get("focused") == "true" for n in read_ui())
+                  ime = adb("shell", "dumpsys", "-t", "5", "input_method", timeout=8)
+                  if focused and package in ime and re.search(r"\bmInputShown=true\b", ime):
+                      break
+              except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                  pass
+              time.sleep(.5)
+          else:
+              raise SystemExit("Stock title field and keyboard did not become ready")
           adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-          for _ in "Note 1":
-              adb("shell", "input", "keyevent", "KEYCODE_DEL")
-          adb("shell", "input", "text", title.replace(" ", "%s"))
+          adb("shell", "input", "text", title.removeprefix("Note 1").replace(" ", "%s"))
           state("text", title, widget="android.widget.EditText")
           state("text", "Saved on device")
           launch_library()
