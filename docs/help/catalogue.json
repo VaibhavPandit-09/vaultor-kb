@@ -2238,6 +2238,7 @@
       "limitations": [
         "Windows Next workspaces are separate from Electron. Compatible Electron ZIP versions 1–8 have documented scope and evidence limits. Original Electron databases and linked ZIP versions 9–10 require the original application.",
         "Draft protection follows a debounced SQLite receipt; unsent edits are not crash durable.",
+        "Configured Android builds offer GitHub Synced Library from a local workspace. Save works offline and Sync publishes one reviewed note.",
         "Android alpha.29 can pair with a compatible Next engineering host. QR, nearby discovery and manual CA-pinned pairing require owner approval and a workspace grant. Real Wi-Fi and physical-device acceptance are pending.",
         "Next browser access requires trusted HTTPS and an owner grant. Workspace administration remains local.",
         "Vaultor Next intentionally omits destructive in-place workspace replacement. Restore as New Workspace and reviewed Merge are available. Full formatted PDF fidelity remains limited.",

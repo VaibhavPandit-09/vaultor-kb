@@ -121,6 +121,11 @@ import com.vaultor.next.ui.screens.HighlightsScreen
 import com.vaultor.next.ui.screens.HomeScreen
 import com.vaultor.next.ui.screens.HostConnectScreen
 import com.vaultor.next.ui.screens.LibraryScreen
+import com.vaultor.next.BuildConfig
+import com.vaultor.next.ui.screens.SyncedLibraryFixtureScreen
+import com.vaultor.next.ui.screens.GitHubAuthorizationFixtureScreen
+import com.vaultor.next.nativebridge.VaultorRust
+import com.vaultor.next.ui.screens.GitHubSetupScreen
 import com.vaultor.next.ui.screens.LinkedMarkdownScreen
 import com.vaultor.next.ui.screens.NoteEditorScreen
 import com.vaultor.next.ui.screens.OfflineSyncScreen
@@ -154,6 +159,13 @@ sealed interface AppRoute {
     data class ConflictReview(val op: PendingSyncOp) : AppRoute
     data object AndroidHost : AppRoute
     data object WritingSettings : AppRoute
+    data class SyncedLibraryFixture(
+        val workspaceId: String,
+        val workspaceUuid: String,
+        val mockGithub: Boolean,
+    ) : AppRoute
+    data class GitHubAuthorizationFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
+    data class GitHubSetup(val workspaceId: String, val lease: Long, val disposable: Boolean) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -820,6 +832,30 @@ fun VaultorNextApp(
                     onBack = { popRoute() },
                 )
 
+                is AppRoute.SyncedLibraryFixture -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.workspaceUuid) {
+                            SyncedLibraryFixtureScreen(route.workspaceUuid, route.mockGithub, onBack = { popRoute() })
+                        }
+                    }
+                }
+
+                is AppRoute.GitHubAuthorizationFixture -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.workspaceUuid) {
+                            GitHubAuthorizationFixtureScreen(route.workspaceUuid, onBack = { popRoute() })
+                        }
+                    }
+                }
+
+                is AppRoute.GitHubSetup -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.lease, route.disposable) {
+                            GitHubSetupScreen(route.lease, route.disposable, onBack = { popRoute() })
+                        }
+                    }
+                }
+
                 is AppRoute.LinkedMarkdown -> LinkedMarkdownScreen(
                     linkedStore = linkedStore,
                     onPickMarkdownFile = onLaunchLinkedMarkdownPicker,
@@ -1031,6 +1067,50 @@ fun VaultorNextApp(
                                                             leadingIcon = { Icon(Icons.Default.UploadFile, null) },
                                                             onClick = { libOverflowOpen = false; importMarkdown() },
                                                         )
+                                                    }
+                                                    val syncedFixture = BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE
+                                                    val syncedLive = remember {
+                                                        runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false)
+                                                    }
+                                                    if (workspaceReady && !activeWorkspace.isHosted && (syncedLive || syncedFixture)) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("GitHub Synced Library") },
+                                                            onClick = {
+                                                                libOverflowOpen = false
+                                                                val workspaceId = activeWorkspace.id
+                                                                localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
+                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixture))
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                                    if (BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE && workspaceReady && !activeWorkspace.isHosted) {
+                                                        for ((title, mockGithub) in listOf(
+                                                            "Synced Library fixture" to false,
+                                                            "Synced Library GitHub fixture" to true,
+                                                        )) {
+                                                            DropdownMenuItem(
+                                                                text = { Text(title) },
+                                                                onClick = {
+                                                                    libOverflowOpen = false
+                                                                    val workspaceId = activeWorkspace.id
+                                                                    localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                        pushRoute(AppRoute.SyncedLibraryFixture(workspaceId, uuid, mockGithub))
+                                                                    }
+                                                                },
+                                                            )
+                                                        }
+                                                        DropdownMenuItem(
+                                                            text = { Text("Synced Library GitHub authorization") },
+                                                            onClick = {
+                                                                libOverflowOpen = false
+                                                                val workspaceId = activeWorkspace.id
+                                                                localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                    pushRoute(AppRoute.GitHubAuthorizationFixture(workspaceId, uuid))
+                                                                }
+                                                            },
+                                                        )
+
                                                     }
                                                     DropdownMenuItem(
                                                         text = { Text("Linked Markdown files") },

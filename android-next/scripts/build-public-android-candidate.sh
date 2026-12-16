@@ -2,6 +2,11 @@
 # Run on the hosted runner, before injecting any production credentials.
 set -euo pipefail
 : "${RUNNER_TEMP:?}" "${ANDROID_SDK_ROOT:?}" "${JAVA_HOME:?}"
+# Only the two public deployment identifiers enter the no-credentials build.
+: "${VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID:?public GitHub App client ID required}"
+: "${VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID:?numeric GitHub App ID required}"
+[[ $VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID =~ ^[a-zA-Z0-9._-]{1,128}$ ]]
+[[ $VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID =~ ^[1-9][0-9]{0,17}$ ]]
 source_sha=${1:?exact source SHA}
 out=${2:?private host output directory}
 [[ $source_sha =~ ^[a-f0-9]{40}$ ]]
@@ -29,6 +34,7 @@ rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
 cargo_home=${CARGO_HOME:-$HOME/.cargo}
 mkdir "$work/output"
 docker run --rm -i --cap-drop ALL --security-opt no-new-privileges \
+    --env VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID --env VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID \
     --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$work/source.tar,dst=/source.tar,readonly" \
     --mount "type=bind,src=$work/output,dst=/output" \
@@ -54,10 +60,10 @@ ndk_bin="$ANDROID_SDK_ROOT/ndk/27.1.12297006/toolchains/llvm/prebuilt/linux-x86_
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android35-clang"
 export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
 export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
-cargo +1.99.1 build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target aarch64-linux-android --release
+cargo +1.99.1 build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target aarch64-linux-android --release --features github-sync
 install -D next/vaultor-android-jni/target/aarch64-linux-android/release/libvaultor_android.so \
     android-next/app/src/main/jniLibs/arm64-v8a/libvaultor_android.so
-bash mobile/android/gradlew -p android-next --no-daemon -PabiFilters=arm64-v8a -PvaultorAndroidRelease=true \
+bash mobile/android/gradlew -p android-next --no-daemon -PabiFilters=arm64-v8a -PvaultorAndroidRelease=true -PvaultorSyncedLibraryFixture=false \
     -PvaultorTestUpdateManifest=https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json \
     :app:assembleRelease
 install -m 600 android-next/app/build/outputs/apk/release/app-release-unsigned.apk /output/unsigned.apk
@@ -67,6 +73,20 @@ candidate="$work/output/unsigned.apk"
 test -f "$candidate" && test ! -L "$candidate"
 test "$(stat -c %h "$candidate")" = 1
 test "$(stat -c %s "$candidate")" -le 268435456
+# Ensure the release JNI, rather than a stub or qualification provider, was packaged.
+python3 - "$candidate" <<'CHECK'
+from zipfile import ZipFile
+import os, sys
+with ZipFile(sys.argv[1]) as apk:
+    native = apk.read("lib/arm64-v8a/libvaultor_android.so")
+    for required in (os.environ["VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"].encode(),
+                     b"nativeGitHubSetupAvailable", b"selected-repository-v1", b"createCommitOnBranch"):
+        if required not in native:
+            sys.exit("Missing release GitHub configuration or provider")
+    for denied in (b"nativeGitHubSetupFixture", b"nativeSyncedFixture", b"nativeGitHubAuthorizationFixture"):
+        if denied in native:
+            sys.exit("Unexpected qualification export")
+CHECK
 install -m 600 "$candidate" "$out/unsigned.apk"
 printf '%s\n' "$source_sha" > "$out/source-sha.txt"
 sha256sum "$out/unsigned.apk" | cut -d ' ' -f 1 > "$out/unsigned-sha256.txt"

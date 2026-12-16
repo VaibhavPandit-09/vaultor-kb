@@ -1732,3 +1732,7 @@ The Android-only release build option assembles version 0.2.0, versionCode 42 an
 ### 2026-12-16 — Android Next 0.2.2 editor candidate
 
 Android retains a cleared title in the active field through save replies while continuing to save the note body. Publication still requires a nonempty stored title, so Library and reopening can display the existing Untitled note fallback. Literal titles and the shared schema retain their existing behavior. Motion uses a single incoming editor, and the app observes Android’s animation scale while open. Theme colors change together for contrast. Android Help topics and feature availability are unchanged. The isolated Android job checks intermediate scene positions, the two reduced-motion settings, and stale title replies before protected ARM64 staging.
+
+### Android 0.2.3 development candidate
+
+Android 0.2.2 gains the Synced Library local-workspace entry, repository-scoped native grants and offline Markdown editor from 8caab66b. The canonical unsigned ARM64 builder accepts only the two public App variables for GitHub configuration. See [Android delivery requirements](android/ANDROID.md#android-023-candidate).
