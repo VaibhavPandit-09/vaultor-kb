@@ -1,0 +1,104 @@
+name: Windows updater page qualification
+on:
+  push:
+    branches: [codex/windows-updater-page]
+    paths: [.github/workflows/windows-updater-page-qualification.yml]
+permissions:
+  contents: read
+jobs:
+  disposable-webview:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Capture stock 0.32.8 before the redesign
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+            throw 'Expected disposable hosted Windows without signing credentials'
+          }
+          $pin = 'ceb72de6bacafc4620965ae89ad82b6e940242b7'
+          $sha = 'd5e6e6e213f623086ea99c01bc03e32924049905aeaea06d1704d0ef246fd18d'
+          $name = 'Vaultor-Next-0.32.8-windows-x64-setup.exe'
+          $stock = Join-Path $env:RUNNER_TEMP 'updater-stock'
+          New-Item -ItemType Directory -Path $stock | Out-Null
+          Invoke-WebRequest "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.8/$name" -OutFile "$stock/first.exe"
+          @{version='0.32.8';tag='v0.32.8';installer=$name;sha256=$sha;sourceCommit=$pin} |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM "$stock/windows-release-source.json"
+          $env:VAULTOR_UPDATER_CAPTURE = Join-Path $env:RUNNER_TEMP 'updater-synthetic-screenshots'
+          node next/scripts/qualify-windows.mjs fresh $stock $sha 0.32.8 $pin
+          if ($LASTEXITCODE -ne 0) { throw 'Stock Settings capture failed' }
+          $profile = Join-Path $env:APPDATA 'com.vaultor.next'
+          if (!(Test-Path -LiteralPath "$profile/Workspace/vaultor-next.json") -or
+              (Test-Path -LiteralPath "$env:LOCALAPPDATA/Vaultor Next/vaultor-next.exe")) {
+            throw 'Stock test profile cleanup preconditions failed'
+          }
+          Remove-Item -LiteralPath $profile -Recurse
+      - name: Build disposable HTTPS updater fixture and qualify installed Settings
+        shell: pwsh
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $product = '3eee68c52b87de8ebe3b9f4e23b4d854e28b6e96'
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or (git rev-parse HEAD^).Trim() -cne $product) {
+            throw 'Candidate source mismatch'
+          }
+          $actual = @(git diff --name-only $product HEAD)
+          $expected = @('.github/workflows/windows-updater-page-qualification.yml','next/scripts/qualify-updater-page.mjs','next/scripts/qualify-windows.mjs')
+          if (Compare-Object $actual $expected) { throw 'Unexpected candidate tree changes' }
+          Write-Output "Product source $product; qualification checkout $env:GITHUB_SHA"
+          $fixture = Join-Path $env:RUNNER_TEMP 'updater-disposable'
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $openssl = Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
+          & $openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' -keyout "$fixture/loopback.key" -out "$fixture/loopback.crt" 2>"$fixture/cert.log"
+          if ($LASTEXITCODE -ne 0) { throw 'Disposable loopback certificate generation failed' }
+          $env:VAULTOR_FIXTURE_LEAF = Get-Content -LiteralPath "$fixture/loopback.crt" -Raw
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend install failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE -ne 0) { throw 'Next install failed' }
+          $cli = 'next/node_modules/@tauri-apps/cli/tauri.js'
+          $key = Join-Path $fixture 'disposable-updater.key'
+          $overlay = 'next/src-tauri/windows-updater-page-fixture.json'
+          try {
+            node $cli signer generate --ci -w $key *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable updater key generation failed' }
+            $config = Get-Content -LiteralPath 'next/src-tauri/tauri.windows-release.conf.json' -Raw | ConvertFrom-Json -AsHashtable
+            $config.plugins.updater.pubkey = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
+            $config.bundle.createUpdaterArtifacts = $false
+            $config.version = '0.28.0'
+            $config | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8NoBOM -LiteralPath $overlay
+            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-updater-page-fixture.json -Qualification
+            $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.28.0_x64-setup.exe'
+            Copy-Item -LiteralPath $installer -Destination "$fixture/first.exe"
+            Copy-Item -LiteralPath $installer -Destination "$fixture/second.exe"
+            node $cli signer sign --private-key-path $key --app-version 0.28.1 "$fixture/second.exe" *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Disposable payload signing failed' }
+            Write-Output "Disposable installer SHA-256: $((Get-FileHash -LiteralPath $installer).Hash.ToLowerInvariant())"
+          } finally {
+            Remove-Item -LiteralPath $key,"$key.pub",$overlay -ErrorAction SilentlyContinue
+            Remove-Item Env:VAULTOR_FIXTURE_LEAF -ErrorAction SilentlyContinue
+          }
+          $env:VAULTOR_UPDATER_CAPTURE = Join-Path $env:RUNNER_TEMP 'updater-synthetic-screenshots'
+          node next/scripts/qualify-windows.mjs fresh $fixture
+          if ($LASTEXITCODE -ne 0) { throw 'Installed updater page qualification failed' }
+      - name: Retain only synthetic Settings screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-updater-page-synthetic
+          path: ${{ runner.temp }}/updater-synthetic-screenshots/*.png
+          retention-days: 7
+          if-no-files-found: ignore

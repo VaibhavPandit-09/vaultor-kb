@@ -375,11 +375,13 @@ function installedPids() {
 let payloadCase = 'tampered';
 let installerRequests = 0;
 let feedNotes;
+let rangeRequests = 0;
+const updaterCapture = process.env.VAULTOR_UPDATER_CAPTURE;
 if (!expectedInstallerHash) {
   const nextPayload = await readFile(join(dir,'second.exe'));
   const nextSig = (await readFile(join(dir,'second.exe.sig'),'utf8')).trim();
-  const untrustedSig = (await readFile(join(dir,'untrusted.sig'),'utf8')).trim();
-  assert.notEqual(untrustedSig,nextSig);
+  const untrustedSig = updaterCapture ? null : (await readFile(join(dir,'untrusted.sig'),'utf8')).trim();
+  if (!updaterCapture) assert.notEqual(untrustedSig,nextSig);
   delete process.env.VAULTOR_QUALIFICATION_UPDATE_PORT;
   const withoutFeed = await attach(exe);
   await assert.rejects(()=>withoutFeed.invoke('check_next_update'), /requires a loopback feed port/);
@@ -400,6 +402,29 @@ if (!expectedInstallerHash) {
       }));
     } else if(req.url === '/second.exe') {
       installerRequests++;
+      if (req.headers.range) rangeRequests++;
+      if (updaterCapture) {
+        const stall = payloadCase === 'stallAlways' || (payloadCase === 'stallRecover' && installerRequests === 1);
+        const slow = payloadCase === 'throttled' || payloadCase === 'unknown' || payloadCase === 'stallRecover';
+        if (stall || slow) {
+          res.writeHead(200, payloadCase === 'unknown' ? {} : {'Content-Length':nextPayload.length});
+          res.flushHeaders();
+          if (stall) {
+            res.write(nextPayload.subarray(0,512));
+          } else {
+            let offset = 0;
+            const chunkSize = Math.ceil(nextPayload.length / 24);
+            const timer = setInterval(() => {
+              const end = Math.min(offset + chunkSize,nextPayload.length);
+              res.write(nextPayload.subarray(offset,end));
+              offset = end;
+              if (offset === nextPayload.length) res.end();
+            },220);
+            res.once('close',()=>clearInterval(timer));
+          }
+          return;
+        }
+      }
       if (payloadCase === 'interrupted' || (payloadCase === 'recovering' && installerRequests === 1)) {
         res.writeHead(200, {'Content-Length':nextPayload.length, Connection:'close'});
         res.end(nextPayload.subarray(0, 512));
@@ -569,6 +594,23 @@ async function uninstallNext() {
   },'uninstaller removed the application, shortcut and registration');
   assert(await exists(join(workspacePath,'vaultor-next.json')));
 }
+if (updaterCapture) {
+  const {qualifyUpdaterPage} = await import('./qualify-updater-page.mjs');
+  await qualifyUpdaterPage({app,eventually,directory:updaterCapture,fixture:expectedInstallerHash?null:{
+    setCase(kind) {
+      payloadCase = kind;
+      installerRequests = 0;
+      rangeRequests = 0;
+      feedNotes = 'Synthetic target release notes';
+    },
+    requests:()=>installerRequests,
+    rangeRequests:()=>rangeRequests,
+  }});
+  await quitNext();
+  await uninstallNext();
+  process.exit(0);
+}
+
 async function verifyInstalledNotes() {
   const repo = fileURLToPath(new URL('../..', import.meta.url));
   const proposedBody = execFileSync('git', ['show', sourceCommit+':docs/desktop/releases/v'+expectedVersion+'.md'], {cwd:repo});
