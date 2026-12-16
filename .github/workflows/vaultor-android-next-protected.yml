@@ -50,10 +50,10 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF_TYPE" = branch
           test "$GITHUB_REF" = refs/heads/release/android-next
-          expected_source='a794a216bded299df7873870b00e0d5d0c970d72'
+          expected_source='2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805'
           expected_digest='b91515d943a26bbed48ae13055cc611f195943670de6b24f68cf1d58fe288988'
-          approved_draft='484671729'
-          approved_notes='3805aea3e21e85956eb67cc365997205881d94ab31347511304f6f44ed4658c4'
+          approved_draft='484789171'
+          approved_notes='89ca1dcd33da9fc0d5731715ab4fe4c2a196b3bbde987d058520bac16cca67fe'
           [[ "$approved_draft" =~ ^[1-9][0-9]*$ && "$approved_notes" =~ ^[a-f0-9]{64}$ ]]
           run_id='49486986013'
           job_id='152344029322'
@@ -92,21 +92,27 @@ jobs:
           gh api "$api/actions/runs/49769461212" |
             jq -e '.head_sha == "615ec76d2a04a4916ddfe03f5f3d296d069410bd"
               and .head_branch == "codex/android-arm64-release-qa" and .conclusion == "success"' >/dev/null
-          gh api "$api/actions/runs/49783152413" |
-            jq -e '.head_sha == "670eb5b111676821d8876bbe6267bf551e4736e0"
-              and .head_branch == "codex/android-0.2.1-qa" and .conclusion == "success"' >/dev/null
-          gh api "$api/actions/jobs/153371319672" |
-            jq -e '.run_id == 49783152413 and .name == "qualify" and .conclusion == "success"
+          gh api "$api/actions/runs/49797729217" |
+            jq -e '.head_sha == "2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805"
+              and .event == "push" and .head_branch == "codex/android-editor-title-motion"
+              and .path == ".github/workflows/android-editor-title-motion.yml"
+              and .status == "completed" and .conclusion == "success"' >/dev/null
+          gh api "$api/actions/jobs/153421505444" |
+            jq -e '.run_id == 49797729217 and .name == "qualify" and .conclusion == "success"
               and any(.steps[]; .name == "Run focused Android tests on an ephemeral emulator" and .conclusion == "success")' >/dev/null
-          gh api "$api/actions/jobs/153371893019" |
-            jq -e '.run_id == 49783318063 and .name == "draft-access" and .conclusion == "success"' >/dev/null
           test "$(gh api "$api/releases/latest" --jq .tag_name)" = v0.32.7
           curl_status() {
             curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
           }
-          test "$(curl_status https://api.github.com/user)" = 401
-          test "$(curl_status "https://api.github.com/$api/releases/$approved_draft")" = 404
+          anonymous_identity=$(curl_status https://api.github.com/user)
+          anonymous_draft=$(curl_status "https://api.github.com/$api/releases/$approved_draft")
+          read_control=$(curl_status -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/releases/latest")
           readonly_status=$(curl_status -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/releases/$approved_draft")
+          printf 'Held draft %s: identity HTTP %s, anonymous HTTP %s, contents:read control HTTP %s, contents:read draft HTTP %s\n' \
+            "$approved_draft" "$anonymous_identity" "$anonymous_draft" "$read_control" "$readonly_status"
+          test "$anonymous_identity" = 401
+          test "$anonymous_draft" = 404
+          test "$read_control" = 200
           [[ "$readonly_status" == 403 || "$readonly_status" == 404 ]]
           printf 'source=%s\ndraft_id=%s\nnotes_digest=%s\n' \
             "$expected_source" "$approved_draft" "$approved_notes" >> "$GITHUB_OUTPUT"
@@ -187,7 +193,7 @@ jobs:
           [[ "$APPROVED_DRAFT_ID" =~ ^[1-9][0-9]*$ && "$APPROVED_NOTES_SHA256" =~ ^[a-f0-9]{64}$ ]]
           draft=$(gh api "repos/VaibhavPandit-09/vaultor-kb/releases/$APPROVED_DRAFT_ID")
           jq -e --argjson id "$APPROVED_DRAFT_ID" --arg source "$SOURCE_SHA" '
-            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.1"
+            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.2"
             and .target_commitish==$source and (.assets|length)==0
           ' <<<"$draft" >/dev/null
           notes=$(jq -jr '.body // ""' <<<"$draft" | sha256sum)
@@ -235,7 +241,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
-          test "$SOURCE_SHA" = a794a216bded299df7873870b00e0d5d0c970d72
+          test "$SOURCE_SHA" = 2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805
           umask 077
           out="$RUNNER_TEMP/signing-input"
           apk="$out/unsigned.apk"
@@ -340,7 +346,7 @@ jobs:
           test "$actual" = "$VAULTOR_ANDROID_SIGNER_SHA256"
           "$sdk/zipalign" -c -P 16 4 "$signer/candidate.apk"
           package=$("$sdk/aapt" dump badging "$signer/candidate.apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='43' versionName='0[.]2[.]1'( |$)" <<< "$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='44' versionName='0[.]2[.]2'( |$)" <<< "$package"
           grep -Fx "sdkVersion:'36'" <<< "$package"
           grep -Fx "native-code: 'arm64-v8a'" <<< "$package"
           if grep -Fq application-debuggable <<< "$package"; then exit 1; fi
@@ -351,7 +357,7 @@ jobs:
 
           printf 'Verified Android signer=%s source=%s unsigned_sha256=%s signed_sha256=%s\n' \
             "$actual" "$VAULTOR_ANDROID_PINNED_SOURCE_SHA" "$VAULTOR_ANDROID_UNSIGNED_SHA256" "${signed%% *}"
-      - name: Upgrade stock code42 to the exact production-signed code43
+      - name: Upgrade stock code43 to the exact production-signed code44
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           out="$RUNNER_TEMP/signing-input"
@@ -373,11 +379,11 @@ jobs:
           adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          baseline="$scratch/stock-0.2.0.apk"
+          baseline="$scratch/stock-0.2.1.apk"
           curl --disable --fail --silent --location --max-time 120 \
-            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.0/vaultor-android-next.apk \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.1/vaultor-android-next.apk \
             -o "$baseline" 2>/dev/null
-          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = 4acae6eb3992e6465494afe961ced53372652a3801e2a5625fe5bc4ab71fa670
+          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = 8c0fbec60f4794e36effe98ba428db556f657dd9434f07ea36d33c1f463dd6a0
           sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           certificate() {
             "$sdk/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p'
@@ -400,7 +406,7 @@ jobs:
           def adb(*args, timeout=25):
               return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
 
-          def node(attribute, value, *, clickable=False, widget=None):
+          def node(attribute, value, *, clickable=False, widget=None, focused=False):
               until = time.monotonic() + 70
               while time.monotonic() < until:
                   try:
@@ -410,6 +416,8 @@ jobs:
                           if item.get(attribute) != value or item.get("package") != package:
                               continue
                           if widget and item.get("class") != widget:
+                              continue
+                          if focused and item.get("focused") != "true":
                               continue
                           if clickable:
                               bounds = [int(x) for x in re.findall(r"\d+", item.get("bounds", ""))]
@@ -432,7 +440,7 @@ jobs:
               print(adb("shell", "am", "start", "-W", "-n", activity).strip())
               node("content-desc", "Library options")
 
-          version(42)
+          version(43)
           launch_library()
           node("content-desc", "New note", clickable=True)
           node("text", "Note 1", clickable=True, widget="android.widget.EditText")
@@ -444,17 +452,28 @@ jobs:
           node("text", "Saved on device")
           launch_library()
           node("text", title)
-          print("PASS stock code42 saved and reopened the dummy note before upgrade", flush=True)
+          print("PASS stock code43 saved and reopened the dummy note before upgrade", flush=True)
 
           adb("shell", "am", "force-stop", package)
           install = adb("install", "--no-incremental", "-r", sys.argv[1], timeout=120)
           if "Success" not in install:
               raise SystemExit("Android Package Installer did not complete the in-place update")
-          version(43)
+          version(44)
           launch_library()
           node("text", title, clickable=True)
           node("text", title, widget="android.widget.EditText")
-          print("PASS Android Package Installer upgraded code42 to exact signed code43 and the saved note reopened")
+          print("PASS Android Package Installer upgraded code43 to exact signed code44 and the saved note reopened")
+          node("text", title, clickable=True, widget="android.widget.EditText")
+          adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+          for _ in title:
+              adb("shell", "input", "keyevent", "KEYCODE_DEL")
+          node("text", "Saved on device")
+          node("text", "", widget="android.widget.EditText", focused=True)
+          node("content-desc", "Back", clickable=True)
+          node("content-desc", "Library options")
+          node("text", "Highlights", clickable=True)
+          node("content-desc", "Choose highlight grouping")
+          print("PASS exact signed code44 kept the cleared title focused and completed Back and tab navigation")
           JOURNEY
           adb uninstall com.vaultor.app.next
       - name: Stage exact verified bytes as a held Android draft
@@ -473,7 +492,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF_TYPE" = branch
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$SOURCE_SHA" = a794a216bded299df7873870b00e0d5d0c970d72
+          test "$SOURCE_SHA" = 2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805
           [[ "$EXPECTED_SIGNER" =~ ^[a-f0-9]{64}$ ]]
           out="$RUNNER_TEMP/signing-input"
           apk="$out/verified.apk"
@@ -489,13 +508,13 @@ jobs:
           test "$actual" = "$EXPECTED_SIGNER"
           "$sdk/zipalign" -c -P 16 4 "$apk"
           package=$("$sdk/aapt" dump badging "$apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='43' versionName='0[.]2[.]1'( |$)" <<<"$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='44' versionName='0[.]2[.]2'( |$)" <<<"$package"
           grep -Fx "sdkVersion:'36'" <<<"$package"
           grep -Fx "native-code: 'arm64-v8a'" <<<"$package"
           if grep -Fq application-debuggable <<<"$package"; then exit 1; fi
 
           api='repos/VaibhavPandit-09/vaultor-kb'
-          tag='android-next-v0.2.1'
+          tag='android-next-v0.2.2'
           name='vaultor-android-next.apk'
           latest=$(gh api "$api/releases/latest" --jq .id)
           [[ "$latest" =~ ^[1-9][0-9]*$ ]]
