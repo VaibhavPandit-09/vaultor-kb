@@ -104,13 +104,28 @@ def select(label, branch):
     wait_for("text", f"Selected branch · {branch}")
 
 
+def keyboard_shown():
+    # dumpsys can return 255 during IME transitions. Repeat only the read,
+    # never typing or Back, and refuse to guess when the state is unknown.
+    for attempt in range(5):
+        try:
+            report = device.adb("shell", "dumpsys", "-t", "10", "input_method")
+        except subprocess.SubprocessError:
+            report = ""
+        state = re.search(r"\bmInputShown=(true|false)\b", report)
+        if state:
+            return state[1] == "true"
+        time.sleep(0.5 * (attempt + 1))
+    raise AssertionError("Android did not report keyboard visibility")
+
+
 def enter(value):
     device.tap(wait_for("class", "android.widget.EditText", enabled=True))
     time.sleep(0.7)
     device.adb("shell", "input", "text", value)
     field = wait_for("class", "android.widget.EditText", enabled=True)
     assert field.get("text") == value, (field.get("text"), value)
-    if "mInputShown=true" in device.adb("shell", "dumpsys", "input_method"):
+    if keyboard_shown():
         device.adb("shell", "input", "keyevent", "KEYCODE_BACK")
         time.sleep(0.7)
 
