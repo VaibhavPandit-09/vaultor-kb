@@ -101,7 +101,7 @@
  assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
  assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
  assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
-@@ -789,5 +826,49 @@
+@@ -789,5 +826,57 @@
  assert.equal(sha(await readFile(backup)),sha(independentBytes));
  assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
  await quitNext();
@@ -125,13 +125,21 @@
 +  // A synthetic higher-version offer has a damaged signature and must never be staged.
 +  await writeFile(join(dir,'invalid-signature'),'fixture');
 +  await eventually(() => clickButton('Check for updates'), 'check with invalid signature');
-+  await eventually(() => app.evaluate(`(() => {
++  const preview = await eventually(() => app.evaluate(`(() => {
 +    const panel = document.querySelector('section[aria-label="Windows updates"]');
-+    return panel?.querySelector('.next-update-versions')?.textContent === 'Installed 0.32.9Available 0.32.10' &&
-+      panel.querySelector('[aria-label="Release notes for 0.32.10"]')?.textContent.includes('Notes for this version are unavailable here.') &&
-+      [...panel.querySelectorAll('button')].some(b=>b.textContent.trim()==='Download update' && b.getAttribute('aria-disabled')!=='true') &&
-+      !panel.innerText.includes('Update and restart');
-+  })()`), 'separate download control and version-mismatched notes withheld');
++    if (!panel?.querySelector('.next-update-versions') && !panel?.querySelector('[role=status]')?.textContent) return null;
++    return {
++      versions:[...panel.querySelectorAll('.next-update-versions > span')].map(s=>s.textContent.trim()),
++      fallback:panel.querySelector('[aria-label="Release notes for 0.32.10"] p')?.textContent,
++      buttons:[...panel.querySelectorAll('button')].map(b=>[b.textContent.trim(), b.disabled || b.getAttribute('aria-disabled')==='true']),
++      status:panel.querySelector('[role=status]')?.textContent,
++    };
++  })()`).then(v=>v && (v.versions.length || v.status?.includes('failed')) && v), 'separate download control');
++  console.log(JSON.stringify(preview));
++  assert.deepEqual(preview.versions,['Installed 0.32.9','Available 0.32.10']);
++  assert.equal(preview.fallback,'Notes for this version are unavailable here.');
++  assert(preview.buttons.some(([label,disabled])=>label==='Download update' && !disabled));
++  assert(!preview.buttons.some(([label])=>label==='Update and restart'));
 +  assert(await clickButton('Download update'));
 +  await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && document.body.innerText.includes('Do not run this installer') && !document.body.innerText.includes('Update and restart') && !document.body.innerText.includes('official GitHub Releases')"), 'candidate signature refusal');
 +  await assert.rejects(()=>app.invoke('install_next_update',{version:'0.32.10'}), /verify the installer first/);
