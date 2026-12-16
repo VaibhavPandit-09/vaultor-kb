@@ -331,22 +331,27 @@ private fun ThemeSwatchCard(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
-                AnimatedVisibility(
-                    visible = selected,
-                    enter = if (reduceMotion) EnterTransition.None else
-                        fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.6f),
-                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(110)),
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = c.accent, modifier = Modifier.size(15.dp))
-                }
-            }
+            ThemeSelectionCheck(selected, reduceMotion, c.accent)
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) c.onAccentContainer else c.primaryText,
             )
+        }
+    }
+}
+
+@Composable
+private fun ThemeSelectionCheck(selected: Boolean, reduceMotion: Boolean, tint: Color) {
+    Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = if (reduceMotion) EnterTransition.None else
+                fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.6f),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(110)),
+        ) {
+            Icon(Icons.Default.Check, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
         }
     }
 }
