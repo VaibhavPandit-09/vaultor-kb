@@ -262,9 +262,23 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-highlight-result span{grid-column:1;order:1}
 .next-highlight-result small{grid-column:2;order:2}
 
-.next-installation-controls { display:grid; gap:8px; min-width:0; }
-.next-installation-controls > button { justify-self:start; }
-.next-settings-action.library-button {
+.next-settings-full-row { padding-block:8px 14px; border-bottom:1px solid var(--border-subtle); }
+.next-installation-controls { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.next-installation-controls > [role="status"]:empty { block-size:0; margin-block-start:-8px; }
+.next-update-actions, .next-update-versions, .next-update-transfer { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+.next-update-actions .next-settings-action { white-space:normal; }
+.next-update-offer { min-width:0; border-top:1px solid var(--border-subtle); padding-top:8px; }
+.next-update-offer h4 { font-weight:600; margin-bottom:4px; }
+.next-update-notes { white-space:pre-wrap; }
+.next-update-secondary { color:var(--text-secondary); font-size:.875em; }
+.next-update-offer .next-update-secondary { margin-top:6px; }
+.next-update-transfer { font-variant-numeric:tabular-nums; }
+.next-update-transfer progress { flex-basis:100%; inline-size:100%; accent-color:var(--primary); }
+.next-installation-controls button[aria-disabled="true"] { opacity:.65; cursor:default; }
+@media (prefers-reduced-motion: reduce) {
+  .next-update-transfer progress:indeterminate { display:none; }
+}
+.next-settings-action.library-button:not(.library-button-primary) {
   border-color:color-mix(in srgb,var(--text-secondary) 65%,var(--surface-2));
 }
 .next-settings-disclosure > summary {

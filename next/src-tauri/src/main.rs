@@ -908,7 +908,9 @@ fn main() {
             #[cfg(windows)]
             windows_update::next_update_info,
             #[cfg(windows)]
-            windows_update::stage_next_update,
+            windows_update::check_next_update,
+            #[cfg(windows)]
+            windows_update::download_next_update,
             #[cfg(windows)]
             windows_update::install_next_update,
             selected_image,

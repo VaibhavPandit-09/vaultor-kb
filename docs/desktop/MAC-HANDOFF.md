@@ -175,3 +175,7 @@ For an authorized Mac companion, resolve the final Windows v0.32.7 tag. In a dis
 ### Windows update recovery / 0.32.8
 
 For an authorized Mac companion, resolve the final Windows v0.32.8 tag and follow the Apple Silicon procedure above. Confirm that the Windows updater and installer fallback remain unavailable on macOS. Check offline What’s New, saved notes, drafts and linked originals in a disposable profile. Mac packaging, signing and updater trust require separate qualification.
+
+### Windows updater controls / 0.32.9
+
+For a separately authorized Mac companion, resolve the final Windows v0.32.9 tag and follow the Apple Silicon procedure above. Verify the Windows download controls and installer fallback stay hidden on macOS. The Windows updater trust applies only to Windows.
