@@ -13,7 +13,7 @@ jobs:
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/android-arm64-release-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'aa518a68b3119e24b43d6c857f61ea89cbd6ac2c'
+      github.event.before == '8c83af8e7629c53a4f33e3c543c338b737f0e30a'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -53,6 +53,10 @@ jobs:
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' "ndk;$NDK_VERSION"
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+      - name: Check Google’s pinned Android Gradle plugin endpoint
+        run: |
+          curl --disable --fail --silent --show-error --retry 2 --max-time 30 --output /dev/null \
+            https://dl.google.com/dl/android/maven2/com/android/application/com.android.application.gradle.plugin/9.2.1/com.android.application.gradle.plugin-9.2.1.pom
       - name: Build confined unsigned input once
         env:
           SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
