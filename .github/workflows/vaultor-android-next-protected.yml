@@ -100,7 +100,7 @@ jobs:
           gh api "$api/actions/jobs/153421505444" |
             jq -e '.run_id == 49797729217 and .name == "qualify" and .conclusion == "success"
               and any(.steps[]; .name == "Run focused Android tests on an ephemeral emulator" and .conclusion == "success")' >/dev/null
-          test "$(gh api "$api/releases/latest" --jq .tag_name)" = v0.32.7
+          test "$(gh api "$api/releases/latest" --jq .tag_name)" = v0.32.8
           curl_status() {
             curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
           }
