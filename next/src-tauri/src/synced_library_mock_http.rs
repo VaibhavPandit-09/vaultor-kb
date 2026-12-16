@@ -1,7 +1,7 @@
 //! Disposable GraphQL responder. It never opens a socket or accepts a credential.
 use super::{
     object_digest, tree_digest, Entry, GraphqlHttp, HttpError, HttpResponse, BLOB, COMMIT, HEAD,
-    PLAIN_FILE, SETUP, TREE,
+    DIRECTORY, PLAIN_FILE, SETUP, TREE,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -220,17 +220,23 @@ impl GraphqlHttp for MockHttp {
             }}}), max_response);
         }
         let remote = read(&self.db, &self.workspace, self.branch)?;
-        let entries: Vec<_> = remote
-            .notes
-            .iter()
-            .map(|(name, text)| Entry {
-                name: name.clone(),
-                name_raw: STANDARD.encode(name),
-                mode: PLAIN_FILE,
-                oid: object_digest("blob", text.as_bytes()),
-            })
-            .collect();
-        let tree = tree_digest(&entries).map_err(|_| HttpError::Interrupted)?;
+        let mut pending = BTreeMap::from([(String::new(), Vec::new())]);
+        let mut blobs = BTreeMap::new();
+        for (path, text) in &remote.notes {
+            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+            let oid = object_digest("blob", text.as_bytes());
+            blobs.insert(oid.clone(), text);
+            pending.entry(parent.into()).or_default().push(mock_entry(name, PLAIN_FILE, oid));
+        }
+        let mut trees = BTreeMap::new();
+        let tree = loop {
+            let (directory, entries) = pending.pop_last().ok_or(HttpError::Interrupted)?;
+            let oid = tree_digest(&entries).map_err(|_| HttpError::Interrupted)?;
+            trees.insert(oid.clone(), entries);
+            if directory.is_empty() { break oid; }
+            let (parent, name) = directory.rsplit_once('/').unwrap_or(("", &directory));
+            pending.entry(parent.into()).or_default().push(mock_entry(name, DIRECTORY, oid));
+        };
         let mut node =
             json!({"id":MOCK_REPO_ID, "visibility":"PRIVATE", "viewerPermission":"WRITE"});
         match query {
@@ -240,22 +246,19 @@ impl GraphqlHttp for MockHttp {
                 node["branch"] = json!({"id":self.branch.node(), "name":self.branch.name(), "prefix":"refs/heads/",
                     "target":{"oid":revision(self.branch,remote.revision),"tree":{"oid":tree}}});
             }
-            TREE if variables["oid"].as_str() == Some(&tree) => {
-                let children: Vec<_> = entries.iter().skip(usize::from(remote.incomplete_snapshot)).map(|entry| json!({
+            TREE => {
+                let oid = variables["oid"].as_str().ok_or(HttpError::Interrupted)?;
+                let Some(entries) = trees.get(oid) else { return graphql_error("NOT_FOUND") };
+                let redact = remote.incomplete_snapshot && oid == tree;
+                let children: Vec<_> = entries.iter().skip(usize::from(redact)).map(|entry| json!({
                     "name":entry.name, "nameRaw":entry.name_raw, "mode":entry.mode, "oid":entry.oid
                 })).collect();
-                node["object"] = json!({"oid":tree,"entries":children});
+                node["object"] = json!({"oid":oid,"entries":children});
             }
             BLOB => {
-                let Some(entry) = entries
-                    .iter()
-                    .find(|entry| variables["oid"].as_str() == Some(&entry.oid))
-                else {
-                    return graphql_error("NOT_FOUND");
-                };
-                let text = &remote.notes[&entry.name];
-                node["object"] =
-                    json!({"oid":entry.oid,"byteSize":text.len(),"isTruncated":false,"text":text});
+                let oid = variables["oid"].as_str().ok_or(HttpError::Interrupted)?;
+                let Some(text) = blobs.get(oid) else { return graphql_error("NOT_FOUND") };
+                node["object"] = json!({"oid":oid,"byteSize":text.len(),"isTruncated":false,"text":text});
             }
             _ => return graphql_error("NOT_FOUND"),
         }
@@ -265,6 +268,10 @@ impl GraphqlHttp for MockHttp {
         }
         Ok(response)
     }
+}
+
+fn mock_entry(name: &str, mode: u32, oid: String) -> Entry {
+    Entry { name: name.into(), name_raw: STANDARD.encode(name), mode, oid }
 }
 
 fn revision(branch: Branch, revision: u64) -> String {

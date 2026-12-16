@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vaultor_next::{
     desktop_sync_notes::{Notes, NoteView},
-    synced_library::{Error as LocalError, Provider, Repository, SyncError, SyncStatus},
+    synced_library::{Error as LocalError, FolderScope, Provider, Repository, SyncError, SyncStatus},
     synced_library_auth::{Authorization, Clock, Error, Http, Operation, Reply, Time, Trust, View, windows::{WindowsHttp, WindowsVault}},
     synced_library_github::{Error as GithubError, Github, GraphqlHttp, HttpError, HttpResponse, SetupCatalog, WindowsGithubHttp},
 };
@@ -110,6 +110,8 @@ pub enum Request {
     Disconnect,
     ListBranches,
     SelectBranch { branch: String },
+    SelectFolder { path: Option<String> },
+    Search { query: String },
     OpenNote { path: String },
     Save { session: Uuid, markdown: String },
     PullBranch { branch: String },
@@ -124,6 +126,8 @@ pub enum Request {
 pub struct Response {
     authorization: View,
     branch: Option<String>,
+    folder: Option<String>,
+    matches: Option<Vec<String>>,
     catalog: Option<SetupCatalog>,
     paths: Vec<String>,
     note: Option<NoteView>,
@@ -169,6 +173,7 @@ impl Session {
 
     pub fn execute(&mut self, request: Request, handle: Option<Uuid>) -> Result<Response, String> {
         let mut catalog = None;
+        let mut matches = None;
         let mut reload = false;
         let mut feedback = None;
         match request {
@@ -224,6 +229,21 @@ impl Session {
                 }
                 catalog = Some(verified);
             }
+            Request::SelectFolder { path } => {
+                let branch = self.notes.branch.clone().ok_or("Choose a branch first.")?;
+                let folder = path.as_deref().map(FolderScope::parse).transpose()
+                    .map_err(|_| "Enter a valid repository-relative folder path, such as Notes/Journal.")?;
+                self.authorized(handle, |network, token, repo, workspace| {
+                    let transport = network.open(token, workspace, Some(&branch)).map_err(provider_error)?;
+                    let scope = Repository { provider: "github".into(), id: repo.into(), branch: branch.clone() };
+                    let mut provider = Github::new(transport, repo.into(), branch)
+                        .map_err(provider_error)?.in_folder(folder.clone());
+                    provider.head(&scope).map_err(provider_error)?;
+                    provider.verify_folder().map_err(provider_error)
+                })?;
+                self.notes.select_folder(folder).map_err(local)?;
+            }
+            Request::Search { query } => matches = Some(self.notes.search(&query).map_err(local)?),
             Request::OpenNote { path } => self.notes.open(path).map_err(local)?,
             Request::Save { session, markdown } => self.notes.save(session, &markdown).map_err(local)?,
             Request::Resolve { session, review, keep_local } => {
@@ -252,6 +272,7 @@ impl Session {
         }
         Ok(Response {
             authorization: self.auth.view(&self.clock), branch: self.notes.branch.clone(), catalog,
+            folder: self.notes.folder.as_ref().map(|folder| folder.path().into()), matches,
             paths: self.notes.paths().map_err(local)?, note: self.notes.view(reload).map_err(local)?,
             feedback, simulation: self.network.simulated(),
         })
@@ -262,12 +283,13 @@ impl Session {
         let mut db = self.notes.connection().map_err(local)?;
         let mut library = self.notes.library(&mut db).map_err(local)?;
         let expected = self.notes.repository.clone();
+        let folder = self.notes.folder.clone();
         self.authorized(handle, |network, token, repo, workspace| {
             if repo != expected {
                 return Err("The repository grant changed. Your local edits are still available.".into());
             }
             let transport = network.open(token, workspace, Some(&branch)).map_err(provider_error)?;
-            let mut github = Github::new(transport, repo.into(), branch).map_err(provider_error)?;
+            let mut github = Github::new(transport, repo.into(), branch).map_err(provider_error)?.in_folder(folder);
             let result = if let Some(path) = path {
                 library.sync_once(&mut github, path)
             } else {
@@ -308,6 +330,7 @@ fn provider_error(error: GithubError) -> String {
     match error {
         GithubError::InvalidResponse => "Could not verify a complete repository snapshot. Your cached notes and saved local edits are still available.",
         GithubError::MissingBranch => "The selected branch is no longer available.",
+        GithubError::MissingFolder => "That directory is missing from the selected branch.",
         GithubError::Limit | GithubError::UnsafePath | GithubError::UnsupportedObject => "This repository contains content Synced Library cannot safely read. Your cache has been retained.",
         _ => "GitHub access is unavailable. Your local edits remain on this device.",
     }.into()
@@ -317,7 +340,7 @@ fn message(error: Error) -> String {
     match error {
         Error::StaleHandle => "Connect GitHub again before an online operation.",
         Error::Storage => "The Windows credential store is unavailable.",
-        Error::Denied | Error::WrongScope => "GitHub did not grant access to the configured private repository.",
+        Error::Denied | Error::WrongScope => "GitHub did not grant access to the configured repository.",
         _ => "GitHub authorization could not complete. Try again.",
     }.into()
 }

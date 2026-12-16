@@ -1,6 +1,6 @@
 //! GitHub protocol adapter for the shared offline Synced Library.
 
-use crate::synced_library::{Provider, Publish, Repository, SnapshotNote};
+use crate::synced_library::{FolderScope, Provider, Publish, Repository, SnapshotNote};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -55,6 +55,7 @@ pub enum Error {
     WrongScope,
     AccessDenied,
     MissingBranch,
+    MissingFolder,
     Unavailable,
     InvalidResponse,
     UnsupportedObject,
@@ -87,6 +88,7 @@ pub enum HttpError {
 pub struct SetupCatalog {
     pub account: String,
     pub repository: String,
+    pub visibility: String,
     pub default_branch: Option<String>,
     pub branches: Vec<String>,
 }
@@ -114,6 +116,7 @@ pub struct Github<T> {
     repository_id: String,
     branch: String,
     head: Option<Branch>,
+    folder: Option<FolderScope>,
 }
 
 #[derive(Deserialize)]
@@ -183,7 +186,20 @@ impl<T: GraphqlHttp> Github<T> {
             repository_id,
             branch,
             head: None,
+            folder: None,
         })
+    }
+
+    pub fn in_folder(mut self, folder: Option<FolderScope>) -> Self {
+        self.folder = folder;
+        self.head = None;
+        self
+    }
+
+    /// Verify the chosen folder against the already pinned head without fetching any note.
+    pub fn verify_folder(&mut self) -> Result<(), Error> {
+        let root = self.head.as_ref().ok_or(Error::WrongScope)?.target.tree.oid.clone();
+        self.folder_tree(root)?.ok_or(Error::MissingFolder).map(|_| ())
     }
 
     /// Use only inside the native authorization callback. No writes or outbox changes.
@@ -200,12 +216,13 @@ impl<T: GraphqlHttp> Github<T> {
             provider.verify_repository(repo)?;
             let account = label(&data["viewer"]["login"])?;
             let repository = label(&repo["nameWithOwner"])?;
+            let visibility = label(&repo["visibility"])?;
             let default = match repo.get("defaultBranchRef") {
                 Some(Value::Null) => None,
                 Some(branch) => Some(branch_name(&branch["name"])?),
                 None => return Err(Error::InvalidResponse),
             };
-            let page_identity = (account, repository, default);
+            let page_identity = (account, repository, default, visibility);
             if identity.as_ref().is_some_and(|first| first != &page_identity) {
                 return Err(Error::InvalidResponse);
             }
@@ -224,11 +241,11 @@ impl<T: GraphqlHttp> Github<T> {
             let page = &refs["pageInfo"];
             match page["hasNextPage"].as_bool() {
                 Some(false) => {
-                    let (account, repository, default_branch) = page_identity;
+                    let (account, repository, default_branch, visibility) = page_identity;
                     if default_branch.as_ref().is_some_and(|name| !seen.contains(name)) {
                         return Err(Error::InvalidResponse);
                     }
-                    return Ok(SetupCatalog { account, repository, default_branch, branches });
+                    return Ok(SetupCatalog { account, repository, visibility, default_branch, branches });
                 }
                 Some(true) if !nodes.is_empty() => {
                     let cursor = page["endCursor"].as_str()
@@ -309,7 +326,7 @@ impl<T: GraphqlHttp> Github<T> {
 
     fn verify_repository(&self, node: &Value) -> Result<(), Error> {
         if node["id"].as_str() != Some(&self.repository_id)
-            || node["visibility"].as_str() != Some("PRIVATE")
+            || !matches!(node["visibility"].as_str(), Some("PRIVATE" | "PUBLIC"))
             || !matches!(
                 node["viewerPermission"].as_str(),
                 Some("WRITE" | "MAINTAIN" | "ADMIN")
@@ -351,6 +368,19 @@ impl<T: GraphqlHttp> Github<T> {
             return Err(Error::UnsupportedObject);
         }
         Ok(bytes)
+    }
+
+    fn folder_tree(&mut self, mut tree: String) -> Result<Option<String>, Error> {
+        let Some(folder) = self.folder.clone() else { return Ok(Some(tree)) };
+        for part in folder.path().split('/') {
+            let Some(entry) = self.read_tree(&tree)?.into_iter().find(|entry| entry.name == part)
+            else { return Ok(None) };
+            if entry.mode != DIRECTORY {
+                return Err(Error::UnsupportedObject);
+            }
+            tree = entry.oid;
+        }
+        Ok(Some(tree))
     }
 
     /// Check the exact tree again when writing. A new path cannot replace a symlink,
@@ -420,7 +450,13 @@ impl<T: GraphqlHttp> Provider for Github<T> {
             .tree
             .oid
             .clone();
-        let mut directories = vec![(String::new(), root)];
+        let Some(tree) = self.folder_tree(root)? else {
+            // A complete pinned traversal proved the folder gone. Outbox entries
+            // remain available and are evaluated as deleted remote paths.
+            return Ok(Vec::new());
+        };
+        let prefix = self.folder.as_ref().map(|folder| format!("{}/", folder.path())).unwrap_or_default();
+        let mut directories = vec![(prefix, tree)];
         let mut visited = 0;
         let mut entries = 0;
         let mut notes = Vec::new();
@@ -472,6 +508,9 @@ impl<T: GraphqlHttp> Provider for Github<T> {
     ) -> Result<Publish, Error> {
         self.check_scope(scope)?;
         validate_path(path)?;
+        if self.folder.as_ref().is_some_and(|folder| !folder.contains(path)) {
+            return Err(Error::WrongScope);
+        }
         if markdown.len() > MAX_NOTE {
             return Err(Error::Limit);
         }
@@ -485,6 +524,9 @@ impl<T: GraphqlHttp> Provider for Github<T> {
         else {
             return Ok(Publish::HeadChanged);
         };
+        if self.folder.is_some() && self.folder_tree(branch.target.tree.oid.clone())?.is_none() {
+            return Err(Error::MissingFolder);
+        }
         self.writable_path(branch.target.tree.oid, path)?;
         let result = self.query(COMMIT, json!({"input": {
             "branch": {"id": branch.id},

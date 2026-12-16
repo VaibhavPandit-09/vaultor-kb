@@ -10,6 +10,31 @@ pub struct Scope<'a> {
     pub branch: &'a str,
 }
 
+/// A case-sensitive repository-relative directory. Root is represented separately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderScope(String);
+
+impl FolderScope {
+    pub fn parse(path: &str) -> Result<Self, Error> {
+        if path.len() > 1024 || path.split('/').count() >= 16
+            || path.contains(['\\', ':']) || path.chars().any(char::is_control)
+            || path.split('/').any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
+            || path.split('/').next().is_some_and(|part| part.eq_ignore_ascii_case(".github"))
+        {
+            return Err(Error::InvalidPath);
+        }
+        Ok(Self(path.to_owned()))
+    }
+
+    pub fn path(&self) -> &str {
+        &self.0
+    }
+
+    pub fn contains(&self, path: &str) -> bool {
+        path.strip_prefix(&self.0).is_some_and(|suffix| suffix.starts_with('/') && suffix.len() > 1)
+    }
+}
+
 #[derive(Debug)]
 pub enum Error {
     Database(rusqlite::Error),
@@ -478,6 +503,41 @@ impl<'db> Library<'db> {
         )?;
         let rows = statement.query_map([self.scope_id], |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Search only this cache/outbox, using the newest locally visible bytes.
+    pub fn search_paths(&self, query: &str) -> Result<Vec<String>, Error> {
+        let query = query.trim();
+        if query.is_empty() {
+            return self.paths();
+        }
+        if query.len() > 256 {
+            return Err(Error::InvalidPath);
+        }
+        let query = query.to_lowercase();
+        let mut statement = self.db.prepare(
+            "WITH paths AS (
+                SELECT path FROM sync_library_notes WHERE library_id = ?1
+                UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1
+             )
+             SELECT paths.path, coalesce(d.markdown, o.markdown, n.markdown)
+               FROM paths
+               LEFT JOIN sync_library_drafts d ON d.library_id = ?1 AND d.path = paths.path
+               LEFT JOIN sync_library_outbox o ON o.library_id = ?1 AND o.path = paths.path
+               LEFT JOIN sync_library_notes n ON n.library_id = ?1 AND n.path = paths.path
+              ORDER BY paths.path",
+        )?;
+        let mut rows = statement.query([self.scope_id])?;
+        let mut matches = Vec::new();
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            let bytes: Vec<u8> = row.get(1)?;
+            let markdown = std::str::from_utf8(&bytes).map_err(|_| Error::InvalidMarkdown)?;
+            if path.to_lowercase().contains(&query) || markdown.to_lowercase().contains(&query) {
+                matches.push(path);
+            }
+        }
+        Ok(matches)
     }
 
     /// Resolve only the exact versions the user reviewed. Keeping local bytes queues a new

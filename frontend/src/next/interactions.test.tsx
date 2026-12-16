@@ -94,6 +94,58 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
  }
 });
 
+it('selects a GitHub folder from Library and finds locally cached notes offline', async () => {
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ let folder:string|null=null;
+ let connected=true;
+ const notePath='Journal/plan.md';
+ const sibling='Journal-sibling/other.md';
+ let cached=[notePath,sibling];
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='synced_library_setup_available')return true;
+  if(name==='synced_library_fixture_available')return false;
+  if(name!=='synced_library_setup')return fallback(name,args);
+  const request=args?.request as {op:string;path?:string;query?:string};
+  if(request.op==='selectFolder'){folder=request.path??null;cached=[];}
+  if(request.op==='pullBranch')cached=folder==='Journal'?[notePath]:[notePath,sibling];
+  if(request.op==='disconnect')connected=false;
+  return {branch:'review',folder,paths:cached,
+   matches:request.op==='search'&&request.query==='offline'?[notePath]:null,
+   note:request.op==='openNote'?{session:'folder-note',path:notePath,markdown:'# Offline draft',local:'queued',conflict:null}:null,
+   authorization:{status:connected?'connected':'disconnected',connectionHandle:connected?'grant':null,authorization:null}};
+ });
+ try {
+  setup();
+  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  await dialog.findByRole('option',{name:sibling});
+  fireEvent.change(dialog.getByRole('textbox',{name:'Repository folder'}),{target:{value:'Journal'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Use folder'}));
+  await dialog.findByText('Folder: Journal');
+  expect(dialog.queryByRole('option',{name:sibling})).toBeNull();
+  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
+   workspace:'fixture',connectionHandle:'grant',request:{op:'selectFolder',path:'Journal'},
+  });
+  fireEvent.click(dialog.getByRole('button',{name:/^Pull$/}));
+  await dialog.findByRole('option',{name:notePath});
+  fireEvent.click(dialog.getByRole('button',{name:'Disconnect'}));
+  await dialog.findByText('Cached branch: review');
+  fireEvent.change(dialog.getByRole('searchbox',{name:'Search cached notes'}),{target:{value:'offline'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Search'}));
+  await dialog.findByText('1 matching note');
+  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
+   workspace:'fixture',connectionHandle:null,request:{op:'search',query:'offline'},
+  });
+  fireEvent.change(dialog.getByLabelText('Cached note'),{target:{value:notePath}});
+  expect(await dialog.findByDisplayValue('# Offline draft')).toBeTruthy();
+  expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
+
 it('connects a sample repo from Library, saves offline, and reviews a conflict after reconnecting',async()=>{
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;
