@@ -1,4 +1,4 @@
-name: Verify public Windows 0.32.7 update from stock 0.32.7
+name: Verify public Windows 0.32.7 update from stock 0.32.6
 on:
   push:
     branches: [codex/vaultor-next-m1]
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'dfce013a20a222d5b62392785b5fd1537a198995' &&
+      github.event.before == '026189a4b77e57f52a9d67da40464bc1626ab976' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 15
@@ -31,13 +31,13 @@ jobs:
           }
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Expected an isolated hosted runner' }
           $repo = 'VaibhavPandit-09/vaultor-kb'
-          $stable = 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
-          $stableSHA = '9b0b8ee918c0a49f9cbe1e192431a6de87e5f126251e02f0eb8c3fe9aee92a64'
+          $stable = 'bf58034acd376e02529e2f51c515ce778da1b282'
+          $stableSHA = '2d8f0d95804c6b0f0b3cecdb3168d1b902db1e670a6495348455a6ab13f78833'
           $target = 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
           $targetSHA = '9b0b8ee918c0a49f9cbe1e192431a6de87e5f126251e02f0eb8c3fe9aee92a64'
           $prefix = "https://github.com/$repo/releases/download"
           $candidate = 'Vaultor-Next-0.32.7-windows-x64-setup.exe'
-          $previous = 'Vaultor-Next-0.32.7-windows-x64-setup.exe'
+          $previous = 'Vaultor-Next-0.32.6-windows-x64-setup.exe'
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-w6-public'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           function Get-ExactFile($url, $file, $sha) {
@@ -69,13 +69,13 @@ jobs:
             if ((Get-Item -LiteralPath (Join-Path $fixture $name)).Length -ne $expected[$name][1]) { throw 'Public file size mismatch' }
           }
           Write-Output 'Anonymous public metadata, tag, and all five asset bytes verified'
-          Get-ExactFile "$prefix/v0.32.7/$previous" (Join-Path $fixture 'first.exe') $stableSHA
+          Get-ExactFile "$prefix/v0.32.6/$previous" (Join-Path $fixture 'first.exe') $stableSHA
           $feed = Get-Content -LiteralPath (Join-Path $fixture $manifest) -Raw | ConvertFrom-Json
           if (@($feed.platforms.PSObject.Properties).Count -ne 1 -or $feed.version -cne '0.32.7' -or $feed.platforms.'windows-x86_64'.url -cne "$prefix/v0.32.7/$candidate" -or
               $feed.platforms.'windows-x86_64'.signature -cne (Get-Content -LiteralPath (Join-Path $fixture "$candidate.sig") -Raw).Trim()) {
             throw 'Public feed did not point to the verified asset with its detached signature'
           }
-          @{version='0.32.7'; tag='v0.32.7'; installer=$previous; sha256=$stableSHA; sourceCommit=$stable} |
+          @{version='0.32.6'; tag='v0.32.6'; installer=$previous; sha256=$stableSHA; sourceCommit=$stable} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
 
           $tool = Join-Path $PWD 'docs/desktop/stock-updater-0327-qualification/public-upgrade.patch'
@@ -101,7 +101,7 @@ jobs:
             $env:VAULTOR_W6_STOCK_MODE = 'public'
             $env:VAULTOR_W6_INSTALLER_SHA256 = $targetSHA
             $env:VAULTOR_W6_IMAGE_SHA256 = 'b164dd907f5db057f08e9881f514175adc89958c98d143b3f9e9ca466264e38a'
-            node next/scripts/qualify-windows.mjs fresh $fixture $stableSHA 0.32.7 $stable
+            node next/scripts/qualify-windows.mjs fresh $fixture $stableSHA 0.32.6 $stable
             if ($LASTEXITCODE -ne 0) { throw 'Stock application did not complete the public transition' }
           } finally {
             Pop-Location
