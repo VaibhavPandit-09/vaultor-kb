@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -23,6 +24,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -304,7 +307,7 @@ class UiRedesignR0R4Test {
             }
             composeRule.onNodeWithTag("btn_new_note").performClick()
             composeRule.waitUntil(15_000) {
-                composeRule.onAllNodesWithText("Saved on device").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodes(hasTestTag("note_title") and hasSetTextAction()).fetchSemanticsNodes().size == 1
             }
             val title = composeRule.onNodeWithTag("note_title")
             title.performClick()
