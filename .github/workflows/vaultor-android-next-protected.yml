@@ -224,9 +224,16 @@ jobs:
                           includeGroupByRegex('androidx([.].*)?')
                       }
                   }
+                  exclusiveContent {
+                      forRepository { mavenCentral() }
+                      filter { includeGroupByRegex('org[.]jetbrains[.]kotlin([.].*)?') }
+                  }
               }
           }
           GRADLE
+          kotlin_marker='https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom'
+          curl --fail --silent --show-error --retry 2 --max-time 25 --output /dev/null "$kotlin_marker"
+          echo 'Pinned Kotlin Android marker reachable on Maven Central inside confined container'
           echo 'Resolve Android Gradle plugins inside confined container before compilation'
           bash mobile/android/gradlew -p android-next --no-daemon :app:help
           """
