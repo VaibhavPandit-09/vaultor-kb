@@ -173,6 +173,9 @@ jobs:
           else:
               raise SystemExit("Package installer did not finish upgrading to code43")
           version(43)
+          state("text", "App installed.", packages=system)
+          state("text", "Done", packages=system, click=True)
+          print("PASS confirmed Android installer completion at code43", flush=True)
           launch_library()
           state("text", title, click=True)
           state("text", title, widget="android.widget.EditText")
