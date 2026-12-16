@@ -120,7 +120,7 @@ jobs:
 
           def launch_library():
               adb("shell", "am", "force-stop", package)
-              adb("shell", "am", "start", "-W", "-n", activity)
+              print(adb("shell", "am", "start", "-W", "-n", activity).strip(), flush=True)
               state("content-desc", "Library options")
 
           version(42)
@@ -174,10 +174,18 @@ jobs:
               raise SystemExit("Package installer did not finish upgrading to code43")
           version(43)
           state("text", "App installed.", packages=system)
-          state("text", "Done", packages=system, click=True)
-          print("PASS confirmed Android installer completion at code43", flush=True)
-          launch_library()
-          state("text", title, click=True)
-          state("text", title, widget="android.widget.EditText")
+          state("text", "Open", packages=system, click=True)
+          print("PASS confirmed Android installer completion at code43 and tapped Open", flush=True)
+          try:
+              state("content-desc", "Library options")
+              state("text", title)
+              launch_library()
+              state("text", title, click=True)
+              state("text", title, widget="android.widget.EditText")
+          except SystemExit:
+              report = adb("logcat", "-d", "-s", "AndroidRuntime:E")
+              for line in report.splitlines()[-60:]:
+                  print(line[:400])
+              raise
           print("PASS stock live in-app upgrade installed code43 and preserved the note after restart", flush=True)
           JOURNEY
