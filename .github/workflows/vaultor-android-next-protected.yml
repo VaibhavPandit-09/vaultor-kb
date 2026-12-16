@@ -241,6 +241,109 @@ jobs:
           WRAPPER
           bash -n "$wrapper"
           bash "$wrapper" "$SOURCE_SHA" "$RUNNER_TEMP/signing-input"
+      - name: Prepare the same disposable and signed title smoke
+        run: |
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
+          umask 077
+          cat > "$RUNNER_TEMP/android-title-upgrade.py" <<'JOURNEY'
+          import re
+          import subprocess
+          import sys
+          import time
+          import xml.etree.ElementTree as xml
+
+          package = "com.vaultor.app.next"
+          activity = f"{package}/com.vaultor.next.ui.MainActivity"
+          device_xml = "/sdcard/vaultor-upgrade-test.xml"
+          title = "Upgrade preservation fixture"
+
+          def adb(*args, timeout=25):
+              return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
+
+          def node(attribute, value, *, clickable=False, widget=None, focused=False):
+              until = time.monotonic() + 70
+              while time.monotonic() < until:
+                  try:
+                      adb("shell", "uiautomator", "dump", device_xml)
+                      tree = xml.fromstring(adb("shell", "cat", device_xml).strip())
+                      for item in tree.iter("node"):
+                          if item.get(attribute) != value or item.get("package") != package:
+                              continue
+                          if widget and item.get("class") != widget:
+                              continue
+                          if focused and item.get("focused") != "true":
+                              continue
+                          if clickable:
+                              bounds = [int(x) for x in re.findall(r"\d+", item.get("bounds", ""))]
+                              if len(bounds) != 4 or bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
+                                  continue
+                              adb("shell", "input", "tap", str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
+                          return
+                  except (xml.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                      pass
+                  time.sleep(1)
+              raise SystemExit(f"Missing app UI state {attribute}={value}")
+
+          def version(expected):
+              details = adb("shell", "dumpsys", "package", package)
+              if not re.search(rf"(?m)^\s*versionCode={expected}(?:\s|$)", details):
+                  raise SystemExit(f"Expected installed versionCode {expected}")
+
+          def launch_library():
+              adb("shell", "am", "force-stop", package)
+              print(adb("shell", "am", "start", "-W", "-n", activity).strip())
+              node("content-desc", "Library options")
+
+          def replace_title(old_title, new_title, *, wait_for_autosave=False):
+              # The title has an accessibility node even while editor initialization makes it read-only.
+              node("class", "android.webkit.WebView")
+              node("text", old_title, clickable=True, widget="android.widget.EditText")
+              node("text", old_title, widget="android.widget.EditText", focused=True)
+              adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
+              adb("shell", "input", "keyevent", "KEYCODE_DEL")
+              if wait_for_autosave:
+                  node("text", "Saved on device")
+                  time.sleep(1)
+              adb("shell", "input", "text", new_title.replace(" ", "%s"))
+              node("text", new_title, widget="android.widget.EditText", focused=True)
+              node("text", "Saved on device")
+
+          mode = sys.argv[1]
+          if mode == "upgrade":
+              version(43)
+          elif mode == "disposable":
+              version(44)
+          else:
+              raise SystemExit("Unknown Android smoke mode")
+
+          launch_library()
+          node("content-desc", "New note", clickable=True)
+          replace_title("Note 1", title)
+          launch_library()
+          node("text", title)
+          if mode == "upgrade":
+              print("PASS stock code43 saved and reopened the dummy note before upgrade", flush=True)
+              adb("shell", "am", "force-stop", package)
+              install = adb("install", "--no-incremental", "-r", sys.argv[2], timeout=120)
+              if "Success" not in install:
+                  raise SystemExit("Android Package Installer did not complete the in-place update")
+              version(44)
+              launch_library()
+
+          node("text", title, clickable=True)
+          node("text", title, widget="android.widget.EditText")
+          if mode == "upgrade":
+              print("PASS Android Package Installer upgraded code43 to exact signed code44 and the saved note reopened", flush=True)
+          probe = "Fresh title after clearing"
+          replace_title(title, probe, wait_for_autosave=True)
+          print(f"PASS {mode} code44 accepted only fresh text after clear and autosave", flush=True)
+          node("content-desc", "Back", clickable=True)
+          node("content-desc", "Library options")
+          node("text", probe)
+          node("text", "Highlights", clickable=True)
+          node("text", "Color meanings")
+          print(f"PASS {mode} code44 saved the replacement title and completed Back and tab navigation")
+          JOURNEY
       - name: Qualify and retain the exact unsigned APK
         id: qualify-apk
         env:
@@ -310,6 +413,7 @@ jobs:
               sleep 2
             done
           '
+          python3 "$RUNNER_TEMP/android-title-upgrade.py" disposable
           adb uninstall com.vaultor.app.next
           bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
           printf 'qualified_unsigned_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
@@ -398,96 +502,7 @@ jobs:
           test "$(certificate "$baseline")" = 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d
           test "$(certificate "$baseline")" = "$(certificate "$apk")"
           adb install --no-incremental "$baseline"
-          python3 - "$apk" <<'JOURNEY'
-          import re
-          import subprocess
-          import sys
-          import time
-          import xml.etree.ElementTree as xml
-
-          package = "com.vaultor.app.next"
-          activity = f"{package}/com.vaultor.next.ui.MainActivity"
-          device_xml = "/sdcard/vaultor-upgrade-test.xml"
-          title = "Upgrade preservation fixture"
-
-          def adb(*args, timeout=25):
-              return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
-
-          def node(attribute, value, *, clickable=False, widget=None):
-              until = time.monotonic() + 70
-              while time.monotonic() < until:
-                  try:
-                      adb("shell", "uiautomator", "dump", device_xml)
-                      tree = xml.fromstring(adb("shell", "cat", device_xml).strip())
-                      for item in tree.iter("node"):
-                          if item.get(attribute) != value or item.get("package") != package:
-                              continue
-                          if widget and item.get("class") != widget:
-                              continue
-                          if clickable:
-                              bounds = [int(x) for x in re.findall(r"\d+", item.get("bounds", ""))]
-                              if len(bounds) != 4 or bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
-                                  continue
-                              adb("shell", "input", "tap", str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
-                          return
-                  except (xml.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                      pass
-                  time.sleep(1)
-              raise SystemExit(f"Missing app UI state {attribute}={value}")
-
-          def version(expected):
-              details = adb("shell", "dumpsys", "package", package)
-              if not re.search(rf"(?m)^\s*versionCode={expected}(?:\s|$)", details):
-                  raise SystemExit(f"Expected installed versionCode {expected}")
-
-          def launch_library():
-              adb("shell", "am", "force-stop", package)
-              print(adb("shell", "am", "start", "-W", "-n", activity).strip())
-              node("content-desc", "Library options")
-
-          version(43)
-          launch_library()
-          node("content-desc", "New note", clickable=True)
-          node("text", "Note 1", clickable=True, widget="android.widget.EditText")
-          adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-          for _ in "Note 1":
-              adb("shell", "input", "keyevent", "KEYCODE_DEL")
-          adb("shell", "input", "text", title.replace(" ", "%s"))
-          node("text", title, widget="android.widget.EditText")
-          node("text", "Saved on device")
-          launch_library()
-          node("text", title)
-          print("PASS stock code43 saved and reopened the dummy note before upgrade", flush=True)
-
-          adb("shell", "am", "force-stop", package)
-          install = adb("install", "--no-incremental", "-r", sys.argv[1], timeout=120)
-          if "Success" not in install:
-              raise SystemExit("Android Package Installer did not complete the in-place update")
-          version(44)
-          launch_library()
-          node("text", title, clickable=True)
-          node("text", title, widget="android.widget.EditText")
-          print("PASS Android Package Installer upgraded code43 to exact signed code44 and the saved note reopened")
-          node("text", title, clickable=True, widget="android.widget.EditText")
-          adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-          for _ in title:
-              adb("shell", "input", "keyevent", "KEYCODE_DEL")
-          # Wait through autosave, then type without clicking the field again. The whole
-          # new text must match, so either lost input focus or a reinserted fallback fails.
-          node("text", "Saved on device")
-          time.sleep(1)
-          probe = "Fresh title after clearing"
-          adb("shell", "input", "text", probe.replace(" ", "%s"))
-          node("text", probe, widget="android.widget.EditText")
-          node("text", "Saved on device")
-          print("PASS exact signed code44 accepted only fresh text after clear and autosave, with no focus change", flush=True)
-          node("content-desc", "Back", clickable=True)
-          node("content-desc", "Library options")
-          node("text", probe)
-          node("text", "Highlights", clickable=True)
-          node("text", "Color meanings")
-          print("PASS exact signed code44 saved the replacement title and completed Back and tab navigation")
-          JOURNEY
+          python3 "$RUNNER_TEMP/android-title-upgrade.py" upgrade "$apk"
           adb uninstall com.vaultor.app.next
       - name: Stage exact verified bytes as a held Android draft
         id: stage
@@ -564,7 +579,7 @@ jobs:
             "$release_id" "$asset_id" "$expected"
       - name: Remove candidate build output
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/signing-input"
+        run: rm -rf -- "$RUNNER_TEMP/signing-input" "$RUNNER_TEMP/android-title-upgrade.py"
 
   verify-held-access:
     needs: protected-sign
