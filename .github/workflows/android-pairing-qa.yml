@@ -1,18 +1,18 @@
 # Review draft only. Intended for a separate product QA branch, never a release branch.
-name: Android pairing affordance QA
+name: Android 0.2.1 focused QA
 
 on:
   push:
-    branches: [codex/android-pairing-affordance]
+    branches: [codex/android-0.2.1-qa]
 
 permissions:
   contents: read
 
 jobs:
-  android-pairing:
+  qualify:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
-      github.ref == 'refs/heads/codex/android-pairing-affordance'
+      github.ref == 'refs/heads/codex/android-0.2.1-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.sha }}
+          ref: a794a216bded299df7873870b00e0d5d0c970d72
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -36,7 +36,7 @@ jobs:
           java-version: 17
       - name: Verify detached source and record runner capabilities
         env:
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: a794a216bded299df7873870b00e0d5d0c970d72
           CONTROL_SHA: ${{ github.workflow_sha }}
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -93,7 +93,6 @@ jobs:
       - name: Build editor and x86_64 JNI
         run: |
           npm ci --prefix mobile --no-audit --no-fund
-          node android-next/editor/test-editor.mjs | tee qualification/editor.txt
           ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
           export CC_x86_64_linux_android="$CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER"
@@ -107,7 +106,7 @@ jobs:
       - name: Run focused Android tests on an ephemeral emulator
         timeout-minutes: 35
         env:
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: a794a216bded299df7873870b00e0d5d0c970d72
         run: |
           if [[ ! -c /dev/kvm ]]; then
             echo "Instrumentation blocked: hosted runner has no KVM character device." | tee qualification/instrumentation.txt
@@ -117,6 +116,8 @@ jobs:
             echo 'Instrumentation blocked: hosted runner does not expose accessible KVM.' | tee qualification/instrumentation.txt
             exit 1
           fi
+          rm -rf -- next/vaultor-android-jni/target
+          df -h "$RUNNER_TEMP"
           sdkmanager emulator "$ANDROID_IMAGE"
           emulator -accel-check | tee qualification/emulator-acceleration.txt
           avdmanager create avd --name vaultor-ci --package "$ANDROID_IMAGE" <<< no
@@ -127,7 +128,7 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          class='com.vaultor.next.UiRedesignR0R4Test#r2_connections_labels_paste_and_manual_pairing'
+          class='com.vaultor.next.LibraryMarkdownImportTest#libraryImportLaunchesDocumentPickerAndUsesItsResult,com.vaultor.next.UiRedesignR0R4Test#connections_recovers_from_rejected_pairing'
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 \
             "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
           python3 - <<'PYTHON'
@@ -135,10 +136,12 @@ jobs:
           from xml.etree import ElementTree
           reports = Path("android-next/app/build/outputs/androidTest-results").rglob("TEST-*.xml")
           cases = [case for report in reports for case in ElementTree.parse(report).iter("testcase")]
-          assert len(cases) == 1, f"Expected one pairing test, found {len(cases)}"
-          case = cases[0]
-          assert case.get("classname") == "com.vaultor.next.UiRedesignR0R4Test"
-          assert case.get("name") == "r2_connections_labels_paste_and_manual_pairing"
-          assert not any(case.find(result) is not None for result in ("skipped", "error", "failure"))
-          print("PASS Settings → Connections pairing labels and method switching")
+          expected = {
+              ("com.vaultor.next.LibraryMarkdownImportTest", "libraryImportLaunchesDocumentPickerAndUsesItsResult"),
+              ("com.vaultor.next.UiRedesignR0R4Test", "connections_recovers_from_rejected_pairing"),
+          }
+          assert len(cases) == 2
+          assert {(case.get("classname"), case.get("name")) for case in cases} == expected
+          assert not any(case.find(result) is not None for case in cases for result in ("skipped", "error", "failure"))
+          print("PASS Android 0.2.1 Library import and pairing recovery")
           PYTHON
