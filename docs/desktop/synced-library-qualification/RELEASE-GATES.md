@@ -10,7 +10,15 @@ and branch selection. It timed out on the first folder state. The scoped test
 path plus SQLite's journal suffix can exceed the Windows legacy path limit.
 Controlled native-module coverage passed the same folder operation on Linux.
 The Windows cache now uses extended-length paths without changing the cache
-layout. The targeted installed retry tests that path and includes UI diagnostics.
+layout. The [targeted installed retry](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49857153890/job/153631838856)
+passed on source `3a6e36dad75f01284756797b50f556b90c6348ec` with an unsigned
+installer SHA-256 of
+`45ff581939a121d09114c05bbf8f3625c827dccdb00d94a298fd4de42892fe7b`.
+It exercised a 280-character cache path, refused forged and stale repository
+choices and revoked writes, recovered the queued draft after restart, and
+confirmed one explicit scoped write after reconnect. Pull, reconnect, the
+sibling note and the other branch stayed unchanged. This was installed
+Windows with controlled GitHub replies and hosted WebView2 input.
 
 
 ## Android handoff
