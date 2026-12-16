@@ -406,7 +406,7 @@ jobs:
           def adb(*args, timeout=25):
               return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
 
-          def node(attribute, value, *, clickable=False, widget=None, focused=False):
+          def node(attribute, value, *, clickable=False, widget=None):
               until = time.monotonic() + 70
               while time.monotonic() < until:
                   try:
@@ -416,8 +416,6 @@ jobs:
                           if item.get(attribute) != value or item.get("package") != package:
                               continue
                           if widget and item.get("class") != widget:
-                              continue
-                          if focused and item.get("focused") != "true":
                               continue
                           if clickable:
                               bounds = [int(x) for x in re.findall(r"\d+", item.get("bounds", ""))]
@@ -467,13 +465,21 @@ jobs:
           adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
           for _ in title:
               adb("shell", "input", "keyevent", "KEYCODE_DEL")
+          # Wait through autosave, then type without clicking the field again. The whole
+          # new text must match, so either lost input focus or a reinserted fallback fails.
           node("text", "Saved on device")
-          node("text", "", widget="android.widget.EditText", focused=True)
+          time.sleep(1)
+          probe = "Fresh title after clearing"
+          adb("shell", "input", "text", probe.replace(" ", "%s"))
+          node("text", probe, widget="android.widget.EditText")
+          node("text", "Saved on device")
+          print("PASS exact signed code44 accepted only fresh text after clear and autosave, with no focus change", flush=True)
           node("content-desc", "Back", clickable=True)
           node("content-desc", "Library options")
+          node("text", probe)
           node("text", "Highlights", clickable=True)
-          node("content-desc", "Choose highlight grouping")
-          print("PASS exact signed code44 kept the cleared title focused and completed Back and tab navigation")
+          node("text", "Color meanings")
+          print("PASS exact signed code44 saved the replacement title and completed Back and tab navigation")
           JOURNEY
           adb uninstall com.vaultor.app.next
       - name: Stage exact verified bytes as a held Android draft
