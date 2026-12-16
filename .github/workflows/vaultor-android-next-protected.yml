@@ -104,14 +104,103 @@ jobs:
           curl_status() {
             curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
           }
-          anonymous_identity=$(curl_status https://api.github.com/user)
-          anonymous_draft=$(curl_status "https://api.github.com/$api/releases/$approved_draft")
+          python3 - "$GITHUB_REPOSITORY" "$approved_draft" <<'PRIVACY'
+          import json
+          import re
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          import time
+
+          def diagnostics(status, headers, body, expected, now):
+              def number(name):
+                  values = [v.strip() for k, v in headers if k.lower() == name]
+                  if len(values) == 1 and re.fullmatch(r"[0-9]{1,12}", values[0]):
+                      return int(values[0])
+                  return None
+
+              remaining = number("x-ratelimit-remaining")
+              reset = number("x-ratelimit-reset")
+              retry = number("retry-after")
+              resource = next((v.strip() for k, v in headers if k.lower() == "x-ratelimit-resource"), "")
+              try:
+                  message = json.loads(body[:4096]).get("message", "")
+                  message = message.lower() if isinstance(message, str) else ""
+              except (ValueError, AttributeError):
+                  message = ""
+              category = "unexpected-status"
+              wait = None
+              if status == expected:
+                  category = "expected"
+              elif status in (403, 429):
+                  if remaining == 0 or status == 429 or retry is not None or "rate limit" in message:
+                      category = "primary-rate-limit" if remaining == 0 else "secondary-rate-limit"
+                      if remaining == 0:
+                          if reset is not None and reset > now:
+                              wait = max(reset - now, retry or 0) + 1
+                      else:
+                          wait = retry + 1 if retry is not None and retry > 0 else None
+                  elif message.startswith(("resource not accessible by", "must have", "requires repository")):
+                      category = "reported-permission"
+                  else:
+                      category = "unclassified-403"
+              return {"status": status, "category": category, "pass": status == expected,
+                      "limit": number("x-ratelimit-limit"), "remaining": remaining,
+                      "reset_epoch": reset, "retry_after": retry,
+                      "resource": resource if resource in ("core", "search", "graphql") else None,
+                      "wait_seconds": wait}
+
+          def sample(target, directory):
+              label, path, expected = target
+              headers_file = directory / "headers"
+              body_file = directory / "body"
+              headers_file.unlink(missing_ok=True)
+              body_file.unlink(missing_ok=True)
+              env = {name: value for name, value in os.environ.items() if name not in ("GH_TOKEN", "GITHUB_TOKEN")}
+              response = subprocess.run(
+                  ["curl", "--disable", "--proto", "=https", "--silent", "--max-time", "20",
+                   "--max-filesize", "16384", "--dump-header", str(headers_file),
+                   "--output", str(body_file), "--write-out", "%{http_code}", "https://api.github.com" + path],
+                  capture_output=True, text=True, env=env,
+              )
+              if response.returncode or not re.fullmatch(r"[1-5][0-9]{2}", response.stdout):
+                  print(f"{label}: request failed (curl exit {response.returncode})", flush=True)
+                  return {"pass": False, "wait_seconds": None}
+              # Ignore earlier proxy/interim response blocks.
+              blocks = headers_file.read_text(errors="replace").strip().split("\n\n")
+              headers = [line.split(":", 1) for line in blocks[-1].splitlines()[1:] if ":" in line]
+              result = diagnostics(int(response.stdout), headers, body_file.read_bytes(), expected, int(time.time()))
+              print(label, json.dumps(result), flush=True)
+              return result
+
+
+          def verify(targets, directory, max_wait=60):
+              initial = [sample(target, directory) for target in targets]
+              failed = [result for result in initial if not result["pass"]]
+              if not failed:
+                  return True
+              waits = [result["wait_seconds"] for result in failed]
+              if any(wait is None or wait > max_wait for wait in waits):
+                  print("No documented retry within the privacy gate budget", flush=True)
+                  return False
+              delay = max(waits)
+              print(f"Waiting {delay}s before one anonymous recheck on this runner", flush=True)
+              time.sleep(delay)
+              recheck = [sample(target, directory) for target in targets]
+              return all(result["pass"] for result in recheck)
+
+
+          if __name__ == "__main__":
+              draft_path = f"/repos/{sys.argv[1]}/releases/{sys.argv[2]}"
+              targets = [("anonymous identity", "/user", 401), ("anonymous draft", draft_path, 404)]
+              with tempfile.TemporaryDirectory(prefix="android-privacy-") as directory:
+                  sys.exit(0 if verify(targets, Path(directory)) else 1)
+          PRIVACY
           read_control=$(curl_status -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/releases/latest")
           readonly_status=$(curl_status -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/$api/releases/$approved_draft")
-          printf 'Held draft %s: identity HTTP %s, anonymous HTTP %s, contents:read control HTTP %s, contents:read draft HTTP %s\n' \
-            "$approved_draft" "$anonymous_identity" "$anonymous_draft" "$read_control" "$readonly_status"
-          test "$anonymous_identity" = 401
-          test "$anonymous_draft" = 404
+          printf 'Held draft %s: contents:read control HTTP %s, contents:read draft HTTP %s\n' "$approved_draft" "$read_control" "$readonly_status"
           test "$read_control" = 200
           [[ "$readonly_status" == 403 || "$readonly_status" == 404 ]]
           printf 'source=%s\ndraft_id=%s\nnotes_digest=%s\n' \
