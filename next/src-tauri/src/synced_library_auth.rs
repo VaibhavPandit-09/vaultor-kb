@@ -492,7 +492,7 @@ impl Authorization {
             })
             || repo["id"].as_u64() != Some(self.trust.repository_id)
             || repo["node_id"].as_str() != Some(&self.trust.repository_node_id)
-            || repo["visibility"].as_str() != Some("private")
+            || !matches!(repo["visibility"].as_str(), Some("private" | "public"))
             || repo["permissions"]["push"].as_bool() != Some(true)
         {
             return Err(Error::WrongScope);

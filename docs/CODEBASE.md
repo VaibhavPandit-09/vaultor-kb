@@ -1774,3 +1774,7 @@ The opt-in Android debug Library menu opens a raw Markdown sample backed by the 
 ### Android Synced Library process-restart fixture
 
 The debug-only fixture adds synthetic expired authorization and lost confirmation controls. An expired fixture grant preserves the last successful cache and queued edits while explicit Sync reports retry. Reconnect permits another expected-head attempt. The host-side emulator check drives Library → Synced Library, confirms new app PIDs after force-stop, and inspects only the synthetic SQLite store to distinguish one applied write from a duplicated replay. This process-restart evidence covers the original synthetic SQLite provider.
+
+### Android scoped GitHub preview
+
+See [Android scope and conflict handling](android/ANDROID.md#scoped-synced-library-preview). Android reconciles the shared folder and reviewed-conflict methods from Windows ffac0bf with its protected draft inventory and native grant boundary.

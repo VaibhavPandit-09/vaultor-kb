@@ -4,7 +4,8 @@ use serde::Serialize;
 use std::path::Path;
 use uuid::Uuid;
 use vaultor_next::synced_library::{
-    Conflict, EditorNote, Library, Provider, Scope, SyncError, SyncStatus,
+    Conflict, EditorNote, FolderScope, Library, Provider, Scope, SnapshotVersion, SyncError,
+    SyncStatus,
 };
 
 const CACHE_ERROR: &str =
@@ -14,6 +15,8 @@ const MAX_MARKDOWN: usize = 128 * 1024;
 
 pub(super) struct Cache {
     db: Connection,
+    scoped: Option<Connection>,
+    pub folder: Option<FolderScope>,
     workspace: String,
     repository: String,
 }
@@ -25,11 +28,17 @@ impl Cache {
             "CREATE TABLE IF NOT EXISTS android_synced_branch_selection (
                 workspace TEXT NOT NULL, repository_id TEXT NOT NULL, branch TEXT NOT NULL,
                 PRIMARY KEY (workspace, repository_id)
+            );
+            CREATE TABLE IF NOT EXISTS android_synced_folder (
+                workspace TEXT NOT NULL, repository_id TEXT NOT NULL, branch TEXT NOT NULL,
+                folder TEXT NOT NULL, PRIMARY KEY(workspace, repository_id, branch)
             );",
         )
         .map_err(|_| CACHE_ERROR)?;
         Ok(Self {
             db,
+            scoped: None,
+            folder: None,
             workspace: workspace.to_string(),
             repository,
         })
@@ -54,9 +63,50 @@ impl Cache {
         Ok(())
     }
 
+    pub fn choose(&self, branch: &str, folder: &str) -> Result<(), &'static str> {
+        self.db
+            .execute(
+                "INSERT INTO android_synced_folder VALUES (?1,?2,?3,?4)
+            ON CONFLICT(workspace,repository_id,branch) DO UPDATE SET folder=excluded.folder",
+                params![self.workspace, self.repository, branch, folder],
+            )
+            .map_err(|_| CACHE_ERROR)?;
+        Ok(())
+    }
+
+    pub fn activate(&mut self, branch: &str) -> Result<(), &'static str> {
+        use sha2::{Digest, Sha256};
+        let folder: Option<String> = self
+            .db
+            .query_row(
+                "SELECT folder FROM android_synced_folder
+            WHERE workspace=?1 AND repository_id=?2 AND branch=?3",
+                params![self.workspace, self.repository, branch],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| CACHE_ERROR)?;
+        self.folder = folder
+            .filter(|s| !s.is_empty())
+            .map(|s| FolderScope::parse(&s))
+            .transpose()
+            .map_err(|_| CACHE_ERROR)?;
+        self.scoped = if let Some(folder) = &self.folder {
+            // Keep root storage untouched. Library still keys each database by workspace, immutable repository and branch.
+            let file = Path::new(self.db.path().ok_or(CACHE_ERROR)?).with_extension(format!(
+                "{:x}.sqlite",
+                Sha256::digest(folder.path().as_bytes())
+            ));
+            Some(Connection::open(file).map_err(|_| CACHE_ERROR)?)
+        } else {
+            None
+        };
+        Ok(())
+    }
+
     fn library(&mut self, branch: &str) -> Result<Library<'_>, &'static str> {
         Library::open(
-            &mut self.db,
+            self.scoped.as_mut().unwrap_or(&mut self.db),
             Scope {
                 workspace: &self.workspace,
                 provider: "github",
@@ -90,6 +140,7 @@ pub(super) enum UpdateError<E> {
 #[derive(Default)]
 pub(super) struct Browser {
     editor: Option<Opened>,
+    pub query: String,
 }
 
 struct Opened {
@@ -97,11 +148,14 @@ struct Opened {
     branch: String,
     path: String,
     note: EditorNote,
+    context: (String, String, Option<FolderScope>),
+    reviewed: Option<SnapshotVersion>,
 }
 
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LibraryView {
+    pub query: String,
     paths: Vec<String>,
     pending_paths: Vec<String>,
     has_snapshot: bool,
@@ -138,7 +192,17 @@ impl Browser {
         if note.markdown.is_none() {
             return Err("This note is no longer in the saved branch.");
         }
+        let reviewed = cache
+            .library(branch)?
+            .snapshot_version()
+            .map_err(|_| CACHE_ERROR)?;
         self.editor = Some(Opened {
+            context: (
+                cache.workspace.clone(),
+                cache.repository.clone(),
+                cache.folder.clone(),
+            ),
+            reviewed,
             id: Uuid::new_v4(),
             branch: branch.to_owned(),
             path,
@@ -147,10 +211,19 @@ impl Browser {
         Ok(())
     }
 
-    pub fn path(&self, branch: &str, editor: Uuid) -> Result<&str, &'static str> {
+    pub fn path(&self, cache: &Cache, branch: &str, editor: Uuid) -> Result<&str, &'static str> {
         self.editor
             .as_ref()
-            .filter(|opened| opened.id == editor && opened.branch == branch)
+            .filter(|opened| {
+                opened.id == editor
+                    && opened.branch == branch
+                    && opened.context
+                        == (
+                            cache.workspace.clone(),
+                            cache.repository.clone(),
+                            cache.folder.clone(),
+                        )
+            })
             .map(|opened| opened.path.as_str())
             .ok_or(STALE_EDITOR)
     }
@@ -168,7 +241,16 @@ impl Browser {
         let opened = self
             .editor
             .as_mut()
-            .filter(|opened| opened.id == editor && opened.branch == branch)
+            .filter(|opened| {
+                opened.id == editor
+                    && opened.branch == branch
+                    && opened.context
+                        == (
+                            cache.workspace.clone(),
+                            cache.repository.clone(),
+                            cache.folder.clone(),
+                        )
+            })
             .ok_or(STALE_EDITOR)?;
         cache
             .library(branch)?
@@ -177,26 +259,54 @@ impl Browser {
                 vaultor_next::synced_library::Error::StaleEditor => STALE_EDITOR,
                 _ => CACHE_ERROR,
             })?;
+        opened.id = Uuid::new_v4();
         Ok(())
     }
 
     pub fn reload(&mut self, cache: &mut Cache, branch: &str) -> Result<(), &'static str> {
-        if let Some(opened) = self
-            .editor
-            .as_mut()
-            .filter(|opened| opened.branch == branch)
-        {
+        if let Some(opened) = self.editor.as_mut().filter(|opened| {
+            opened.branch == branch
+                && opened.context
+                    == (
+                        cache.workspace.clone(),
+                        cache.repository.clone(),
+                        cache.folder.clone(),
+                    )
+        }) {
             let note = cache
                 .library(branch)?
                 .open_editor(&opened.path)
                 .map_err(|_| CACHE_ERROR)?;
             if note.markdown.is_some() {
                 opened.note = note;
+                opened.id = Uuid::new_v4();
+                opened.reviewed = cache
+                    .library(branch)?
+                    .snapshot_version()
+                    .map_err(|_| CACHE_ERROR)?;
             } else {
                 self.close();
             }
         }
         Ok(())
+    }
+
+    pub fn resolve(
+        &mut self,
+        cache: &mut Cache,
+        branch: &str,
+        editor: Uuid,
+        keep: bool,
+    ) -> Result<(), &'static str> {
+        self.path(cache, branch, editor)?;
+        let opened = self.editor.as_ref().ok_or(STALE_EDITOR)?;
+        let result = cache.library(branch)?.resolve_conflict(
+            &opened.note,
+            opened.reviewed.as_ref().ok_or(STALE_EDITOR)?,
+            keep,
+        );
+        self.reload(cache, branch)?;
+        result.map_err(|_| "Review changed. Check both versions again.")
     }
 
     pub fn view(
@@ -207,8 +317,13 @@ impl Browser {
         let Some(branch) = branch else {
             return Ok(LibraryView::default());
         };
+        let context = (
+            cache.workspace.clone(),
+            cache.repository.clone(),
+            cache.folder.clone(),
+        );
         let mut library = cache.library(branch)?;
-        let paths = library.editable_paths().map_err(|_| CACHE_ERROR)?;
+        let paths = library.search_paths(&self.query).map_err(|_| CACHE_ERROR)?;
         let pending_paths = library.pending_paths().map_err(|_| CACHE_ERROR)?;
         let has_snapshot = library
             .snapshot_version()
@@ -217,7 +332,7 @@ impl Browser {
         let note = self
             .editor
             .as_ref()
-            .filter(|opened| opened.branch == branch)
+            .filter(|opened| opened.branch == branch && opened.context == context)
             .map(|opened| -> Result<NoteView, &'static str> {
                 let markdown = opened.note.markdown.as_deref().ok_or(STALE_EDITOR)?;
                 let status = library
@@ -252,6 +367,7 @@ impl Browser {
             })
             .transpose()?;
         Ok(LibraryView {
+            query: self.query.clone(),
             paths,
             pending_paths,
             has_snapshot,

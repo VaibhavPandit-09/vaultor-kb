@@ -344,3 +344,22 @@ fn refuses_broad_grant_and_erases_a_credential_when_access_is_revoked() {
     assert!(vault.entry.is_none());
     assert_eq!(auth.view(&clock).status, Status::Revoked);
 }
+
+
+#[test]
+fn a_public_repository_still_requires_the_exact_native_grant() {
+    for (repo_id, visibility, expected) in [(4, "public", true), (99, "public", false), (4, "internal", false)] {
+        let clock = FakeClock::default();
+        let mut auth = Authorization::new(trust());
+        let mut vault = Memory::default();
+        let mut identity = identity();
+        identity[2]["repositories"][0]["visibility"] = json!(visibility);
+        identity[2]["repositories"][0]["id"] = json!(repo_id);
+        let mut http = replies([device(VERIFICATION_URL), tokens("Original")].into_iter().chain(identity));
+        let id = auth.start(&mut http, &clock).unwrap().authorization.unwrap().id;
+        clock.advance(2000);
+        let result = auth.poll(id, &mut http, &mut vault, &clock);
+        assert_eq!(result.ok().and_then(|view| view.connection_handle).is_some(), expected);
+        assert_eq!(vault.writes, usize::from(expected));
+    }
+}

@@ -10,6 +10,31 @@ pub struct Scope<'a> {
     pub branch: &'a str,
 }
 
+/// A case-sensitive repository-relative directory. Root is represented separately.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderScope(String);
+
+impl FolderScope {
+    pub fn parse(path: &str) -> Result<Self, Error> {
+        if path.len() > 1024 || path.split('/').count() >= 16
+            || path.contains(['\\', ':']) || path.chars().any(char::is_control)
+            || path.split('/').any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
+            || path.split('/').next().is_some_and(|part| part.eq_ignore_ascii_case(".github"))
+        {
+            return Err(Error::InvalidPath);
+        }
+        Ok(Self(path.to_owned()))
+    }
+
+    pub fn path(&self) -> &str {
+        &self.0
+    }
+
+    pub fn contains(&self, path: &str) -> bool {
+        path.strip_prefix(&self.0).is_some_and(|suffix| suffix.starts_with('/') && suffix.len() > 1)
+    }
+}
+
 #[derive(Debug)]
 pub enum Error {
     Database(rusqlite::Error),
@@ -470,16 +495,92 @@ impl<'db> Library<'db> {
         })
     }
 
-    /// Include locally edited paths even when the current remote snapshot removed them.
-    pub fn editable_paths(&self) -> Result<Vec<String>, Error> {
+    /// Enumerate cached and pending paths for this scope only, including remote deletions.
+    pub fn paths(&self) -> Result<Vec<String>, Error> {
         let mut statement = self.db.prepare(
             "SELECT path FROM sync_library_notes WHERE library_id = ?1
-             UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1
              UNION SELECT path FROM sync_library_drafts WHERE library_id = ?1
-             ORDER BY path",
+             UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1 ORDER BY path"
         )?;
         let rows = statement.query_map([self.scope_id], |row| row.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Search only this cache/outbox, using the newest locally visible bytes.
+    pub fn search_paths(&self, query: &str) -> Result<Vec<String>, Error> {
+        let query = query.trim();
+        if query.is_empty() {
+            return self.paths();
+        }
+        if query.len() > 256 {
+            return Err(Error::InvalidPath);
+        }
+        let query = query.to_lowercase();
+        let mut statement = self.db.prepare(
+            "WITH paths AS (
+                SELECT path FROM sync_library_notes WHERE library_id = ?1
+             UNION SELECT path FROM sync_library_drafts WHERE library_id = ?1
+                UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1
+             )
+             SELECT paths.path, coalesce(d.markdown, o.markdown, n.markdown)
+               FROM paths
+               LEFT JOIN sync_library_drafts d ON d.library_id = ?1 AND d.path = paths.path
+               LEFT JOIN sync_library_outbox o ON o.library_id = ?1 AND o.path = paths.path
+               LEFT JOIN sync_library_notes n ON n.library_id = ?1 AND n.path = paths.path
+              ORDER BY paths.path",
+        )?;
+        let mut rows = statement.query([self.scope_id])?;
+        let mut matches = Vec::new();
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            let bytes: Vec<u8> = row.get(1)?;
+            let markdown = std::str::from_utf8(&bytes).map_err(|_| Error::InvalidMarkdown)?;
+            if path.to_lowercase().contains(&query) || markdown.to_lowercase().contains(&query) {
+                matches.push(path);
+            }
+        }
+        Ok(matches)
+    }
+
+    /// Resolve only the exact versions the user reviewed. Keeping local bytes queues a new
+    /// explicit attempt based on the reviewed remote. This operation cannot publish.
+    pub fn resolve_conflict(
+        &mut self,
+        editor: &EditorNote,
+        reviewed: &SnapshotVersion,
+        keep_local: bool,
+    ) -> Result<(), Error> {
+        let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let scope = self.scope_id;
+        let path = &editor.path;
+        if version(&tx, scope)?.as_ref() != Some(reviewed) {
+            return Err(Error::SnapshotChanged);
+        }
+        let edit = queued(&tx, scope, path)?.ok_or(Error::StaleEditor)?;
+        let protected = draft(&tx, scope, path)?;
+        let (operation, bytes) = protected.as_ref()
+            .map_or((&edit.operation, &edit.markdown), |draft| (&draft.operation, &draft.markdown));
+        let remote = note(&tx, scope, path)?;
+        if !matches!(&editor.origin, EditorOrigin::Local(id) if id == operation)
+            || editor.markdown.as_ref() != Some(bytes)
+            || divergence(&edit, remote.as_ref()).is_none()
+        {
+            return Err(Error::StaleEditor);
+        }
+
+        for sql in [
+            "DELETE FROM sync_library_drafts WHERE library_id = ?1 AND path = ?2",
+            "DELETE FROM sync_library_outbox WHERE library_id = ?1 AND path = ?2",
+            "DELETE FROM sync_library_acknowledged WHERE library_id = ?1 AND path = ?2",
+        ] {
+            tx.execute(sql, params![scope, path])?;
+        }
+        if keep_local {
+            queue(&tx, scope, path, &Uuid::new_v4().to_string(), reviewed.commit(),
+                remote.as_ref().map(|(blob, _)| blob.as_str()), bytes)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn pending_paths(&self) -> Result<Vec<String>, Error> {

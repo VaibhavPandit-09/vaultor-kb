@@ -19,7 +19,7 @@ use std::{
 };
 use uuid::Uuid;
 use vaultor_next::{
-    synced_library::{Provider, Repository, SyncError, SyncStatus},
+    synced_library::{FolderScope, Provider, Repository, SyncError, SyncStatus},
     synced_library_auth::{Authorization, Clock, Error, Http, Operation, Reply, Time, Trust, View},
     synced_library_github::{
         Error as ProviderError, Github, GraphqlHttp, HttpError, HttpResponse, SetupCatalog,
@@ -236,6 +236,18 @@ enum Request {
         handle: Uuid,
         branch: String,
     },
+    SelectFolder {
+        handle: Uuid,
+        folder: String,
+    },
+    Search {
+        query: String,
+    },
+    Resolve {
+        handle: Uuid,
+        editor: Uuid,
+        keep: bool,
+    },
     OpenNote {
         path: String,
     },
@@ -260,6 +272,7 @@ enum Request {
 #[derive(Serialize)]
 struct Response {
     authorization: View,
+    folder: Option<String>,
     branch: Option<String>,
     catalog: Option<SetupCatalog>,
     message: Option<&'static str>,
@@ -278,7 +291,7 @@ fn message(error: Error) -> &'static str {
         Error::StaleHandle => "Connect GitHub again before loading branches.",
         Error::Storage => "Could not access the protected GitHub grant.",
         Error::Denied | Error::WrongScope => {
-            "GitHub did not grant access to the configured private repository."
+            "GitHub did not grant access to the configured repository."
         }
         _ => "GitHub authorization could not complete. Try again.",
     }
@@ -326,6 +339,9 @@ fn run_setup<'local>(
         .lock()
         .map_err(|_| "GitHub setup is unavailable.")?;
     let mut branch = cache.selected()?;
+    if let Some(b) = &branch {
+        cache.activate(b)?;
+    }
     let mut resume_error = None;
     if current
         .as_ref()
@@ -380,11 +396,41 @@ fn run_setup<'local>(
                 .save(&mut cache, selected, editor, &markdown)
                 .map(|()| notice = Some("Saved on this device"))
         }
-        Request::Pull { handle } | Request::Sync { handle, .. } => {
+        Request::Search { query } => {
+            if query.len() > 256 {
+                Err("Use a shorter search.")
+            } else {
+                session.browser.query = query;
+                Ok(())
+            }
+        }
+        Request::Pull { handle }
+        | Request::Sync { handle, .. }
+        | Request::Resolve { handle, .. }
+        | Request::SelectFolder { handle, .. } => {
             let selected = branch.as_deref().ok_or("Choose a verified branch first.")?;
+            let choice = match &request {
+                Request::SelectFolder { folder, .. } => Some(folder.clone()),
+                _ => None,
+            };
+            let folder = match choice.as_deref() {
+                Some("") => None,
+                Some(f) => Some(
+                    FolderScope::parse(f)
+                        .map_err(|_| "Enter an exact repository-relative folder.")?,
+                ),
+                None => cache.folder.clone(),
+            };
+            let resolution = match request {
+                Request::Resolve { editor, keep, .. } => {
+                    session.browser.path(&cache, selected, editor)?;
+                    Some((editor, keep))
+                }
+                _ => None,
+            };
             let sync_path = match request {
                 Request::Sync { editor, .. } => {
-                    Some(session.browser.path(selected, editor)?.to_owned())
+                    Some(session.browser.path(&cache, selected, editor)?.to_owned())
                 }
                 _ => None,
             };
@@ -399,9 +445,22 @@ fn run_setup<'local>(
                         if disposable {
                             let mock = fixture_remote(path, workspace, selected)
                                 .map_err(UpdateError::Sync)?;
-                            let mut git = Github::new(mock, repo.into(), selected.into())
+                            let git = Github::new(mock, repo.into(), selected.into())
                                 .map_err(|error| UpdateError::Sync(SyncError::Provider(error)))?;
-                            return cache.update(selected, &mut git, sync_path.as_deref());
+                            let mut scoped = git.in_folder(folder.clone());
+                            if choice.is_some() {
+                                let scope = Repository {
+                                    provider: "github".into(),
+                                    id: repo.into(),
+                                    branch: selected.into(),
+                                };
+                                scoped
+                                    .head(&scope)
+                                    .and_then(|_| scoped.verify_folder())
+                                    .map_err(|e| UpdateError::Sync(SyncError::Provider(e)))?;
+                                return Ok(SyncStatus::Idle);
+                            }
+                            return cache.update(selected, &mut scoped, sync_path.as_deref());
                         }
                         let transport = SetupGraph {
                             env: &callbacks,
@@ -410,11 +469,47 @@ fn run_setup<'local>(
                             lease,
                             workspace,
                         };
-                        let mut git = Github::new(transport, repo.into(), selected.into())
+                        let git = Github::new(transport, repo.into(), selected.into())
                             .map_err(|error| UpdateError::Sync(SyncError::Provider(error)))?;
-                        cache.update(selected, &mut git, sync_path.as_deref())
+                        let mut scoped = git.in_folder(folder.clone());
+                        if choice.is_some() {
+                            let scope = Repository {
+                                provider: "github".into(),
+                                id: repo.into(),
+                                branch: selected.into(),
+                            };
+                            scoped
+                                .head(&scope)
+                                .and_then(|_| scoped.verify_folder())
+                                .map_err(|e| UpdateError::Sync(SyncError::Provider(e)))?;
+                            return Ok(SyncStatus::Idle);
+                        }
+                        cache.update(selected, &mut scoped, sync_path.as_deref())
                     });
             match result {
+                Ok(Ok(_)) if choice.is_some() => {
+                    if open_workspace(lease) != Some(workspace) {
+                        return Err("Workspace changed.".into());
+                    }
+                    cache.choose(selected, choice.as_deref().unwrap())?;
+                    session.browser.close();
+                    session.browser.query.clear();
+                    cache.activate(selected)?;
+                    notice = Some("Folder selected");
+                    Ok(())
+                }
+                Ok(Ok(_)) if resolution.is_some() => {
+                    let (editor, keep) = resolution.unwrap();
+                    let result = session.browser.resolve(&mut cache, selected, editor, keep);
+                    if result.is_ok() {
+                        notice = Some(if keep {
+                            "Local version queued. Sync to publish."
+                        } else {
+                            "Repository version accepted"
+                        });
+                    }
+                    result
+                }
                 Ok(Ok(status)) => {
                     session.browser.reload(&mut cache, selected)?;
                     notice = Some(match status {
@@ -442,7 +537,7 @@ fn run_setup<'local>(
         #[cfg(feature = "synced-library-fixture")]
         Request::FixtureCompete { editor } if disposable => {
             let selected = branch.as_deref().ok_or("Choose a verified branch first.")?;
-            let path_in_repo = session.browser.path(selected, editor)?;
+            let path_in_repo = session.browser.path(&cache, selected, editor)?;
             fixture_remote(path, workspace, selected)
                 .map_err(|_| "The fixture repository is unavailable.")?
                 .compete(path_in_repo)
@@ -493,6 +588,8 @@ fn run_setup<'local>(
                         }
                         if branch.as_deref() != Some(&selected) {
                             cache.select(&selected)?;
+                            cache.activate(&selected)?;
+                            session.browser.query.clear();
                             session.browser.close();
                             branch = Some(selected);
                         }
@@ -515,6 +612,7 @@ fn run_setup<'local>(
     }
     serde_json::to_value(Response {
         authorization,
+        folder: cache.folder.as_ref().map(|f| f.path().to_owned()),
         library: session.browser.view(&mut cache, branch.as_deref())?,
         branch,
         catalog,

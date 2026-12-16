@@ -16,6 +16,7 @@ struct Server {
     revision: u64,
     commits: usize,
     attempts: Vec<Value>,
+    blobs_read: Vec<String>,
     read_error: Option<u16>,
     before_commit: Option<(&'static str, Option<&'static str>)>,
     lose_response: bool,
@@ -129,6 +130,9 @@ impl Server {
             }
             TREE | BLOB => {
                 let oid = variables["oid"].as_str().unwrap();
+                if document == BLOB {
+                    self.blobs_read.push(oid.to_owned());
+                }
                 repository["object"] = objects[oid].clone();
                 assert_eq!(repository["object"]["oid"], oid);
             }
@@ -183,6 +187,7 @@ impl HttpFixture {
             revision: 1,
             commits: 0,
             attempts: Vec::new(),
+            blobs_read: Vec::new(),
             read_error: None,
             before_commit: None,
             lose_response: false,
@@ -483,4 +488,43 @@ fn setup_returns_empty_branches_and_refuses_an_unavailable_or_wrong_repository()
         Github::setup(SetupResponse(HttpResponse { status: 503, body: vec![] }), "R_setup".into()),
         Err(Error::Unavailable)
     );
+}
+
+
+#[test]
+fn selected_folder_ignores_sibling_blobs_and_keeps_write_and_delete_boundaries() {
+    let http = HttpFixture::new();
+    http.0.borrow_mut().visibility = "PUBLIC";
+    let folder = FolderScope::parse("notes").unwrap();
+    let mut adapter = http.adapter().in_folder(Some(folder.clone()));
+    let scope = Repository { provider: "github".into(), id: REPO.into(), branch: BRANCH.into() };
+    let head = adapter.head(&scope).unwrap();
+    adapter.verify_folder().unwrap();
+    assert!(http.0.borrow().blobs_read.is_empty(), "selection must not fetch note bytes");
+    let inventory = adapter.notes_at(&scope, &head).unwrap();
+    assert_eq!(inventory.iter().map(|note| note.path.as_str()).collect::<Vec<_>>(), [NOTE]);
+    assert_eq!(http.0.borrow().blobs_read, [object_digest("blob", ORIGINAL.as_bytes())]);
+    assert_eq!(adapter.compare_and_commit(&scope, &head, OTHER, b"# Accidental write"), Err(Error::WrongScope));
+    assert!(http.0.borrow().attempts.is_empty());
+
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut library = library(&mut db);
+    local_edit(&mut library, &mut adapter);
+    assert_eq!(library.sync_once(&mut adapter, NOTE).unwrap(), SyncStatus::Confirmed);
+    assert_eq!(http.0.borrow().notes[OTHER], "# Other\n");
+    assert_eq!(http.0.borrow().commits, 1);
+    assert_eq!(http.0.borrow().notes[NOTE], EDIT);
+
+    let mut editor = library.open_editor(NOTE).unwrap();
+    library.save_editor(&mut editor, b"# Unsent").unwrap();
+    http.0.borrow_mut().change(NOTE, None);
+    let head = adapter.head(&scope).unwrap();
+    assert_eq!(adapter.verify_folder(), Err(Error::MissingFolder));
+    assert_eq!(library.sync_once(&mut adapter, NOTE).unwrap(), SyncStatus::Conflict(Conflict::RemoteDeleted));
+    assert_eq!(library.open_editor(NOTE).unwrap().markdown.unwrap(), b"# Unsent");
+    assert_eq!(adapter.compare_and_commit(&scope, &head, NOTE, b"# Unexpected recreation"), Err(Error::MissingFolder));
+    assert_eq!(http.0.borrow().commits, 1);
+    assert!(FolderScope::parse(".GitHub/workflows").is_err());
+    assert!(FolderScope::parse("notes/../elsewhere").is_err());
+    assert!(!folder.contains("notes-sibling/note.md"));
 }

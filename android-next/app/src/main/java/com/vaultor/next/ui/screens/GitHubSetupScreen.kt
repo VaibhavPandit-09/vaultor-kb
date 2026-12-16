@@ -76,6 +76,11 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
     val library = response?.optJSONObject("library")
     val note = library?.optJSONObject("note")
     val editor = note?.stringOrNull("editor")
+    val folder = response?.stringOrNull("folder").orEmpty()
+    var choosing by remember(lease, branch) { mutableStateOf(false) }
+    var proposed by remember(lease, branch, folder) { mutableStateOf(folder) }
+    var query by remember(lease, branch, folder) { mutableStateOf(library?.optString("query").orEmpty()) }
+    var replaceLocal by remember(editor) { mutableStateOf(false) }
     val dirty = note != null && markdown != note.getString("markdown")
 
     fun send(op: String, argument: String? = null) {
@@ -83,10 +88,13 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
         val request = JSONObject().put("op", op)
         when (op) {
             "poll", "cancel" -> request.put("id", pending?.stringOrNull("id") ?: return)
-            "listBranches", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
+            "selectFolder", "resolve", "listBranches", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
         }
         when (op) {
             "selectBranch" -> request.put("branch", argument ?: return)
+            "selectFolder" -> request.put("folder", argument ?: return)
+            "search" -> request.put("query", argument ?: return)
+            "resolve" -> request.put("editor", editor ?: return).put("keep", argument == "local")
             "openNote" -> request.put("path", argument ?: return)
             "saveNote", "sync", "fixtureCompete" -> request.put("editor", editor ?: return)
         }
@@ -115,6 +123,7 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                 notice = value.stringOrNull("notice")
                 val newCatalog = value.optJSONObject("catalog")
                 val newHandle = value.getJSONObject("authorization").stringOrNull("connectionHandle")
+                if (op == "selectFolder" && message == null) query = ""
                 if (newHandle == null) catalog = null
                 else if (newCatalog != null) catalog = newCatalog
                 // Keep an unsaved buffer whenever the native operation refuses the save.
@@ -182,6 +191,10 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                 Text(conflict, style = MaterialTheme.typography.titleMedium)
                 Text("Remote Markdown", style = MaterialTheme.typography.labelLarge)
                 Text(note.stringOrNull("remoteMarkdown") ?: "The note is absent from the remote branch.")
+                Text("Both choices check GitHub again. Only Sync note publishes changes.")
+                val canResolve = !dirty && !busy && handle != null
+                Button(onClick = { send("resolve", "local") }, enabled = canResolve) { Text("Keep local version") }
+                TextButton(onClick = { replaceLocal = true }, enabled = canResolve) { Text("Use repository version") }
             }
             if (fixture != null) {
                 TextButton(onClick = { send("fixtureCompete") }, enabled = !dirty && !busy) {
@@ -203,12 +216,24 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 notice?.let { Text(it) }
                 if (branch != null) {
+                    Text(if (folder.isEmpty()) "Repository root" else "Folder · $folder")
+                    TextButton(onClick = { proposed = folder; choosing = true }, enabled = !busy && handle != null) {
+                        Text("Choose folder")
+                    }
+                    OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
+                        label = { Text("Search cached paths and Markdown") }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { send("search", query) }, enabled = !busy) { Text("Search offline") }
+                    if (!library?.optString("query").isNullOrEmpty()) {
+                        TextButton(onClick = { query = ""; send("search", "") }, enabled = !busy) {
+                            Text("Clear search · " + library?.optString("query").orEmpty())
+                        }
+                    }
                     TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
                         Text(if (showConnection) "Hide connection and branches" else "Connection and branches")
                     }
                     TextButton(onClick = { send("pull") }, enabled = !busy && handle != null) { Text("Pull branch") }
                     if (library?.optBoolean("hasSnapshot") != true) Text("Pull this branch to cache its notes.")
-                    else if (paths.isEmpty()) Text("No Markdown notes in this branch")
+                    else if (paths.isEmpty()) Text("No matching cached Markdown notes")
                 }
             }
             if (showConnection || branch == null) {
@@ -228,6 +253,7 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                             catalog?.let { listing ->
                                 Text(listing.getString("account"))
                                 Text(listing.getString("repository"))
+                                Text(listing.getString("visibility"))
                             }
                             if (fixture != null) {
                                 TextButton(onClick = {
@@ -275,6 +301,37 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
         }
     }
 
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text("Choose folder") },
+            text = {
+                Column {
+                    OutlinedTextField(proposed, { proposed = it }, singleLine = true,
+                        label = { Text("Exact folder path, for example Journal") })
+                    Text("Selection verifies the folder. Pull separately to cache notes.")
+                    TextButton(onClick = { choosing = false; send("selectFolder", "") }) { Text("Use repository root") }
+                }
+            },
+            confirmButton = { TextButton(enabled = proposed.isNotEmpty(), onClick = {
+                choosing = false
+                send("selectFolder", proposed)
+            }) { Text("Select folder") } },
+            dismissButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } },
+        )
+    }
+    if (replaceLocal) {
+        AlertDialog(
+            onDismissRequest = { replaceLocal = false },
+            title = { Text("Discard the local version?") },
+            text = { Text("This removes pending edits and any protected draft. If the repository note was deleted, the local note will disappear.") },
+            confirmButton = { TextButton(onClick = {
+                replaceLocal = false
+                send("resolve", "repository")
+            }) { Text("Discard local version") } },
+            dismissButton = { TextButton(onClick = { replaceLocal = false }) { Text("Cancel") } },
+        )
+    }
     if (discard) {
         AlertDialog(
             onDismissRequest = { discard = false },
