@@ -157,7 +157,7 @@ jobs:
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/android-arm64-release-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'd5c3a9834cc49989bc3e859448963ed830d2e8d7'
+      github.event.before == 'fa21336e5d6bb585cd8377c3f4f46b0fd43bca14'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -178,11 +178,15 @@ jobs:
             curl --disable --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' \
               -H "Authorization: Bearer $GH_TOKEN" "$1"
           }
-          test "$(public_status "$api/user")" = 401
-          test "$(public_status "$repo/releases/latest")" = 200
-          test "$(read_status "$repo/releases/latest")" = 200
+          whoami=$(public_status "$api/user")
+          latest_anon=$(public_status "$repo/releases/latest")
+          latest_read=$(read_status "$repo/releases/latest")
           anonymous=$(public_status "$repo/releases/482857233")
           readonly=$(read_status "$repo/releases/482857233")
+          printf 'Controls anonymous user HTTP %s, anonymous latest HTTP %s, read-only latest HTTP %s\n' "$whoami" "$latest_anon" "$latest_read"
           printf 'Draft 482857233 anonymous HTTP %s, job contents:read HTTP %s\n' "$anonymous" "$readonly"
+          test "$whoami" = 401
+          test "$latest_anon" = 200
+          test "$latest_read" = 200
           test "$anonymous" = 404
           [[ "$readonly" == 403 || "$readonly" == 404 ]]
