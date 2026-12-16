@@ -246,103 +246,146 @@ jobs:
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           umask 077
           cat > "$RUNNER_TEMP/android-title-upgrade.py" <<'JOURNEY'
+          """A stock-shaped install-over and title/body keyboard journey against disposable data."""
           import re
           import subprocess
           import sys
           import time
-          import xml.etree.ElementTree as xml
+          import xml.etree.ElementTree as ET
 
-          package = "com.vaultor.app.next"
-          activity = f"{package}/com.vaultor.next.ui.MainActivity"
-          device_xml = "/sdcard/vaultor-upgrade-test.xml"
-          title = "Upgrade preservation fixture"
+          PACKAGE = "com.vaultor.app.next"
+          ACTIVITY = PACKAGE + "/com.vaultor.next.ui.MainActivity"
+          XML = "/sdcard/vaultor-title-qa.xml"
+          TITLE = "Keyboard fixture"
+          BODY = "Body survives a blank title"
 
-          def adb(*args, timeout=25):
-              return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
 
-          def node(attribute, value, *, clickable=False, widget=None, focused=False):
-              until = time.monotonic() + 70
-              while time.monotonic() < until:
+          def adb(*args, timeout=30):
+              return subprocess.check_output(["adb", "-s", "emulator-5554", *args], text=True, timeout=timeout)
+
+
+          def nodes():
+              adb("shell", "uiautomator", "dump", XML)
+              return [n for n in ET.fromstring(adb("shell", "cat", XML)).iter("node")
+                      if n.get("package") == PACKAGE]
+
+
+          def wait(label, predicate, limit=75):
+              deadline = time.monotonic() + limit
+              last = []
+              while time.monotonic() < deadline:
                   try:
-                      adb("shell", "uiautomator", "dump", device_xml)
-                      tree = xml.fromstring(adb("shell", "cat", device_xml).strip())
-                      for item in tree.iter("node"):
-                          if item.get(attribute) != value or item.get("package") != package:
-                              continue
-                          if widget and item.get("class") != widget:
-                              continue
-                          if focused and item.get("focused") != "true":
-                              continue
-                          if clickable:
-                              bounds = [int(x) for x in re.findall(r"\d+", item.get("bounds", ""))]
-                              if len(bounds) != 4 or bounds[0] >= bounds[2] or bounds[1] >= bounds[3]:
-                                  continue
-                              adb("shell", "input", "tap", str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
-                          return
-                  except (xml.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                      last = nodes()
+                      match = next((n for n in last if predicate(n)), None)
+                      if match is not None:
+                          return match
+                  except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                       pass
-                  time.sleep(1)
-              raise SystemExit(f"Missing app UI state {attribute}={value}")
+                  time.sleep(.5)
+              safe = [(n.get("class"), n.get("text"), n.get("focused")) for n in last
+                      if n.get("class") in ("android.widget.EditText", "android.webkit.WebView")]
+              raise AssertionError(f"{label}: editor nodes={safe}")
 
-          def version(expected):
-              details = adb("shell", "dumpsys", "package", package)
-              if not re.search(rf"(?m)^\s*versionCode={expected}(?:\s|$)", details):
-                  raise SystemExit(f"Expected installed versionCode {expected}")
 
-          def launch_library():
-              adb("shell", "am", "force-stop", package)
-              print(adb("shell", "am", "start", "-W", "-n", activity).strip())
-              node("content-desc", "Library options")
+          def tap(n, near_top=False):
+              x, y, r, b = map(int, re.findall(r"\d+", n.get("bounds", "")))
+              adb("shell", "input", "tap", str(x + (min(32, (r-x)//2) if near_top else (r-x)//2)),
+                  str(y + (min(34, (b-y)//2) if near_top else (b-y)//2)))
 
-          def replace_title(old_title, new_title, *, wait_for_autosave=False):
-              # The title has an accessibility node even while editor initialization makes it read-only.
-              node("class", "android.webkit.WebView")
-              node("text", old_title, clickable=True, widget="android.widget.EditText")
-              node("text", old_title, widget="android.widget.EditText", focused=True)
-              adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
-              adb("shell", "input", "keyevent", "KEYCODE_DEL")
-              if wait_for_autosave:
-                  node("text", "Saved on device")
-                  time.sleep(1)
-              adb("shell", "input", "text", new_title.replace(" ", "%s"))
-              node("text", new_title, widget="android.widget.EditText", focused=True)
-              node("text", "Saved on device")
+
+          def title(n):
+              return n.get("class") == "android.widget.EditText"
+
+
+          def text_contains(value):
+              return lambda n: value in n.get("text", "") or value in n.get("content-desc", "")
+
+
+          def ime_ready(phase):
+              deadline = time.monotonic() + 30
+              while time.monotonic() < deadline:
+                  state = adb("shell", "dumpsys", "input_method")
+                  if re.search(r"\bmInputShown=true\b", state) and PACKAGE in state:
+                      print(f"IME visible for {phase}", flush=True)
+                      return
+                  time.sleep(.4)
+              raise AssertionError(f"IME never became visible for {phase}")
+
+
+          def focus_title(value):
+              wait("WebView ready", lambda n: n.get("class") == "android.webkit.WebView")
+              tap(wait("visible editable title", lambda n: title(n) and n.get("text") == value))
+              wait("title focus", lambda n: title(n) and n.get("focused") == "true" and n.get("text") == value)
+              ime_ready("title")
+
+
+          def clear_short_title(value):
+              adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+              adb("shell", "input", "keyevent", *["KEYCODE_DEL"] * len(value))
+
+
+          def open_library():
+              adb("shell", "am", "force-stop", PACKAGE)
+              adb("shell", "am", "start", "-W", "-n", ACTIVITY, timeout=75)
+              wait("Library ready", lambda n: n.get("content-desc") == "Library options")
+
+
+          def install(path, code, replace=False):
+              args = ["install", "--no-incremental"] + (["-r"] if replace else [])
+              assert "Success" in adb(*args, path, timeout=140)
+              assert re.search(rf"(?m)^\s*versionCode={code}\b", adb("shell", "dumpsys", "package", PACKAGE))
+              print(f"Installed code {code}", flush=True)
+
 
           mode = sys.argv[1]
+          assert mode in ("disposable", "upgrade")
+          stock_code = 43 if mode == "upgrade" else 44
+          adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+          adb("shell", "svc", "wifi", "disable")
+          adb("shell", "svc", "data", "disable")
+          assert adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1"
+          assert re.search(rf"(?m)^\s*versionCode={stock_code}\b", adb("shell", "dumpsys", "package", PACKAGE))
+          open_library()
+          tap(wait("New note", lambda n: n.get("content-desc") == "New note"))
+          focus_title("Note 1")
+          clear_short_title("Note 1")
+          adb("shell", "input", "text", TITLE.replace(" ", "%s"))
+          wait("typed baseline title", lambda n: title(n) and n.get("text") == TITLE)
+          wait("baseline saved", text_contains("Saved on device"))
+          open_library()
+          wait("baseline note persisted", text_contains(TITLE))
           if mode == "upgrade":
-              version(43)
-          elif mode == "disposable":
-              version(44)
-          else:
-              raise SystemExit("Unknown Android smoke mode")
+              adb("shell", "am", "force-stop", PACKAGE)
+              install(sys.argv[2], 44, replace=True)
+              open_library()
+              print("PASS stock code 43 upgraded in place to exact signed ARM64 code 44", flush=True)
+          tap(wait("upgraded note retained", text_contains(TITLE)))
+          focus_title(TITLE)
+          clear_short_title(TITLE)
+          wait("blank title before autosave", lambda n: title(n) and n.get("focused") == "true" and not n.get("text", "").strip())
+          wait("cleared title autosaved", text_contains("Saved on device"))
+          time.sleep(2)
+          wait("blank title remains focused past autosave", lambda n: title(n) and n.get("focused") == "true" and not n.get("text", "").strip())
+          ime_ready("cleared title after autosave")
+          print("PASS focused title remained blank through autosave", flush=True)
 
-          launch_library()
-          node("content-desc", "New note", clickable=True)
-          replace_title("Note 1", title)
-          launch_library()
-          node("text", title)
-          if mode == "upgrade":
-              print("PASS stock code43 saved and reopened the dummy note before upgrade", flush=True)
-              adb("shell", "am", "force-stop", package)
-              install = adb("install", "--no-incremental", "-r", sys.argv[2], timeout=120)
-              if "Success" not in install:
-                  raise SystemExit("Android Package Installer did not complete the in-place update")
-              version(44)
-              launch_library()
-
-          node("text", title, clickable=True)
-          node("text", title, widget="android.widget.EditText")
-          if mode == "upgrade":
-              print("PASS Android Package Installer upgraded code43 to exact signed code44 and the saved note reopened", flush=True)
-          probe = "Fresh title after clearing"
-          replace_title(title, probe, wait_for_autosave=True)
-          print(f"PASS {mode} code44 accepted only fresh text after clear and autosave", flush=True)
-          node("content-desc", "Back", clickable=True)
-          node("content-desc", "Library options")
-          node("text", probe)
-          node("text", "Highlights", clickable=True)
-          node("text", "Color meanings")
-          print(f"PASS {mode} code44 saved the replacement title and completed Back and tab navigation")
+          body = wait("editor body available", lambda n: n.get("class") == "android.webkit.WebView")
+          tap(body, near_top=True)
+          wait("title released focus", lambda n: title(n) and n.get("focused") != "true")
+          ime_ready("body")
+          adb("shell", "input", "text", BODY.replace(" ", "%s"))
+          wait("body marker visible", text_contains(BODY))
+          wait("body autosave status", text_contains("Saved on device"))
+          time.sleep(2)
+          open_library()
+          tap(wait("Library fallback title", text_contains("Untitled note")))
+          wait("body reopened from storage", text_contains(BODY))
+          wait("reopened fallback title", lambda n: title(n) and n.get("text") == "Untitled note")
+          print("PASS reopened note retained edited body and Untitled note display fallback", flush=True)
+          tap(wait("Editor Back", lambda n: n.get("content-desc") == "Back"))
+          wait("Back returned to Library", lambda n: n.get("content-desc") == "Library options")
+          tap(wait("Highlights tab", lambda n: n.get("text") == "Highlights"))
+          wait("Highlights opened", text_contains("Color meanings"))
           JOURNEY
       - name: Qualify and retain the exact unsigned APK
         id: qualify-apk
