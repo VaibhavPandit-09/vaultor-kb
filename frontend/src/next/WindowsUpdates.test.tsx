@@ -105,3 +105,41 @@ it('keeps the update button disabled during the native check and retains a separ
  fireEvent.click(summary);
  expect(details.open).toBe(false);
 });
+
+it('clears a stale offer, opens only official releases and requires a new check before install', async () => {
+  const {install} = await check('0.32.7', 'Old offer');
+  invoke.mockRejectedValueOnce('Windows update: installer download failed (download interrupted again after one retry).');
+  fireEvent.click(screen.getByRole('button', {name:'Check for updates'}));
+  const retry = await screen.findByRole('button', {name:'Retry update check'});
+  expect(screen.getByRole('status').textContent).toContain('installer download failed');
+  expect(screen.queryByRole('button', {name:'Update and restart'})).toBeNull();
+  expect(screen.queryByText('Old offer')).toBeNull();
+  const url = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases';
+  const link = screen.getByRole('link', {name:'official GitHub Releases'});
+  expect(link.getAttribute('href')).toBe(url);
+  invoke.mockRejectedValueOnce(Error('browser unavailable'));
+  fireEvent.click(link);
+  expect(invoke).toHaveBeenLastCalledWith('workspace',{request:{kind:'linked',request:{op:'web',url}}});
+  await screen.findByText('Could not open GitHub. Visit '+url+' in your browser.');
+  invoke.mockResolvedValueOnce({version:'0.32.7', notes:'New offer'});
+  fireEvent.click(retry);
+  expect(invoke).toHaveBeenLastCalledWith('stage_next_update');
+  await screen.findByText('New offer');
+  expect(screen.queryByText('official GitHub Releases')).toBeNull();
+  expect(screen.queryByText(/Could not open GitHub/)).toBeNull();
+  expect(install).not.toHaveBeenCalled();
+});
+
+it('does not retry a failed signature check or launch an installer', async () => {
+  invoke.mockResolvedValueOnce(['0.32.5', true])
+    .mockRejectedValueOnce('Windows update: installer signature verification failed.');
+  const install = vi.fn();
+  render(<WindowsUpdates install={install}/>);
+  fireEvent.click(await screen.findByRole('button', {name:'Check for updates'}));
+  await screen.findByText(/installer signature verification failed/);
+  expect(screen.getByText(/Do not run this installer/)).toBeTruthy();
+  expect(screen.queryByText('official GitHub Releases')).toBeNull();
+  expect(screen.queryByRole('button', {name:'Update and restart'})).toBeNull();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(install).not.toHaveBeenCalled();
+});

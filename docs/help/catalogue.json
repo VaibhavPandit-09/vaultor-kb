@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewed": "2026-11-24",
+  "reviewed": "2026-12-16",
   "baseline": {
     "windows": "0.27.0",
     "macos": "0.27.0",
@@ -2107,6 +2107,7 @@
       ],
       "tasks": [
         "Read installed-version changes in Settings and browse earlier release notes",
+        "Retry an interrupted Windows update check or find the official installer on GitHub Releases",
         "Read Windows update release notes and check GitHub release history before installing",
         "Create edit and recover a note after an unexpected close",
         "Dock the formatting toolbar or use contextual formatting for managed notes",
@@ -2246,6 +2247,9 @@
       "related": [],
       "evidence": [
         "frontend/src/next/NextApp.tsx",
+        "frontend/src/next/WindowsUpdates.tsx",
+        "next/src-tauri/src/windows_update.rs",
+        "next/src-tauri/src/windows_update/transfer.rs",
         "next/src-tauri/src/domain.rs",
         "next/src-tauri/src/host/mobile.rs",
         "next/src-tauri/src/host/browser.rs",

@@ -1,0 +1,7 @@
+Vaultor Next 0.32.8 for Windows
+
+- If a connection drops while Vaultor reads the release list or downloads an installer, Vaultor discards the partial download and tries again once.
+- If the check still fails, Settings tells you which step failed. Choose Retry update check or open official GitHub Releases for the Windows installer. If signature verification fails, stop and report the error.
+- Installation still requires a verified installer and your choice of Update and restart.
+
+On Vaultor Next 0.32.7, open Settings → Application and Storage → Check for updates. The new retry behavior takes effect after you install 0.32.8.

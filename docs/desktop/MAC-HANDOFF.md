@@ -171,3 +171,7 @@ For an authorized Mac companion, resolve the final Windows v0.32.6 tag. With dis
 ### Library menus / 0.32.7
 
 For an authorized Mac companion, resolve the final Windows v0.32.7 tag. In a disposable Library, verify the compact type chooser cue and focus return on Escape, then open a managed file from both row menus. Verify Open file and Open external copy are distinct, and check offline What’s New. Mac input, packaging, signing, and updater trust require separate qualification.
+
+### Windows update recovery / 0.32.8
+
+For an authorized Mac companion, resolve the final Windows v0.32.8 tag and follow the Apple Silicon procedure above. Confirm that the Windows updater and installer fallback remain unavailable on macOS. Check offline What’s New, saved notes, drafts and linked originals in a disposable profile. Mac packaging, signing and updater trust require separate qualification.
