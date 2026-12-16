@@ -20,6 +20,35 @@ The Electron-to-Next release uses manual Windows x64 install-over with a one-tim
 
 For Windows Next, build from the exact clean source with `next/scripts/build-windows.ps1` and the matching private Tauri updater key supplied privately through `TAURI_SIGNING_PRIVATE_KEY`. Run `node next/scripts/stage-windows-release.mjs <approved-source-commit> <approved-version>` to stage its setup executable, detached signature, `vaultor-next-windows-update.json`, source provenance and checksums. Verify the signed update round trip in isolated fixtures and the exact production binary in disposable installs. Keep production bytes in approved private storage during qualification. The historical 0.28.0 release used `--latest=false`. For the current hosted path, see the procedure below. [0.28.0 release record](releases/v0.28.0.md).
 
+For a normal Windows build targeting `com.vaultor.next` with Synced Library,
+supply the approved GitHub App's public Client ID and numeric App ID through
+`VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID` and `VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID`.
+The Windows Cargo build gate rejects missing or malformed identifiers and any
+qualification credentials, fixture settings or features. Use a separate app
+identifier for disposable builds. The build only needs these two public values.
+Each installed client must verify its own exact GitHub repository grant before
+online access. See the [repository grant contract](synced-library-qualification/REPOSITORY-GRANT-CONTRACT.md).
+
+For 0.33.0, review the exact approved production App IDs before the protected
+build. Inject only these public values into the clean Windows package step
+through reviewed release configuration, after checking the App registration
+and its installation policy. A syntactically valid ID is not proof of either.
+Use the existing Windows release environment and signer. Keep qualification
+pins, device grants, tokens and any client secret out of the workflow and
+installer.
+
+Before staging, complete the [joint operator runbook](synced-library-qualification/OPERATOR-LIVE.md)
+in the approved disposable repository. Record the exact package and receipts
+for offline Save/restart, explicit Sync both ways, conflict, and unchanged
+sibling and control. For the exact signed Windows 0.33.0 package, check
+disconnected Library setup, verify the configured App identity, and stage a
+stock 0.32.9 Settings download, verification and explicit install/restart that
+preserves note, recovery and settings state. Confirm bundled offline What's
+New against the release body. Promote only the retained signed bytes, verify
+public digests and keep feed activation separate. Recheck the stock Settings
+upgrade via the actual public feed after activation.
+
+
 ### Vaultor Next Windows-first release and fresh updater identity
 
 Windows x64 is the routine Vaultor Next release gate. Prioritize reliable daily editing, recovery and transfers, and verify smooth Windows interaction. Android is an optional sideloaded APK. macOS is built only on request using the [versioned Next handoff](MAC-HANDOFF.md#vaultor-next-on-request). The owner approved the fresh updater identity and clean reinstall used for 0.29.0. The first installer for the fresh identity is a manual install. Follow-up updates use the fresh key. The plan requires neither recovery of the old private key nor a Windows Authenticode publisher certificate. Keep the old release assets, feed evidence, and user data available. Treat the newly signed installer and the Tauri detached updater signature as distinct from Authenticode.

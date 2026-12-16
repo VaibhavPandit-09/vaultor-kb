@@ -179,3 +179,12 @@ For an authorized Mac companion, resolve the final Windows v0.32.8 tag and follo
 ### Windows updater controls / 0.32.9
 
 For a separately authorized Mac companion, resolve the final Windows v0.32.9 tag and follow the Apple Silicon procedure above. Verify the Windows download controls and installer fallback stay hidden on macOS. The Windows updater trust applies only to Windows.
+
+### Synced Library / 0.33.0
+
+Use the exact Windows 0.33.0 tag as the source reference after publication. The
+native GitHub authorization and credential storage in this release target
+Windows. Keep the feature out of a Mac installer until native
+credential storage and grant validation are added and qualified there. Confirm
+Help reflects the platform availability and preserve the existing Mac signing
+and updater path.

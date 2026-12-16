@@ -28,6 +28,25 @@ Browse pages, sidebar lists, Settings and dialogs scroll vertically within their
 
 Managed and linked-note titles use the original scroll-driven note heading. Linked notes keep an always-available External source disclosure, explicit Save and source review controls. Organization can be expanded explicitly; save status, resource actions and Close remain available in the title band. This reconciliation does not change autosave, recovery or linked Markdown's explicit Save.
 
+### Local Synced Library fixture
+
+Open **Sync fixture** from Library in a disposable qualification build, and connect the mock repository. The fixture shows a disposable verification code. Use **Approve simulated device** here, or cancel. Once connected, choose **Load branches**, verify the account and repository, and pick the default or another listed branch. Then choose a sample note. **Save locally** protects the Markdown on this device. Save before switching branches or notes, or closing the fixture. **Pull fixture** refreshes the simulated repository snapshot. **Sync fixture** attempts a simulated write. If a complete repository snapshot cannot be verified, the fixture keeps the last cached notes and saved edits. Try **Pull fixture** again before syncing.
+
+The last cache and saved local edits remain available offline, after a lost refresh reply or revoked access, and after disconnecting. If you see **Reconnect to sync**, approve a fresh test code. Reconnecting leaves queued edits on this device. Choose **Sync fixture** when you want to publish them to the simulated branch. A competing edit can appear as a conflict. Open **Review cached repository copy** to see that version while your text stays in the editor.
+
+The fixture uses sample notes and simulated GitHub replies. It does not sign in to a GitHub account. Ordinary installations do not expose it.
+
+### GitHub Synced Library on configured Windows installations
+
+Open **Synced Library** from Library and select **Connect GitHub**. Select **Open GitHub device approval**, then enter the displayed device code on GitHub's verification page. Select **Load repositories**, choose a verified repository, and select **Use repository**. Edits synced to a public repository become public.
+
+Select **Load branches** and choose a branch. To use a particular folder, enter its exact path from the repository root, such as `Notes/Journal`, and select **Use folder**. **Use repository root** switches back to the full branch. Select **Pull** to cache Markdown from the selected scope. Use **Search cached notes** to find paths or text, including saved offline edits. This search is inside Synced Library. Return to the same repository, branch and folder to recover its pending saves.
+
+
+Open a cached note in the Markdown source editor. **Save locally** (Ctrl+S) keeps edits on this device, including when disconnected. The selected branch and saved edits reopen after restart. Opening notes, reconnecting, and Pull do not publish edits. Choose **Sync this note** when you want to send its queued edit to that branch.
+
+If GitHub changed the note, review the repository copy beside your local text. **Keep my edit** queues your reviewed local text again and still requires explicit Sync. **Use repository version** asks before discarding the local edit. If the reviewed versions change, reopen the note and review again. Files with mixed or bare carriage-return line endings are read-only because the source editor cannot preserve them safely.
+
 ## Open Notes and journeys
 
 Use available panes is the default opening policy for a workspace without a saved choice. Direct opens, including Open Notes and linked documents, use a free configured slot before replacing the selected pane. At capacity, the selected pane is reused and its displaced session remains in Open Notes. Reopening a visible note focuses its existing session and keeps its journey and reading position. Following a link or explicitly targeting a pane keeps that destination. The opening choice is saved with the workspace and survives restart. Existing saved Reuse selected pane choices are preserved; older values do not identify whether the choice was deliberate.

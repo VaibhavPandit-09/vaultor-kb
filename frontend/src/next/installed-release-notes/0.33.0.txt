@@ -1,0 +1,7 @@
+Vaultor Next 0.33.0 for Windows
+
+Open Synced Library from Library to connect a GitHub repository you have access to. Choose a branch and, if you want, one folder. Pull its Markdown into Vaultor so you can find and edit cached notes offline.
+
+Save keeps edits on this device. Use Sync when you are ready to send them to GitHub. If the same file changed on GitHub, Vaultor lets you review both versions before choosing what to keep. Check your repository’s visibility before syncing. Changes sent to a public repository are public.
+
+To install from 0.32.9, open Settings → Application and Storage → Check for updates. Review the release notes and choose Download update. When verification finishes, choose Update and restart.

@@ -1,0 +1,472 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import AppModal from '../components/modals/AppModal';
+import { linkedCommand } from './linked';
+
+type Sample = 'plan' | 'checklist';
+type Catalog = { account: string; repository: string; visibility?: 'PUBLIC' | 'PRIVATE'; defaultBranch: string | null; branches: string[] };
+type Repository = 'notesSandbox';
+type RepositoryLabel = { name: string; public: boolean };
+type RepositoryChoice = { choice: string; label: RepositoryLabel };
+type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess' | 'loseRefreshReply' | 'toggleIncompleteSnapshot';
+type Request =
+  | { op: 'status' | 'disconnect' | 'listBranches' | 'listRepositories' }
+  | { op: 'connect'; repository: Repository }
+  | { op: 'pollAuthorization' | 'approveDevice' | 'cancelAuthorization' | 'expireDeviceCode'; id: string }
+  | { op: 'selectRepository'; choice: string }
+  | { op: 'selectBranch'; branch: string }
+  | { op: 'selectFolder'; path: string | null }
+  | { op: 'search'; query: string }
+  | { op: 'open'; sample: Sample }
+  | { op: 'openNote'; path: string }
+  | { op: 'pullBranch'; branch: string }
+  | { op: 'resolve'; session: string; review: string; keepLocal: boolean }
+  | { op: 'save'; session: string; markdown: string }
+  | { op: 'pull' | 'sync'; session: string }
+  | { op: 'scenario'; session: string; condition: Condition };
+
+type NoteView = {
+  session: string;
+  sample?: Sample;
+  path?: string;
+  editable?: boolean;
+  conflictReview?: string | null;
+  markdown: string;
+  local: 'cached' | 'queued' | 'protectedDraft';
+  conflict: 'changed' | 'deleted' | 'created' | null;
+  cachedMarkdown: string | null;
+  attempt?: 'none' | 'confirmed' | 'retry';
+};
+
+type DeviceInstructions = {
+  id: string;
+  verificationUri: string;
+  userCode: string;
+  pollAfterMs: number;
+  expiresInMs: number;
+};
+
+type View = {
+  repository: Repository | null;
+  branch: string | null;
+  connection: 'disconnected' | 'connected' | 'offline' | 'reconnectRequired' | 'revoked';
+  authorization: {
+    status: 'disconnected' | 'awaitingApproval' | 'connected' | 'cancelled' | 'expired' | 'reconnectRequired' | 'revoked';
+    connectionHandle: string | null;
+    authorization: DeviceInstructions | null;
+  };
+  catalog?: Catalog | null;
+  repositoryPicker?: boolean;
+  selectedRepository?: RepositoryLabel | null;
+  repositories?: RepositoryChoice[] | null;
+  paths?: string[];
+  folder?: string | null;
+  matches?: string[] | null;
+  feedback?: string | null;
+  simulation?: boolean;
+  note: NoteView | null;
+};
+
+const connectionStatus: Record<View['connection'], string> = {
+  disconnected: 'Mock repository disconnected. Cached notes remain available.',
+  connected: 'Mock repository connected.',
+  offline: 'Offline simulation. Cached notes and local saves remain available.',
+  reconnectRequired: 'Reconnect to sync. Cached notes and local edits are still available.',
+  revoked: 'Mock access revoked. Local edits and cached notes remain available.',
+};
+
+const localStatus: Record<NoteView['local'], string> = {
+  cached: 'Showing the cached snapshot.',
+  queued: 'Saved locally. Waiting to sync.',
+  protectedDraft: 'Newer draft protected on this device. The earlier write must be confirmed first.',
+};
+
+const conflicts: Record<NonNullable<NoteView['conflict']>, string> = {
+  changed: 'The repository copy changed. Your local edit is protected.',
+  deleted: 'The repository copy was deleted. Your local edit is protected.',
+  created: 'A repository copy now exists at this path. Your local edit is protected.',
+};
+
+const requestFixture = (workspace: string, request: Request, connectionHandle: string | null = null) =>
+  invoke<View>('synced_library_fixture', { workspace, request, connectionHandle });
+
+async function requestSetup(workspace: string, request: Request, connectionHandle: string | null = null): Promise<View> {
+  const result = await invoke<Pick<View, 'authorization' | 'branch' | 'catalog' | 'repositoryPicker' | 'selectedRepository' | 'repositories' | 'paths' | 'folder' | 'matches' | 'feedback' | 'simulation' | 'note'>>('synced_library_setup', {
+    workspace, request: request.op === 'connect' ? { op: 'connect' } : request, connectionHandle,
+  });
+  const status = result.authorization.status;
+  const connection = status === 'connected' || status === 'reconnectRequired' || status === 'revoked'
+    ? status : 'disconnected';
+  return { ...result, connection, repository: null };
+}
+
+export default function SyncedLibraryFixture({
+  workspace, close, onBlockingChange, production = false,
+}: {
+  workspace: string;
+  production?: boolean;
+  close: () => void;
+  onBlockingChange: (blocking: boolean) => void;
+}) {
+  const requestSync = production ? requestSetup : requestFixture;
+  const [repositories, setRepositories] = useState<RepositoryChoice[] | null>(null);
+  const [choice, setChoice] = useState('');
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [view, setView] = useState<View>();
+  const [markdown, setMarkdown] = useState('');
+  const [folderPath, setFolderPath] = useState('');
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [confirmRepositoryCopy, setConfirmRepositoryCopy] = useState(false);
+  const [confirmLocalCopy, setConfirmLocalCopy] = useState(false);
+  const running = useRef(false);
+  const alive = useRef(false);
+  const cancelledAttempt = useRef<string | undefined>(undefined);
+  const cancelling = useRef(false);
+  const note = view?.note;
+  const device = view?.authorization.authorization;
+  const dirty = note != null && markdown !== note.markdown;
+  const locked = busy || dirty;
+  const hasGrant = view?.connection === 'connected' || view?.connection === 'offline';
+
+  useEffect(() => {
+    alive.current = true;
+    running.current = true;
+    let current = true;
+    onBlockingChange(true);
+    void requestSync(workspace, { op: 'status' }).then(result => {
+      if (!current) return;
+      setView(result);
+      setCatalog(result.catalog ?? null);
+      setRepositories(null);
+      setChoice('');
+      setMarkdown(result.note?.markdown ?? '');
+      setFolderPath(result.folder ?? '');
+      setQuery('');
+      setMatches(null);
+    }).catch(failure => {
+      if (current) setError(String(failure));
+    }).finally(() => {
+      if (!current) return;
+      running.current = false;
+      setBusy(false);
+      onBlockingChange(false);
+    });
+    return () => {
+      current = false;
+      alive.current = false;
+      onBlockingChange(false);
+    };
+  }, [workspace, onBlockingChange, requestSync]);
+
+  const perform = async (request: Request) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    if (request.op === 'listRepositories') {
+      setRepositories(null);
+      setChoice('');
+    }
+    onBlockingChange(true);
+    let remainsDirty = dirty;
+    const wasCancelled = () => request.op === 'pollAuthorization' && request.id === cancelledAttempt.current;
+    try {
+      const result = await requestSync(workspace, request, view?.authorization.connectionHandle);
+      if (!alive.current || wasCancelled()) return;
+      setView(result);
+      setConfirmRepositoryCopy(false);
+      setConfirmLocalCopy(false);
+      if (result.catalog) setCatalog(result.catalog);
+      else if (result.connection !== 'connected' || request.op === 'connect' || request.op === 'selectRepository') setCatalog(null);
+      if (request.op === 'listRepositories') setRepositories(result.repositories ?? []);
+      if (result.connection !== 'connected' || request.op === 'selectRepository') {
+        setRepositories(null);
+        setChoice('');
+      }
+      setMarkdown(result.note?.markdown ?? '');
+      if (request.op === 'selectRepository' || request.op === 'selectBranch' || request.op === 'selectFolder') {
+        setFolderPath(result.folder ?? '');
+        setQuery('');
+        setMatches(null);
+      }
+      if (request.op === 'pullBranch' || request.op === 'save' || request.op === 'resolve' || request.op === 'sync') {
+        setQuery('');
+        setMatches(null);
+      }
+      if (request.op === 'search') setMatches(result.matches ?? null);
+      remainsDirty = false;
+    } catch (failure) {
+      if (alive.current && !wasCancelled()) {
+        setError(String(failure));
+        if (production) {
+          const status = await requestSetup(workspace, { op: 'status' }).catch(() => undefined);
+          if (alive.current && status) {
+            setView(status);
+            if (status.connection !== 'connected') {
+              setCatalog(null);
+              setRepositories(null);
+              setChoice('');
+            }
+          }
+        }
+      }
+    } finally {
+      running.current = false;
+      if (alive.current && !wasCancelled()) {
+        setBusy(false);
+        onBlockingChange(remainsDirty);
+      }
+    }
+  };
+
+  const cancelAuthorization = async (id: string) => {
+    if (cancelling.current) return;
+    cancelling.current = true;
+    cancelledAttempt.current = id;
+    setBusy(true);
+    setError('');
+    onBlockingChange(true);
+    try {
+      const result = await requestSync(workspace, { op: 'cancelAuthorization', id });
+      if (alive.current) setView(result);
+    } catch (failure) {
+      if (alive.current) setError(String(failure));
+    } finally {
+      cancelling.current = false;
+      if (alive.current) {
+        setBusy(false);
+        onBlockingChange(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!device || busy || device.id === cancelledAttempt.current) return;
+    const timer = window.setTimeout(() => {
+      void perform({ op: 'pollAuthorization', id: device.id });
+    }, Math.max(150, device.pollAfterMs));
+    return () => window.clearTimeout(timer);
+  });
+
+  const openDeviceApproval = async () => {
+    try {
+      await linkedCommand({op:'web',url:'https://github.com/login/device'});
+    } catch {
+      if (alive.current) setError('Could not open the GitHub device approval page. Open https://github.com/login/device in your browser.');
+    }
+  };
+
+  const visiblePaths = matches ?? view?.paths ?? [];
+  const dismiss = () => {
+    if (running.current || cancelling.current) return;
+    if (dirty) {
+      setError('Save locally before closing Synced Library or changing notes.');
+      return;
+    }
+    close();
+  };
+
+  const scenario = (condition: Condition) => {
+    if (note) void perform({ op: 'scenario', session: note.session, condition });
+  };
+
+  return createPortal(
+    <AppModal open title={production ? "Synced Library" : "Synced Library fixture"} widthClassName="max-w-2xl"
+      description={production ? "Open cached Markdown, save locally, and sync explicitly." : "Sample repository using simulated GitHub responses on this device."}
+      onClose={dismiss}>
+      <div className="next-sync-fixture">
+        <div className="next-sync-fixture-actions">
+          <button type="button" className="library-button"
+            disabled={locked || !!device || hasGrant}
+            onClick={() => void perform({ op: 'connect', repository: 'notesSandbox' })}>
+            {production ? 'Connect GitHub' : view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
+          </button>
+          {(production || view?.repository) && view && view.connection !== 'disconnected' &&
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'disconnect' })}>Disconnect</button>}
+        </div>
+        {device && <section aria-label={production ? "GitHub device approval" : "Simulated GitHub device approval"}>
+          <p>{production && !view?.simulation ? "Device code" : "Simulation code"} <strong>{device.userCode}</strong></p>
+          <p>{production && !view?.simulation ? "In your browser, open " : "Live authorization would use "}{device.verificationUri}.{production && !view?.simulation ? " Enter the device code to continue." : " Approve the simulated device here."}</p>
+          <div className="next-sync-fixture-actions">
+            {production && !view?.simulation && <button type="button" className="library-button"
+              onClick={()=>void openDeviceApproval()}>Open GitHub device approval</button>}
+            {(!production || view?.simulation) && <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'approveDevice', id: device.id })}>Approve simulated device</button>}
+            <button type="button" className="library-button" disabled={dirty}
+              onClick={() => void cancelAuthorization(device.id)}>Cancel authorization</button>
+            {!production && <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'expireDeviceCode', id: device.id })}>Expire test code</button>}
+          </div>
+        </section>}
+        {view?.authorization.status === 'expired' && <p role="status">The approval code expired.</p>}
+        {view?.authorization.status === 'cancelled' && <p role="status">Authorization cancelled.</p>}
+        {view && (production || view.repository) && (!device || view.branch) && <div className="next-sync-fixture-actions">
+          {view.selectedRepository && <p>
+            Repository: {view.selectedRepository.name} ({view.selectedRepository.public ? 'public' : 'private'})
+            {view.selectedRepository.public && '. Synced edits in this repository will be public.'}
+          </p>}
+          {view.connection === 'connected' && view.repositoryPicker && <>
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'listRepositories' })}>{repositories ? 'Refresh repositories' : 'Load repositories'}</button>
+            {repositories?.length ? <form className="next-sync-fixture-actions" aria-label="Select GitHub repository"
+              onSubmit={event => { event.preventDefault(); if (!locked && choice) void perform({ op: 'selectRepository', choice }); }}>
+              <label htmlFor="next-sync-repository">GitHub repository</label>
+              <select id="next-sync-repository" value={choice} disabled={locked} onChange={event => setChoice(event.target.value)}>
+                <option value="" disabled>Choose a repository</option>
+                {repositories.map(item => <option key={item.choice} value={item.choice}>
+                  {item.label.name} ({item.label.public ? 'public' : 'private'})
+                </option>)}
+              </select>
+              <button type="submit" className="library-button" disabled={locked || !choice}>Use repository</button>
+            </form> : repositories && <p role="status">No eligible repositories. Verify the GitHub App has selected-repository access and permission to write.</p>}
+          </>}
+          {view.connection === 'connected' && (!view.repositoryPicker || view.selectedRepository) && <>
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Refresh branches' : 'Load branches'}</button>
+            {catalog && <>
+              <p>Account: {catalog.account} · Repository: {catalog.repository}{catalog.visibility && ` (${catalog.visibility.toLowerCase()})`}</p>
+              {catalog.visibility === 'PUBLIC' && !view.selectedRepository && <p>Synced edits in this repository will be public.</p>}
+              {catalog.branches.length ? <>
+                <label htmlFor="next-sync-branch">Branch</label>
+                <select id="next-sync-branch" value={view.branch ?? ''} disabled={locked}
+                  onChange={event => void perform({ op: 'selectBranch', branch: event.target.value })}>
+                  <option value="" disabled>Choose a branch</option>
+                  {catalog.branches.map(branch => <option key={branch} value={branch}>
+                    {branch}{branch === catalog.defaultBranch ? ' (default)' : ''}
+                  </option>)}
+                </select>
+              </> : <p role="status">No branches are available in this repository.</p>}
+            </>}
+          </>}
+          {production && view.branch && <>
+            {hasGrant && <form aria-label="Select repository folder" className="next-sync-fixture-actions"
+              onSubmit={event => { event.preventDefault(); if (!locked && folderPath) void perform({op:'selectFolder',path:folderPath}); }}>
+              <label htmlFor="next-sync-folder">Repository folder</label>
+              <input id="next-sync-folder" placeholder="Notes/Journal" value={folderPath} disabled={locked}
+                onChange={event=>setFolderPath(event.target.value)}/>
+              <button type="submit" className="library-button" disabled={locked || !folderPath || folderPath === view.folder}>Use folder</button>
+              {view.folder && <button type="button" className="library-button" disabled={locked}
+                onClick={()=>void perform({op:'selectFolder',path:null})}>Use repository root</button>}
+            </form>}
+            <button type="button" className="library-button" disabled={locked || !hasGrant}
+              onClick={() => void perform({ op: 'pullBranch', branch: view.branch! })}>Pull</button>
+            <form role="search" aria-label="Search synced notes" className="next-sync-fixture-actions"
+              onSubmit={event=>{event.preventDefault();if (!locked && query.trim()) void perform({op:'search',query});}}>
+              <label htmlFor="next-sync-search">Search cached notes</label>
+              <input id="next-sync-search" type="search" value={query} disabled={locked}
+                onChange={event=>{setQuery(event.target.value);setMatches(null);}}/>
+              <button type="submit" className="library-button" disabled={locked || !query.trim()}>Search</button>
+              {matches && <button type="button" className="library-button" disabled={locked}
+                onClick={()=>{setQuery('');setMatches(null);}}>Clear search</button>}
+            </form>
+            <label htmlFor="next-sync-path">Cached note</label>
+            <select id="next-sync-path" value={visiblePaths.includes(note?.path ?? '') ? note?.path : ''} disabled={locked || !visiblePaths.length}
+              onChange={event => void perform({ op: 'openNote', path: event.target.value })}>
+              <option value="" disabled>{visiblePaths.length ? 'Choose a note' : matches ? 'No matching notes' : 'No cached notes'}</option>
+              {visiblePaths.map(path => <option key={path} value={path}>{path}</option>)}
+            </select>
+          </>}
+          {view.branch && !production && <>
+            <label htmlFor="next-sync-sample">Sample note</label>
+            <select id="next-sync-sample" value={note?.sample ?? ''} disabled={locked}
+              onChange={event => void perform({ op: 'open', sample: event.target.value as Sample })}>
+              <option value="" disabled>Choose a sample</option>
+              <option value="plan">Project plan</option>
+              <option value="checklist">Checklist</option>
+            </select>
+          </>}
+        </div>}
+        {view && <div role="status" className="next-sync-fixture-status">
+          <p>{production
+            ? view.connection === 'connected'
+              ? (view.branch ? `Selected branch: ${view.branch}` : 'GitHub connected. Load branches to choose one.')
+              : 'GitHub is disconnected. Cached notes and saved edits remain available.'
+            : connectionStatus[view.connection]}</p>
+          {production && view.branch && view.connection !== 'connected' && <p>Cached branch: {view.branch}</p>}
+          {production && view.branch && <p>Folder: {view.folder ?? 'Repository root'}</p>}
+          {matches && <p>{matches.length === 1 ? '1 matching note' : `${matches.length} matching notes`}</p>}
+          {view.feedback && <p>{view.feedback}</p>}
+          {note && <>
+            <p>{dirty ? 'Unsaved changes in this editor.' : localStatus[note.local]}</p>
+            {note.conflict && <p>{conflicts[note.conflict]}</p>}
+            {note.attempt === 'confirmed' && <p>One fixture write confirmed.</p>}
+            {note.attempt === 'retry' && <p>Write unconfirmed. Pull or retry when available.</p>}
+          </>}
+        </div>}
+        {error && <p role="alert">{error}</p>}
+        {note && <>
+          {note.editable === false && <p>This note uses line endings that the editor cannot preserve. The cached copy is read-only.</p>}
+          <label htmlFor="next-sync-markdown">Markdown</label>
+          <textarea id="next-sync-markdown" rows={7} spellCheck={false} value={markdown} disabled={busy} readOnly={note.editable === false}
+            onKeyDown={event => {
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!busy && dirty && note.editable !== false) void perform({ op: 'save', session: note.session, markdown });
+              }
+            }}
+            onChange={event => {
+              setMarkdown(event.target.value);
+              setError('');
+              onBlockingChange(event.target.value !== note.markdown);
+            }}/>
+          <div className="next-sync-fixture-actions">
+            <button type="button" className="library-button" disabled={busy || !dirty || note.editable === false}
+              onClick={() => void perform({ op: 'save', session: note.session, markdown })}>Save locally</button>
+            {!production && <button type="button" className="library-button" disabled={locked || !hasGrant}
+              onClick={() => void perform({ op: 'pull', session: note.session })}>Pull fixture</button>}
+            <button type="button" className="library-button" disabled={locked || !hasGrant || (production && (note.local === 'cached' || !!note.conflict))}
+              onClick={() => void perform({ op: 'sync', session: note.session })}>{production ? 'Sync this note' : 'Sync fixture'}</button>
+          </div>
+          {note.conflict && note.cachedMarkdown !== null && <details>
+            <summary>Review cached repository copy</summary>
+            <pre>{note.cachedMarkdown}</pre>
+          </details>}
+          {production && note.conflictReview && <div className="next-sync-fixture-actions">
+            {confirmLocalCopy ? <>
+              <p>Keep your edit based on the reviewed repository version? Sync will still be required.</p>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: true })}>Confirm keep local</button>
+              <button type="button" className="library-button" onClick={() => setConfirmLocalCopy(false)}>Cancel</button>
+            </> : <button type="button" className="library-button" disabled={locked || confirmRepositoryCopy}
+              onClick={() => setConfirmLocalCopy(true)}>Keep my edit…</button>}
+            {confirmRepositoryCopy ? <>
+              <p>Discard the saved local edit and use the reviewed repository version?</p>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: false })}>Discard local edit</button>
+              <button type="button" className="library-button" onClick={() => setConfirmRepositoryCopy(false)}>Cancel</button>
+            </> : <button type="button" className="library-button" disabled={locked || confirmLocalCopy}
+              onClick={() => setConfirmRepositoryCopy(true)}>Use repository version…</button>}
+          </div>}
+          {!production && hasGrant && <details>
+            <summary>Simulation controls</summary>
+            <div className="next-sync-fixture-actions">
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario(view.connection === 'offline' ? 'online' : 'offline')}>
+                {view.connection === 'offline' ? 'Go online' : 'Simulate offline'}
+              </button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('loseConfirmation')}>Lose next confirmation</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('competingEdit')}>Add competing edit</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('revoke')}>Simulate revoked access</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('expireAccess')}>Expire test access token</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('loseRefreshReply')}>Lose next refresh reply</button>
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => scenario('toggleIncompleteSnapshot')}>Toggle incomplete snapshot</button>
+            </div>
+          </details>}
+        </>}
+      </div>
+    </AppModal>,
+    document.body,
+  );
+}
