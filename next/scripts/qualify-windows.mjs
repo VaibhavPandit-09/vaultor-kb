@@ -18,8 +18,17 @@ import {setTimeout as delay} from 'node:timers/promises';
 assert.equal(process.env.GITHUB_ACTIONS, 'true', 'Use a disposable hosted runner only');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.equal(process.platform, 'win32');
-const {predecessor, dir, installerHash:expectedInstallerHash, version:expectedVersion, sourceCommit}
+const {predecessor, dir, installerHash:expectedInstallerHash, version:fixtureVersion, sourceCommit}
   = await qualificationIdentity(process.argv.slice(2));
+const updaterCapture = process.env.VAULTOR_UPDATER_CAPTURE;
+const qualifyUpdaterInstall = process.env.VAULTOR_UPDATER_INSTALL_QUALIFICATION === 'true';
+if (qualifyUpdaterInstall) {
+  assert(updaterCapture && !expectedInstallerHash && predecessor === 'fresh');
+  assert.match(process.env.VAULTOR_UPDATER_TARGET_IMAGE_SHA256 ?? '', /^[a-f0-9]{64}$/);
+}
+const expectedVersion = qualifyUpdaterInstall ? '0.32.8' : fixtureVersion;
+const targetVersion = qualifyUpdaterInstall ? '0.32.9' : '0.28.1';
+
 const verifyOfflineNotes = process.env.VAULTOR_VERIFY_INSTALLED_NOTES === 'true';
 if (verifyOfflineNotes) {
   assert(expectedInstallerHash && predecessor === 'fresh' && process.env.VAULTOR_VERIFY_PUBLIC_FEED !== 'true',
@@ -376,7 +385,6 @@ let payloadCase = 'tampered';
 let installerRequests = 0;
 let feedNotes;
 let rangeRequests = 0;
-const updaterCapture = process.env.VAULTOR_UPDATER_CAPTURE;
 if (!expectedInstallerHash) {
   const nextPayload = await readFile(join(dir,'second.exe'));
   const nextSig = (await readFile(join(dir,'second.exe.sig'),'utf8')).trim();
@@ -396,7 +404,7 @@ if (!expectedInstallerHash) {
     if(req.url === '/vaultor-next-windows-update.json') {
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify({
-        version:'0.28.1',
+        version:targetVersion,
         notes:feedNotes,
         platforms:{'windows-x86_64':{signature:payloadCase==='untrusted'?untrustedSig:nextSig,url:'https://127.0.0.1:'+feed.address().port+'/second.exe'}},
       }));
@@ -463,7 +471,7 @@ const collection = await request({kind:'createCollection',name:'Retain this coll
 const note = await request({kind:'createNote',title:'Retain this note',collection:collection.id});
 await request({kind:'save',id:note.id,title:note.title,revision:note.revision,content:doc('Saved in Next before updating')});
 const saved = await request({kind:'read',id:note.id});
-if (!expectedInstallerHash && predecessor === 'fresh') await verifyLinkedSaveRestart();
+if (!expectedInstallerHash && predecessor === 'fresh' && !qualifyUpdaterInstall) await verifyLinkedSaveRestart();
 await request({kind:'draft',id:note.id,baseRevision:saved.revision,token:'qualification-2026',sequence:1,title:note.title,content:doc('Protected before updating')});
 await request({kind:'setting',key:'theme',value:'dark'});
 const sample = join(dir,'known-bytes.bin');
@@ -606,16 +614,17 @@ async function uninstallNext() {
 }
 if (updaterCapture) {
   const {qualifyUpdaterPage} = await import('./qualify-updater-page.mjs');
-  await qualifyUpdaterPage({app,eventually,directory:updaterCapture,fixture:expectedInstallerHash?null:{
+  const startInstall = await qualifyUpdaterPage({app,eventually,directory:updaterCapture,fixture:expectedInstallerHash?null:{
     setCase(kind) {
       payloadCase = kind;
       installerRequests = 0;
       rangeRequests = 0;
-      feedNotes = 'Synthetic target release notes';
+      feedNotes = 'Synthetic target release notes\n\n' + 'A disposable change for the long-notes layout.\n'.repeat(100);
     },
     requests:()=>installerRequests,
     rangeRequests:()=>rangeRequests,
   }});
+  if (qualifyUpdaterInstall) await installAndReadBack(startInstall);
   await quitNext();
   await uninstallNext();
   process.exit(0);
@@ -807,8 +816,8 @@ const readOffer = () => app.evaluate(`(() => {
   if (!section) return null;
   return {
     paragraphs: [...section.querySelectorAll('p')].map(paragraph => paragraph.textContent),
-    containsMarkup: Boolean(section.querySelector('strong, a')),
-    canInstall: [...section.querySelectorAll('button')].some(button =>
+    containsMarkup: Boolean(section.querySelector('.next-update-notes strong, .next-update-notes a')),
+    canInstall: [...document.querySelectorAll('.next-update-actions button')].some(button =>
       !button.disabled && button.textContent.trim() === 'Update and restart'),
   };
 })()`);
@@ -843,7 +852,7 @@ assert.equal(installerRequests,2);
 payloadCase = 'valid';
 console.log('Interrupted twice, refused partial install, then recovered on one fresh retry from Settings.');
 assert(missing.paragraphs.includes('Release notes for this version are unavailable here.'));
-const history = 'This screen shows notes for the target version only. For changes after 0.28.0 through 0.28.1, see GitHub Releases at https://github.com/VaibhavPandit-09/vaultor-kb/releases.';
+const history = 'These notes cover the target version only. For changes after 0.28.0 through 0.28.1, see GitHub release history.';
 assert(missing.paragraphs.includes(history), 'Unexpected missing-notes history: '+JSON.stringify(missing.paragraphs));
 
 feedNotes = 'You can reopen saved fixture notes.\n<strong>Literal fixture text</strong>';
@@ -865,34 +874,42 @@ assert.deepEqual(await app.invoke('next_update_info'), [expectedVersion,true]);
 assert(installedPids().includes(app.child.pid));
 console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
 console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
-const debugPort = app.number;
-const previousPid = app.child.pid;
-assert(await clickButton('Update and restart'));
-await eventually(() => app.child.exitCode !== null, 'updater handed off to installer');
-app.socket.close();
-const relaunched = await eventually(()=>installedPids().find(pid=>pid!==previousPid),'installed updater relaunched the app');
-try {
-  const entries=await (await fetch('http://127.0.0.1:'+debugPort+'/json/list',{signal:AbortSignal.timeout(1000)})).json();
-  if(!entries.some(target=>target.url.includes('next.html'))) throw Error('No inherited debugger target');
-  app=await connect(debugPort,false);
-} catch {
-  // The installer can restart in the interactive shell environment without
-  // inheriting the harness's debug flags. The observed PID proves relaunch.
-  assert(installedPids().includes(relaunched));
-  process.kill(relaunched);
-  await eventually(()=>!installedPids().includes(relaunched),'disposable relaunch closed for readback');
-  app=await attach(exe);
-}
-await eventually(() => request({kind:'snapshot'}), 'updated installed workspace');
-assert.deepEqual(await app.invoke('next_update_info'),['0.28.1',true]);
-assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
-assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
-assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
-assert((await request({kind:'snapshot'})).collections.some(value=>value.id===collection.id));
-await verifyManagedExport();
-assert.equal(await readFile(linked,'utf8'),externalBytes);
-assert.equal(sha(await readFile(backup)),sha(independentBytes));
-assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
+await installAndReadBack(async()=>assert(await clickButton('Update and restart')));
 await quitNext();
 await uninstallNext();
 console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',archiveRestorePreservedDraft:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
+
+
+async function installAndReadBack(startInstall) {
+  const debugPort = app.number;
+  const previousPid = app.child.pid;
+  await startInstall();
+  await eventually(() => app.child.exitCode !== null, 'updater handed off to installer');
+  app.socket.close();
+  const relaunched = await eventually(()=>installedPids().find(pid=>pid!==previousPid),'installed updater relaunched the app');
+  try {
+    const entries=await (await fetch('http://127.0.0.1:'+debugPort+'/json/list',{signal:AbortSignal.timeout(1000)})).json();
+    if(!entries.some(target=>target.url.includes('next.html'))) throw Error('No inherited debugger target');
+    app=await connect(debugPort,false);
+  } catch {
+    // The installer can restart in the interactive shell environment without
+    // inheriting the harness's debug flags. The observed PID proves relaunch.
+    assert(installedPids().includes(relaunched));
+    process.kill(relaunched);
+    await eventually(()=>!installedPids().includes(relaunched),'disposable relaunch closed for readback');
+    app=await attach(exe);
+  }
+  const upgraded = await eventually(() => request({kind:'snapshot'}), 'updated installed workspace');
+  assert.equal(normalize(upgraded.path), normalize(workspacePath));
+  if (qualifyUpdaterInstall) assert.equal(sha(await readFile(exe)),process.env.VAULTOR_UPDATER_TARGET_IMAGE_SHA256);
+  assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
+  assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
+  assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
+  assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
+  assert((await request({kind:'snapshot'})).collections.some(value=>value.id===collection.id));
+  await verifyManagedExport();
+  assert.equal(await readFile(linked,'utf8'),externalBytes);
+  assert.equal(sha(await readFile(backup)),sha(independentBytes));
+  assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
+  console.log('Updater relaunched its target version and preserved workspace identity, saved note, protected draft, theme, collection, attachment and external bytes.');
+}

@@ -1,4 +1,4 @@
-name: Windows updater stall and signature follow-up
+name: Windows updater layout and restart qualification
 on:
   push:
     branches: [codex/windows-updater-page]
@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   disposable-webview:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == 'cb0471d18f553f41b113429d2d0550ec31d0b508' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == 'f4bb5d4d370883b6da8f3dfee6b27f944120287c' && github.run_attempt == 1
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Build disposable HTTPS updater fixture and qualify installed Settings
+      - name: Build disposable HTTPS fixtures and qualify layout and restart
         shell: pwsh
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -30,9 +30,9 @@ jobs:
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
             throw 'Expected disposable hosted Windows without signing credentials'
           }
-          $product = '3eee68c52b87de8ebe3b9f4e23b4d854e28b6e96'
+          $product = '8726db0e8e04df7367db10767dcaba813eda0ad9'
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or
-              (git rev-parse HEAD^).Trim() -cne 'cb0471d18f553f41b113429d2d0550ec31d0b508') {
+              (git rev-parse HEAD^).Trim() -cne $product) {
             throw 'Candidate checkout mismatch'
           }
           git merge-base --is-ancestor $product HEAD
@@ -60,20 +60,25 @@ jobs:
             $config = Get-Content -LiteralPath 'next/src-tauri/tauri.windows-release.conf.json' -Raw | ConvertFrom-Json -AsHashtable
             $config.plugins.updater.pubkey = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
             $config.bundle.createUpdaterArtifacts = $false
-            $config.version = '0.28.0'
-            $config | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8NoBOM -LiteralPath $overlay
-            ./next/scripts/build-windows.ps1 -Config src-tauri/windows-updater-page-fixture.json -Qualification
-            $installer = 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.28.0_x64-setup.exe'
-            Copy-Item -LiteralPath $installer -Destination "$fixture/first.exe"
-            Copy-Item -LiteralPath $installer -Destination "$fixture/second.exe"
-            node $cli signer sign --private-key-path $key --app-version 0.28.1 "$fixture/second.exe" *> $null
+            foreach ($version in @('0.32.8','0.32.9')) {
+              $config.version = $version
+              $config | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8NoBOM -LiteralPath $overlay
+              ./next/scripts/build-windows.ps1 -Config src-tauri/windows-updater-page-fixture.json -Qualification
+              $installer = "next/src-tauri/target/release/bundle/nsis/Vaultor Next_${version}_x64-setup.exe"
+              $path = if ($version -ceq '0.32.8') { "$fixture/first.exe" } else { "$fixture/second.exe" }
+              Copy-Item -LiteralPath $installer -Destination $path
+              Write-Output "Fixture $version installer SHA-256: $((Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant())"
+            }
+            $env:VAULTOR_UPDATER_TARGET_IMAGE_SHA256 = (Get-FileHash -LiteralPath 'next/src-tauri/target/release/vaultor-next.exe').Hash.ToLowerInvariant()
+            Write-Output "Fixture target installed image SHA-256: $env:VAULTOR_UPDATER_TARGET_IMAGE_SHA256"
+            node $cli signer sign --private-key-path $key --app-version 0.32.9 "$fixture/second.exe" *> $null
             if ($LASTEXITCODE -ne 0) { throw 'Disposable payload signing failed' }
-            Write-Output "Disposable installer SHA-256: $((Get-FileHash -LiteralPath $installer).Hash.ToLowerInvariant())"
           } finally {
             Remove-Item -LiteralPath $key,"$key.pub",$overlay -ErrorAction SilentlyContinue
             Remove-Item Env:VAULTOR_FIXTURE_LEAF -ErrorAction SilentlyContinue
           }
           $env:VAULTOR_UPDATER_CAPTURE = Join-Path $env:RUNNER_TEMP 'updater-synthetic-screenshots'
+          $env:VAULTOR_UPDATER_INSTALL_QUALIFICATION = 'true'
           node next/scripts/qualify-windows.mjs fresh $fixture
           if ($LASTEXITCODE -ne 0) { throw 'Installed updater page qualification failed' }
       - name: Retain only synthetic Settings screenshots
