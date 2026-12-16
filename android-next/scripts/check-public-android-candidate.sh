@@ -18,9 +18,9 @@ if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
     exit 1
 fi
 package=$("$tools/aapt" dump badging "$apk")
-grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='42' versionName='0[.]2[.]0' " <<< "$package"
+grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='43' versionName='0[.]2[.]1' " <<< "$package"
 grep -Fx "sdkVersion:'36'" <<< "$package"
 grep -Fx "native-code: 'arm64-v8a'" <<< "$package"
 if grep -Fq application-debuggable <<< "$package"; then exit 1; fi
-printf 'Verified unsigned Android candidate source=%s sha256=%s version=0.2.0 versionCode=42 abi=arm64-v8a bytes=%s\n' \
+printf 'Verified unsigned Android candidate source=%s sha256=%s version=0.2.1 versionCode=43 abi=arm64-v8a bytes=%s\n' \
     "$source" "$digest" "$(stat -c %s "$apk")"

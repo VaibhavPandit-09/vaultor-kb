@@ -98,6 +98,8 @@ data class PairingQrCode(
 
 class HostConnectionSecurityException(message: String, cause: Throwable? = null) : SecurityException(message, cause)
 
+internal class PairingRequestEndedException(message: String) : IllegalStateException(message)
+
 class HostAuthorizationRevokedException(val httpStatus: Int, message: String) : IllegalStateException(message)
 
 /**
@@ -464,7 +466,7 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
             pairingSecret = pending.secret,
         )
         if (res.first == 404) {
-            error("Pairing expired")
+            throw PairingRequestEndedException("This pairing request is no longer available. Start a new pairing request.")
         }
         if (res.first !in 200..299) return null
         val status = JSONObject(res.second)
@@ -485,7 +487,12 @@ class HostedWorkspaceGateway(private val offlineStore: OfflineSyncStore? = null)
                 require(HEX_64.matches(credential)) { "Host issued malformed credential format" }
                 temp.copy(token = credential)
             }
-            "REJECTED", "EXPIRED" -> error("Pairing ${status.optString("state").lowercase()}")
+            "REJECTED" -> throw PairingRequestEndedException(
+                "The host declined this pairing request. Start a new pairing request when the host is ready.",
+            )
+            "EXPIRED" -> throw PairingRequestEndedException(
+                "This pairing request expired. Start a new pairing request.",
+            )
             else -> null
         }
     }

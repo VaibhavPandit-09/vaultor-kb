@@ -17,7 +17,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ActivityScenario
@@ -26,11 +28,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vaultor.next.editor.EditorSaveCoordinator
 import com.vaultor.next.gateway.HostConnectionSecurityException
 import com.vaultor.next.gateway.HostedWorkspaceGateway
+import com.vaultor.next.gateway.HostProfileStore
 import com.vaultor.next.gateway.LocalWorkspaceGateway
 import com.vaultor.next.gateway.SaveOutcome
 import com.vaultor.next.hosting.VaultorHostService
 import com.vaultor.next.legacy.LegacyResetManager
 import com.vaultor.next.linked.SafProbe
+import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.offline.OfflineSyncStore
 import com.vaultor.next.storage.WorkspaceArchiveManager
 import com.vaultor.next.ui.MainActivity
@@ -534,6 +538,75 @@ class UiRedesignR0R4Test {
             composeRule.onNodeWithText("Pair with code").assertDoesNotExist()
             composeRule.onNodeWithText("Paste code").performClick()
             composeRule.onNodeWithText("Pairing code").assertExists()
+        }
+    }
+
+    @Test
+    fun connections_recovers_from_rejected_pairing() {
+        val sandbox = File(context.noBackupFilesDir, "pairing-recovery-${UUID.randomUUID()}").apply { mkdirs() }
+        val access = File(sandbox, "access").apply { mkdirs() }
+        val workspace = File(sandbox, "workspace").apply { mkdirs() }
+        val profiles = HostProfileStore(context)
+        var handle = 0L
+        try {
+            assertTrue(profiles.list().isEmpty())
+            val host = VaultorRust.startHostSealedWithKeystore(access, workspace.absolutePath, "127.0.0.1:0")
+            handle = host.getLong("handle")
+            val payload = "vaultor-next:" + JSONObject()
+                .put("v", 1)
+                .put("address", "https://${host.getString("address")}")
+                .put("hostId", host.getString("hostId"))
+                .put("fingerprint", host.getString("fingerprint"))
+                .put("expires", System.currentTimeMillis() / 1000 + 300)
+            fun pendingRequest(): JSONObject = VaultorRust.unwrapOk(
+                VaultorRust.nativeHostOwnerCommand(handle, "pending"),
+            ).getJSONArray("ok").let {
+                assertEquals(1, it.length())
+                it.getJSONObject(0)
+            }
+            fun waitForText(text: String) {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitForText("Settings")
+                composeRule.onNodeWithText("Settings").performClick()
+                composeRule.onNodeWithTag("settings_scroll").performScrollToNode(hasText("Connections"))
+                composeRule.onNodeWithText("Connections").performClick()
+                composeRule.onNodeWithTag("btn_start_pair").performClick()
+                composeRule.onNodeWithText("Pairing code").performTextInput(payload)
+                scenario.onActivity {
+                    it.window.insetsController?.hide(android.view.WindowInsets.Type.ime())
+                }
+                composeRule.onNodeWithText("Pair with code").performScrollTo().performClick()
+                waitForText("Confirm approval")
+                val request = pendingRequest()
+                val staleCode = request.getString("code")
+
+                composeRule.onNodeWithText("Confirm approval").performScrollTo().performClick()
+                waitForText("Still waiting for approval on host")
+                composeRule.onNodeWithText(staleCode).assertExists()
+
+                VaultorRust.unwrapOk(VaultorRust.nativeHostOwnerCommand(
+                    handle, "reject ${request.getString("id")} $staleCode",
+                ))
+                composeRule.onNodeWithText("Confirm approval").performScrollTo().performClick()
+                waitForText("The host declined this pairing request. Start a new pairing request when the host is ready.")
+                composeRule.onNodeWithText("Confirm approval").assertDoesNotExist()
+                composeRule.onNodeWithText(staleCode).assertDoesNotExist()
+                composeRule.onNodeWithText("Pairing code").assertExists()
+                assertTrue(profiles.list().isEmpty())
+
+                composeRule.onNodeWithText("Pair with code").performScrollTo().performClick()
+                waitForText("Confirm approval")
+                assertNotEquals(request.getString("id"), pendingRequest().getString("id"))
+                assertTrue(profiles.list().isEmpty())
+            }
+        } finally {
+            if (handle != 0L) VaultorRust.nativeHostStop(handle)
+            sandbox.deleteRecursively()
         }
     }
 

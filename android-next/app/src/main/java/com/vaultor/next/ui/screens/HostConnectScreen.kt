@@ -61,6 +61,7 @@ import com.vaultor.next.gateway.HostConnectionSecurityException
 import com.vaultor.next.gateway.HostProfileStore
 import com.vaultor.next.gateway.HostedWorkspaceGateway
 import com.vaultor.next.gateway.PairedHostProfile
+import com.vaultor.next.gateway.PairingRequestEndedException
 import com.vaultor.next.gateway.PendingPairing
 import com.vaultor.next.gateway.WorkspaceDescriptor
 import com.vaultor.next.offline.PendingSyncOp
@@ -307,6 +308,9 @@ fun HostConnectScreen(
                                                 onWorkspacesDiscovered(approved, wss)
                                                 statusMsg = "Paired ${approved.label} (${wss.size} shared workspace${if (wss.size == 1) "" else "s"})."
                                             }.onFailure { err ->
+                                                if (err is PairingRequestEndedException && pending == p) {
+                                                    pending = null
+                                                }
                                                 errorMsg = friendlySecurityError(err)
                                             }
                                             busy = false

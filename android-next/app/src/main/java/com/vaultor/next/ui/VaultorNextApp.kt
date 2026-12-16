@@ -431,6 +431,45 @@ fun VaultorNextApp(
         }
     }
 
+    fun importMarkdown() {
+        onLaunchImportMarkdown { uri ->
+            if (uri == null) return@onLaunchImportMarkdown
+            appScope.launch {
+                runCatching {
+                    val (title, doc) = withContext(Dispatchers.IO) {
+                        val md = context.contentResolver.openInputStream(uri)?.use {
+                            it.readBytes().toString(Charsets.UTF_8)
+                        } ?: error("Unable to read Markdown file")
+                        MarkdownCodec.markdownToTiptap(md)
+                    }
+                    withContext(Dispatchers.IO) {
+                        val created = activeGateway().createNote(title, null)
+                        activeGateway().saveNote(
+                            created.id,
+                            created.revision,
+                            UUID.randomUUID().toString(),
+                            1L,
+                            UUID.randomUUID().toString(),
+                            title,
+                            doc,
+                        )
+                    }
+                    activityStore.record("Import", title, "Imported Markdown note into ${activeWorkspace.name}.", ActivityStatus.Success)
+                    reloadActiveWorkspaceData(filter)
+                    title
+                }.onSuccess { title ->
+                    statusTone = StatusTone.Success
+                    statusMessage = "Imported \"$title\"."
+                }.onFailure { err ->
+                    activityStore.record("Import", "Markdown", err.message ?: "Import failed", ActivityStatus.Failed)
+                    refreshActivityAndOffline()
+                    statusTone = StatusTone.Error
+                    statusMessage = err.message ?: "Import failed"
+                }
+            }
+        }
+    }
+
     fun createNewNoteIn(collectionId: String?) {
         uiScope.launch {
             try {
@@ -877,44 +916,7 @@ fun VaultorNextApp(
                             }
                         }
                     },
-                    onImportMarkdown = {
-                        onLaunchImportMarkdown { uri ->
-                            if (uri == null) return@onLaunchImportMarkdown
-                            appScope.launch {
-                                runCatching {
-                                    val (title, doc) = withContext(Dispatchers.IO) {
-                                        val md = context.contentResolver.openInputStream(uri)?.use {
-                                            it.readBytes().toString(Charsets.UTF_8)
-                                        } ?: error("Unable to read Markdown file")
-                                        MarkdownCodec.markdownToTiptap(md)
-                                    }
-                                    withContext(Dispatchers.IO) {
-                                        val created = activeGateway().createNote(title, null)
-                                        activeGateway().saveNote(
-                                            created.id,
-                                            created.revision,
-                                            UUID.randomUUID().toString(),
-                                            1L,
-                                            UUID.randomUUID().toString(),
-                                            title,
-                                            doc,
-                                        )
-                                    }
-                                    activityStore.record("Import", title, "Imported Markdown note into ${activeWorkspace.name}.", ActivityStatus.Success)
-                                    reloadActiveWorkspaceData(filter)
-                                    title
-                                }.onSuccess { title ->
-                                    statusTone = StatusTone.Success
-                                    statusMessage = "Imported \"$title\"."
-                                }.onFailure { err ->
-                                    activityStore.record("Import", "Markdown", err.message ?: "Import failed", ActivityStatus.Failed)
-                                    refreshActivityAndOffline()
-                                    statusTone = StatusTone.Error
-                                    statusMessage = err.message ?: "Import failed"
-                                }
-                            }
-                        }
-                    },
+                    onImportMarkdown = ::importMarkdown,
                     onBack = { popRoute() },
                 )
 
@@ -1023,7 +1025,7 @@ fun VaultorNextApp(
                                                         DropdownMenuItem(
                                                             text = { Text("Import Markdown") },
                                                             leadingIcon = { Icon(Icons.Default.UploadFile, null) },
-                                                            onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
+                                                            onClick = { libOverflowOpen = false; importMarkdown() },
                                                         )
                                                     }
                                                     DropdownMenuItem(
