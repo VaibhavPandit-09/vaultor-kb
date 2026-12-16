@@ -1,4 +1,4 @@
-name: Verify public Windows 0.32.7 update from stock 0.32.6
+name: Verify public Windows 0.32.8 update from stock 0.32.7 and 0.32.5
 on:
   push:
     branches: [codex/vaultor-next-m1]
@@ -10,8 +10,18 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '026189a4b77e57f52a9d67da40464bc1626ab976' &&
+      github.event.before == '014981c3875f89f5214ddde89ca927431f9b7774' &&
       github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '0.32.7'
+            source: 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
+            digest: '9b0b8ee918c0a49f9cbe1e192431a6de87e5f126251e02f0eb8c3fe9aee92a64'
+          - version: '0.32.5'
+            source: '3ee5ba8733c2a30b68624b90d6662030d20165cf'
+            digest: '46137b9b9d342942807810a7aa7646afda887fdcfdaa0de401d3ab04cdb2d00b'
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -31,13 +41,13 @@ jobs:
           }
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Expected an isolated hosted runner' }
           $repo = 'VaibhavPandit-09/vaultor-kb'
-          $stable = 'bf58034acd376e02529e2f51c515ce778da1b282'
-          $stableSHA = '2d8f0d95804c6b0f0b3cecdb3168d1b902db1e670a6495348455a6ab13f78833'
-          $target = 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
-          $targetSHA = '9b0b8ee918c0a49f9cbe1e192431a6de87e5f126251e02f0eb8c3fe9aee92a64'
+          $stable = '${{ matrix.source }}'
+          $stableSHA = '${{ matrix.digest }}'
+          $target = 'ceb72de6bacafc4620965ae89ad82b6e940242b7'
+          $targetSHA = 'd5e6e6e213f623086ea99c01bc03e32924049905aeaea06d1704d0ef246fd18d'
           $prefix = "https://github.com/$repo/releases/download"
-          $candidate = 'Vaultor-Next-0.32.7-windows-x64-setup.exe'
-          $previous = 'Vaultor-Next-0.32.6-windows-x64-setup.exe'
+          $candidate = 'Vaultor-Next-0.32.8-windows-x64-setup.exe'
+          $previous = 'Vaultor-Next-${{ matrix.version }}-windows-x64-setup.exe'
           $fixture = Join-Path $env:RUNNER_TEMP 'vaultor-w6-public'
           New-Item -ItemType Directory -Path $fixture | Out-Null
           function Get-ExactFile($url, $file, $sha) {
@@ -48,37 +58,38 @@ jobs:
           }
           $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest"
           $noteHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($latest.body))).ToLowerInvariant()
-          if ($latest.id -ne 484436763 -or $latest.draft -or $latest.prerelease -or $latest.tag_name -cne 'v0.32.7' -or
+          if ($latest.id -ne 484820343 -or $latest.draft -or $latest.prerelease -or $latest.tag_name -cne 'v0.32.8' -or
               $latest.target_commitish -cne $target -or @($latest.assets).Count -ne 5 -or
-              $noteHash -cne '75180c56353270c31b7dad64d194369d1ec8838b0d7346e8bb187a94eedbc22f') {
+              $noteHash -cne '43e0926bbd0a9ec482c6df3e05dda879fa2eccb3e5c0e22d5bf30fd50884d11f') {
             throw 'Anonymous latest release identity, notes, or asset count differs'
           }
-          $ref = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/v0.32.7").object
+          $ref = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/v0.32.8").object
           if ($ref.type -ceq 'tag') {
             $ref = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/tags/$($ref.sha)").object
           }
           if ($ref.type -cne 'commit' -or $ref.sha -cne $target) { throw 'Public tag does not point to the qualified source' }
           $manifest = 'vaultor-next-windows-update.json'
-          $expected = '{"SHA256SUMS":["035fd3251502c8df68c043264fdb0f5cad217f298cf07f3df9f1a7250de30a31",316],"Vaultor-Next-0.32.7-windows-x64-setup.exe":["9b0b8ee918c0a49f9cbe1e192431a6de87e5f126251e02f0eb8c3fe9aee92a64",22429746],"Vaultor-Next-0.32.7-windows-x64-setup.exe.sig":["f2c61f7e60f5b790723261f1169a67b279805133f1c8d6680dc9a87ec20cda80",444],"verification-manifest.json":["416634df06ebe0523802b2b26e7afcd12d320c92f6c8d856fa1e90a0dee30310",3211],"vaultor-next-windows-update.json":["6aea12d25db50f9bb725e59d9635da9384498499ad8d58157bc2758f3788dd9c",636]}' | ConvertFrom-Json -AsHashtable
-          if ($expected[$candidate][0] -cne $targetSHA -or $expected["$candidate.sig"][0] -cne 'f2c61f7e60f5b790723261f1169a67b279805133f1c8d6680dc9a87ec20cda80' -or
-              $expected[$manifest][0] -cne '6aea12d25db50f9bb725e59d9635da9384498499ad8d58157bc2758f3788dd9c') { throw 'Public digest input mismatch' }
+          $expected = '{"SHA256SUMS":["8f9d24371bd70e7a7ef3ea1f3a1198ff1c81c84f03423629de26d4f9fc75bb1f",316],"Vaultor-Next-0.32.8-windows-x64-setup.exe":["d5e6e6e213f623086ea99c01bc03e32924049905aeaea06d1704d0ef246fd18d",22441510],"Vaultor-Next-0.32.8-windows-x64-setup.exe.sig":["241f964cd3038c6ca90f35baf3bd3f6f85e9f09a9094db605a489f406ab6d5a3",444],"verification-manifest.json":["a14125402af8644c301eddedbd1a876ccbdad6093673095c6a74fde36a2c275e",3211],"vaultor-next-windows-update.json":["6725e0b624a9b38874ddd3c0040ff77f079bc2178c1082892fa39603a6847b69",636]}' | ConvertFrom-Json -AsHashtable
+          if ($expected[$candidate][0] -cne $targetSHA -or $expected["$candidate.sig"][0] -cne '241f964cd3038c6ca90f35baf3bd3f6f85e9f09a9094db605a489f406ab6d5a3' -or
+              $expected[$manifest][0] -cne '6725e0b624a9b38874ddd3c0040ff77f079bc2178c1082892fa39603a6847b69') { throw 'Public digest input mismatch' }
           foreach ($name in $expected.Keys) {
             if (@($latest.assets | Where-Object { $_.name -ceq $name -and $_.digest -ceq "sha256:$($expected[$name][0])" -and
               $_.size -eq $expected[$name][1] }).Count -ne 1) { throw 'Anonymous asset metadata differs' }
-            Get-ExactFile "$prefix/v0.32.7/$name" (Join-Path $fixture $name) $expected[$name][0]
+            Get-ExactFile "$prefix/v0.32.8/$name" (Join-Path $fixture $name) $expected[$name][0]
             if ((Get-Item -LiteralPath (Join-Path $fixture $name)).Length -ne $expected[$name][1]) { throw 'Public file size mismatch' }
           }
           Write-Output 'Anonymous public metadata, tag, and all five asset bytes verified'
-          Get-ExactFile "$prefix/v0.32.6/$previous" (Join-Path $fixture 'first.exe') $stableSHA
+          Get-ExactFile "$prefix/v${{ matrix.version }}/$previous" (Join-Path $fixture 'first.exe') $stableSHA
+          if (@($latest.assets | Where-Object { $_.name -ceq $manifest -and $_.id -eq 890891414 }).Count -ne 1) { throw 'Unexpected live feed ID' }
           $feed = Get-Content -LiteralPath (Join-Path $fixture $manifest) -Raw | ConvertFrom-Json
-          if (@($feed.platforms.PSObject.Properties).Count -ne 1 -or $feed.version -cne '0.32.7' -or $feed.platforms.'windows-x86_64'.url -cne "$prefix/v0.32.7/$candidate" -or
+          if (@($feed.platforms.PSObject.Properties).Count -ne 1 -or $feed.version -cne '0.32.8' -or $feed.platforms.'windows-x86_64'.url -cne "$prefix/v0.32.8/$candidate" -or
               $feed.platforms.'windows-x86_64'.signature -cne (Get-Content -LiteralPath (Join-Path $fixture "$candidate.sig") -Raw).Trim()) {
             throw 'Public feed did not point to the verified asset with its detached signature'
           }
-          @{version='0.32.6'; tag='v0.32.6'; installer=$previous; sha256=$stableSHA; sourceCommit=$stable} |
+          @{version='${{ matrix.version }}'; tag='v${{ matrix.version }}'; installer=$previous; sha256=$stableSHA; sourceCommit=$stable} |
             ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM (Join-Path $fixture 'windows-release-source.json')
 
-          $tool = Join-Path $PWD 'docs/desktop/stock-updater-0327-qualification/public-upgrade.patch'
+          $tool = Join-Path $PWD 'docs/desktop/stock-updater-0328-qualification/public-upgrade.patch'
           $patch = Join-Path $fixture 'w6-stock.patch'
           $text = [IO.File]::ReadAllText($tool).Replace("`r`n", "`n")
           [IO.File]::WriteAllText($patch,$text)
@@ -91,17 +102,17 @@ jobs:
             git checkout --detach 1743d0d2b52aa923983c531bfa05961fbd13575a
             if ($LASTEXITCODE -ne 0) { throw 'Pinned predecessor checkout failed' }
             $notes = Join-Path $fixture 'release-notes.md'
-            git show "${target}:docs/desktop/releases/v0.32.7.md" > $notes
+            git show "${target}:docs/desktop/releases/v0.32.8.md" > $notes
             if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $notes -Algorithm SHA256).Hash.ToLowerInvariant() -cne
-                '75180c56353270c31b7dad64d194369d1ec8838b0d7346e8bb187a94eedbc22f') { throw 'Canonical release notes digest mismatch' }
+                '43e0926bbd0a9ec482c6df3e05dda879fa2eccb3e5c0e22d5bf30fd50884d11f') { throw 'Canonical release notes digest mismatch' }
             git apply --check $patch
             if ($LASTEXITCODE -ne 0) { throw 'Public harness patch preflight failed' }
             git apply $patch
             if ($LASTEXITCODE -ne 0) { throw 'Public harness patch failed' }
             $env:VAULTOR_W6_STOCK_MODE = 'public'
             $env:VAULTOR_W6_INSTALLER_SHA256 = $targetSHA
-            $env:VAULTOR_W6_IMAGE_SHA256 = 'b164dd907f5db057f08e9881f514175adc89958c98d143b3f9e9ca466264e38a'
-            node next/scripts/qualify-windows.mjs fresh $fixture $stableSHA 0.32.6 $stable
+            $env:VAULTOR_W6_IMAGE_SHA256 = 'dc9ba02e716c1cdd7a51be1a7b8a6f6e71b63a76c8e49acb033495fc511e8182'
+            node next/scripts/qualify-windows.mjs fresh $fixture $stableSHA ${{ matrix.version }} $stable
             if ($LASTEXITCODE -ne 0) { throw 'Stock application did not complete the public transition' }
           } finally {
             Pop-Location
