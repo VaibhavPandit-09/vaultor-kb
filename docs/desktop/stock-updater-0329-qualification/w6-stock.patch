@@ -137,7 +137,7 @@
 +  })()`).then(v=>v && (v.versions.length || v.status?.includes('failed')) && v), 'separate download control');
 +  console.log(JSON.stringify(preview));
 +  assert.deepEqual(preview.versions,['Installed 0.32.9','Available 0.32.10']);
-+  assert.equal(preview.fallback,'Notes for this version are unavailable here.');
++  assert.equal(preview.fallback,'Release notes for this version are unavailable here.');
 +  assert(preview.buttons.some(([label,disabled])=>label==='Download update' && !disabled));
 +  assert(!preview.buttons.some(([label])=>label==='Update and restart'));
 +  assert(await clickButton('Download update'));
