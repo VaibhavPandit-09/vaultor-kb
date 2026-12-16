@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '8e3fa28ebfb32a0ddbae0918b036fbd7b27f5902' &&
+      github.event.before == 'a864b06d5865dba0c208f47aaa9a38b27cb6bc9d' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
