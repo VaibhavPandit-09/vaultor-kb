@@ -167,7 +167,7 @@ struct DesktopSyncSetup {
 #[tauri::command]
 fn synced_library_setup_available(app: tauri::AppHandle) -> bool {
     #[cfg(windows)]
-    { app.state::<DesktopSyncSetup>().simulated_root.is_some() || desktop_sync_setup::trust(uuid::Uuid::nil()).is_some() }
+    { app.state::<DesktopSyncSetup>().simulated_root.is_some() || desktop_sync_setup::configuration(uuid::Uuid::nil()).is_some() }
     #[cfg(not(windows))]
     { let _ = app; false }
 }
@@ -187,10 +187,11 @@ async fn synced_library_setup(
     let workspace_id = identity.ok_or("Open a workspace first.")?;
     let simulated_root = setup.simulated_root.clone();
     let simulate = simulated_root.is_some();
-    let mut trust = desktop_sync_setup::trust(workspace_id);
+    let mut trust = desktop_sync_setup::configuration(workspace_id);
     #[cfg(feature = "synced-library-qualification")]
     if simulate {
-        trust = Some(desktop_sync_setup::mock_trust(workspace_id));
+        let discovery = std::env::var("VAULTOR_NEXT_SYNC_EDITOR_TEST").is_ok_and(|value| value == "discovery");
+        trust = Some(desktop_sync_setup::mock_configuration(workspace_id, discovery));
     }
     let trust = trust.take().ok_or("Synced Library is unavailable for this installation.")?;
     let vault = if let Some(root) = simulated_root {
@@ -205,7 +206,7 @@ async fn synced_library_setup(
             return Err("The active workspace changed. Reopen Synced Library setup.".into());
         }
         let mut session = setup.lock().map_err(|_| "Synced Library setup is unavailable.")?;
-        if session.as_ref().is_none_or(|current| current.workspace != trust.workspace) {
+        if session.as_ref().is_none_or(|current| current.workspace != trust.workspace()) {
             *session = Some(desktop_sync_setup::Session::new(trust, &vault, simulate)?);
         }
         session.as_mut().expect("setup initialized").execute(request, connection_handle)
@@ -847,7 +848,7 @@ fn main() {
                     #[cfg(feature = "synced-library-qualification")]
                     {
                         (override_root.as_ref().is_some_and(|path| std::path::Path::new(path).is_absolute())
-                            && std::env::var("VAULTOR_NEXT_SYNC_EDITOR_TEST").is_ok_and(|value| value == "1"))
+                            && std::env::var("VAULTOR_NEXT_SYNC_EDITOR_TEST").is_ok_and(|value| matches!(value.as_str(), "1" | "discovery")))
                             .then(|| profile_root.join("synced-library-editor-qualification"))
                     }
                     #[cfg(not(feature = "synced-library-qualification"))]

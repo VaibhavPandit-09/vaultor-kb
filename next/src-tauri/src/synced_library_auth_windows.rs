@@ -45,15 +45,23 @@ impl Http for WindowsHttp {
         form: &[(&str, &str)],
         access: Option<&str>,
     ) -> Result<Reply, Error> {
+        let pagination = || {
+            if form.is_empty() {
+                return Ok("per_page=2".to_owned());
+            }
+            let [("page", page), ("per_page", "5")] = form else { return Err(Error::InvalidReply) };
+            let page = page.parse::<u16>().ok().filter(|page| *page > 0).ok_or(Error::InvalidReply)?;
+            Ok(format!("per_page=5&page={page}"))
+        };
         let mut request = match op {
             Operation::Device => self.0.post("https://github.com/login/device/code"),
             Operation::Token => self.0.post("https://github.com/login/oauth/access_token"),
             Operation::Account => self.0.get("https://api.github.com/user"),
-            Operation::Installations => self
-                .0
-                .get("https://api.github.com/user/installations?per_page=2"),
+            Operation::Installations => self.0.get(format!(
+                "https://api.github.com/user/installations?{}", pagination()?
+            )),
             Operation::Repositories(id) => self.0.get(format!(
-                "https://api.github.com/user/installations/{id}/repositories?per_page=2"
+                "https://api.github.com/user/installations/{id}/repositories?{}", pagination()?
             )),
         }
         .header(header::ACCEPT, "application/json");
@@ -65,13 +73,13 @@ impl Http for WindowsHttp {
                 .header(header::AUTHORIZATION, value)
                 .header("x-github-api-version", "2026-03-10");
         }
-        if !form.is_empty() {
-            let body = url::form_urlencoded::Serializer::new(String::new())
+        if !form.is_empty() && access.is_none() {
+            let body = Zeroizing::new(url::form_urlencoded::Serializer::new(String::new())
                 .extend_pairs(form.iter().copied())
-                .finish();
+                .finish());
             request = request
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(body);
+                .body(body.as_bytes().to_vec());
         }
         let response = request.send().map_err(|_| Error::Unavailable)?;
         let mut status = response.status().as_u16();

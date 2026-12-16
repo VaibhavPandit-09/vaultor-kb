@@ -146,6 +146,52 @@ it('selects a GitHub folder from Library and finds locally cached notes offline'
  }
 });
 
+it('uses opaque eligible repository choices from Library and keeps public visibility after access loss', async () => {
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ const repositories=[
+  {choice:'private-choice',label:{name:'org/private-notes',public:false}},
+  {choice:'public-choice',label:{name:'org/public-notes',public:true}},
+ ];
+ let selected:typeof repositories[number]['label']|null=null;
+ let revoked=false;
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='synced_library_setup_available')return true;
+  if(name==='synced_library_fixture_available')return false;
+  if(name!=='synced_library_setup')return fallback(name,args);
+  const request=args?.request as {op:string;choice?:string};
+  if(request.op==='selectRepository')selected=repositories.find(repo=>repo.choice===request.choice)?.label??null;
+  if(request.op==='listBranches'){
+   revoked=true;
+   throw new Error('GitHub authorization expired or changed.');
+  }
+  return {repositoryPicker:true,selectedRepository:selected, repositories:request.op==='listRepositories'?repositories:null,
+   branch:null,paths:[],note:null,
+   authorization:{status:revoked?'revoked':'connected',connectionHandle:revoked?null:'grant',authorization:null}};
+ });
+ try {
+  setup();
+  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Load repositories'}));
+  expect(dialog.queryByRole('button',{name:'Load branches'})).toBeNull();
+  await dialog.findByRole('option',{name:'org/private-notes (private)'});
+  fireEvent.change(dialog.getByRole('combobox',{name:'GitHub repository'}),{target:{value:'public-choice'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Use repository'}));
+  await dialog.findByText(/Synced edits in this repository will be public/);
+  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
+   workspace:'fixture',connectionHandle:'grant',request:{op:'selectRepository',choice:'public-choice'},
+  });
+  fireEvent.click(dialog.getByRole('button',{name:'Load branches'}));
+  await dialog.findByText(/GitHub authorization expired or changed/);
+  expect(dialog.getByText(/Synced edits in this repository will be public/)).toBeTruthy();
+  expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
+
 it('connects a sample repo from Library, saves offline, and reviews a conflict after reconnecting',async()=>{
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;

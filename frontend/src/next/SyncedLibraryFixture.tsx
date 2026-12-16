@@ -7,11 +7,14 @@ import { linkedCommand } from './linked';
 type Sample = 'plan' | 'checklist';
 type Catalog = { account: string; repository: string; visibility?: 'PUBLIC' | 'PRIVATE'; defaultBranch: string | null; branches: string[] };
 type Repository = 'notesSandbox';
+type RepositoryLabel = { name: string; public: boolean };
+type RepositoryChoice = { choice: string; label: RepositoryLabel };
 type Condition = 'online' | 'offline' | 'competingEdit' | 'loseConfirmation' | 'revoke' | 'expireAccess' | 'loseRefreshReply' | 'toggleIncompleteSnapshot';
 type Request =
-  | { op: 'status' | 'disconnect' | 'listBranches' }
+  | { op: 'status' | 'disconnect' | 'listBranches' | 'listRepositories' }
   | { op: 'connect'; repository: Repository }
   | { op: 'pollAuthorization' | 'approveDevice' | 'cancelAuthorization' | 'expireDeviceCode'; id: string }
+  | { op: 'selectRepository'; choice: string }
   | { op: 'selectBranch'; branch: string }
   | { op: 'selectFolder'; path: string | null }
   | { op: 'search'; query: string }
@@ -54,6 +57,9 @@ type View = {
     authorization: DeviceInstructions | null;
   };
   catalog?: Catalog | null;
+  repositoryPicker?: boolean;
+  selectedRepository?: RepositoryLabel | null;
+  repositories?: RepositoryChoice[] | null;
   paths?: string[];
   folder?: string | null;
   matches?: string[] | null;
@@ -86,7 +92,7 @@ const requestFixture = (workspace: string, request: Request, connectionHandle: s
   invoke<View>('synced_library_fixture', { workspace, request, connectionHandle });
 
 async function requestSetup(workspace: string, request: Request, connectionHandle: string | null = null): Promise<View> {
-  const result = await invoke<Pick<View, 'authorization' | 'branch' | 'catalog' | 'paths' | 'folder' | 'matches' | 'feedback' | 'simulation' | 'note'>>('synced_library_setup', {
+  const result = await invoke<Pick<View, 'authorization' | 'branch' | 'catalog' | 'repositoryPicker' | 'selectedRepository' | 'repositories' | 'paths' | 'folder' | 'matches' | 'feedback' | 'simulation' | 'note'>>('synced_library_setup', {
     workspace, request: request.op === 'connect' ? { op: 'connect' } : request, connectionHandle,
   });
   const status = result.authorization.status;
@@ -104,6 +110,8 @@ export default function SyncedLibraryFixture({
   onBlockingChange: (blocking: boolean) => void;
 }) {
   const requestSync = production ? requestSetup : requestFixture;
+  const [repositories, setRepositories] = useState<RepositoryChoice[] | null>(null);
+  const [choice, setChoice] = useState('');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [view, setView] = useState<View>();
   const [markdown, setMarkdown] = useState('');
@@ -133,6 +141,8 @@ export default function SyncedLibraryFixture({
       if (!current) return;
       setView(result);
       setCatalog(result.catalog ?? null);
+      setRepositories(null);
+      setChoice('');
       setMarkdown(result.note?.markdown ?? '');
       setFolderPath(result.folder ?? '');
       setQuery('');
@@ -157,6 +167,10 @@ export default function SyncedLibraryFixture({
     running.current = true;
     setBusy(true);
     setError('');
+    if (request.op === 'listRepositories') {
+      setRepositories(null);
+      setChoice('');
+    }
     onBlockingChange(true);
     let remainsDirty = dirty;
     const wasCancelled = () => request.op === 'pollAuthorization' && request.id === cancelledAttempt.current;
@@ -167,9 +181,14 @@ export default function SyncedLibraryFixture({
       setConfirmRepositoryCopy(false);
       setConfirmLocalCopy(false);
       if (result.catalog) setCatalog(result.catalog);
-      else if (result.connection !== 'connected' || request.op === 'connect') setCatalog(null);
+      else if (result.connection !== 'connected' || request.op === 'connect' || request.op === 'selectRepository') setCatalog(null);
+      if (request.op === 'listRepositories') setRepositories(result.repositories ?? []);
+      if (result.connection !== 'connected' || request.op === 'selectRepository') {
+        setRepositories(null);
+        setChoice('');
+      }
       setMarkdown(result.note?.markdown ?? '');
-      if (request.op === 'selectBranch' || request.op === 'selectFolder') {
+      if (request.op === 'selectRepository' || request.op === 'selectBranch' || request.op === 'selectFolder') {
         setFolderPath(result.folder ?? '');
         setQuery('');
         setMatches(null);
@@ -187,7 +206,11 @@ export default function SyncedLibraryFixture({
           const status = await requestSetup(workspace, { op: 'status' }).catch(() => undefined);
           if (alive.current && status) {
             setView(status);
-            if (status.connection !== 'connected') setCatalog(null);
+            if (status.connection !== 'connected') {
+              setCatalog(null);
+              setRepositories(null);
+              setChoice('');
+            }
           }
         }
       }
@@ -283,12 +306,31 @@ export default function SyncedLibraryFixture({
         {view?.authorization.status === 'expired' && <p role="status">The approval code expired.</p>}
         {view?.authorization.status === 'cancelled' && <p role="status">Authorization cancelled.</p>}
         {view && (production || view.repository) && (!device || view.branch) && <div className="next-sync-fixture-actions">
-          {view.connection === 'connected' && <>
+          {view.selectedRepository && <p>
+            Repository: {view.selectedRepository.name} ({view.selectedRepository.public ? 'public' : 'private'})
+            {view.selectedRepository.public && '. Synced edits in this repository will be public.'}
+          </p>}
+          {view.connection === 'connected' && view.repositoryPicker && <>
+            <button type="button" className="library-button" disabled={locked}
+              onClick={() => void perform({ op: 'listRepositories' })}>{repositories ? 'Refresh repositories' : 'Load repositories'}</button>
+            {repositories?.length ? <form className="next-sync-fixture-actions" aria-label="Select GitHub repository"
+              onSubmit={event => { event.preventDefault(); if (!locked && choice) void perform({ op: 'selectRepository', choice }); }}>
+              <label htmlFor="next-sync-repository">GitHub repository</label>
+              <select id="next-sync-repository" value={choice} disabled={locked} onChange={event => setChoice(event.target.value)}>
+                <option value="" disabled>Choose a repository</option>
+                {repositories.map(item => <option key={item.choice} value={item.choice}>
+                  {item.label.name} ({item.label.public ? 'public' : 'private'})
+                </option>)}
+              </select>
+              <button type="submit" className="library-button" disabled={locked || !choice}>Use repository</button>
+            </form> : repositories && <p role="status">No eligible repositories. Verify the GitHub App has selected-repository access and permission to write.</p>}
+          </>}
+          {view.connection === 'connected' && (!view.repositoryPicker || view.selectedRepository) && <>
             <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Refresh branches' : 'Load branches'}</button>
             {catalog && <>
               <p>Account: {catalog.account} · Repository: {catalog.repository}{catalog.visibility && ` (${catalog.visibility.toLowerCase()})`}</p>
-              {catalog.visibility === 'PUBLIC' && <p>Synced edits in this repository will be public.</p>}
+              {catalog.visibility === 'PUBLIC' && !view.selectedRepository && <p>Synced edits in this repository will be public.</p>}
               {catalog.branches.length ? <>
                 <label htmlFor="next-sync-branch">Branch</label>
                 <select id="next-sync-branch" value={view.branch ?? ''} disabled={locked}

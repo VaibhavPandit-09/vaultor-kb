@@ -217,6 +217,8 @@ pub struct Simulated {
 impl Simulated {
     pub fn approve(&mut self) { self.approved = true; }
 
+    pub fn revoke(&mut self) { self.revoked = true; }
+
     fn token_pair(&mut self) -> Value {
         self.serial += 1;
         json!({
@@ -270,10 +272,13 @@ impl Http for Simulated {
             Operation::Account => json!({"id":1}),
             Operation::Installations => json!({"total_count":1,"installations":[{
                 "id":3,"app_id":2,"repository_selection":"selected","suspended_at":null,
+                "account":{"id":8,"login":"disposable-user"},
                 "permissions":{"contents":"write","metadata":"read"}
             }]}),
             Operation::Repositories(3) => json!({"total_count":1,"repositories":[{
-                "id":4,"node_id":MOCK_REPO_ID,"visibility":"private","permissions":{"push":true}
+                "id":4,"node_id":MOCK_REPO_ID,"visibility":"private","permissions":{"push":true},
+                "owner":{"id":8,"login":"disposable-user"},"name":"notes-sandbox",
+                "full_name":"disposable-user/notes-sandbox","archived":false,"disabled":false
             }]}),
             Operation::Repositories(_) => return Err(Error::WrongScope),
         };

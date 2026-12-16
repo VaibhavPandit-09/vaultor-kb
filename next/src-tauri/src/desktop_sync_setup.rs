@@ -1,15 +1,34 @@
 //! Windows Synced Library. Deployment pins and transports are native-only.
-use std::{path::Path, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{path::{Path, PathBuf}, time::{Instant, SystemTime, UNIX_EPOCH}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use zeroize::Zeroizing;
+#[cfg(feature = "synced-library-qualification")]
+use vaultor_next::synced_library_auth::Trust;
 use vaultor_next::{
     desktop_sync_notes::{Notes, NoteView},
     synced_library::{Error as LocalError, FolderScope, Provider, Repository, SyncError, SyncStatus},
-    synced_library_auth::{Authorization, Clock, Error, Http, Operation, Reply, Time, Trust, View, windows::{WindowsHttp, WindowsVault}},
+    synced_library_auth::{AppIdentity, Authorization, Clock, Error, Http, Operation, Reply, Time, Vault, View, grants::{self, RepositoryGrant}, windows::{WindowsHttp, WindowsVault}},
     synced_library_github::{Error as GithubError, Github, GraphqlHttp, HttpError, HttpResponse, SetupCatalog, WindowsGithubHttp},
 };
 
-pub fn trust(workspace: Uuid) -> Option<Trust> {
+pub enum Configuration {
+    App(AppIdentity),
+    #[cfg(feature = "synced-library-qualification")]
+    Fixed(Trust),
+}
+
+impl Configuration {
+    pub fn workspace(&self) -> Uuid {
+        match self {
+            Self::App(app) => app.workspace,
+            #[cfg(feature = "synced-library-qualification")]
+            Self::Fixed(trust) => trust.workspace,
+        }
+    }
+}
+
+pub fn configuration(workspace: Uuid) -> Option<Configuration> {
     fn id(value: Option<&str>) -> Option<u64> {
         value?.parse::<u64>().ok().filter(|value| *value > 0)
     }
@@ -18,7 +37,8 @@ pub fn trust(workspace: Uuid) -> Option<Trust> {
             value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
             .map(str::to_owned)
     }
-    Some(Trust {
+    #[cfg(feature = "synced-library-qualification")]
+    if let Some(fixed) = (|| Some(Trust {
         workspace,
         client_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_CLIENT_ID"))?,
         account_id: id(option_env!("VAULTOR_SYNC_GITHUB_ACCOUNT_ID"))?,
@@ -26,7 +46,14 @@ pub fn trust(workspace: Uuid) -> Option<Trust> {
         installation_id: id(option_env!("VAULTOR_SYNC_GITHUB_INSTALLATION_ID"))?,
         repository_id: id(option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_ID"))?,
         repository_node_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID"))?,
-    })
+    }))() {
+        return Some(Configuration::Fixed(fixed));
+    }
+    Some(Configuration::App(AppIdentity {
+        workspace,
+        client_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"))?,
+        app_id: id(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID"))?,
+    }))
 }
 
 struct NativeClock(Instant);
@@ -41,10 +68,13 @@ impl Clock for NativeClock {
 }
 
 #[cfg(feature = "synced-library-qualification")]
-pub fn mock_trust(workspace: Uuid) -> Trust {
+pub fn mock_configuration(workspace: Uuid, discovery: bool) -> Configuration {
+    if discovery {
+        return Configuration::App(AppIdentity { workspace, client_id: "VaultorDisposable".into(), app_id: 2 });
+    }
     use vaultor_next::synced_library_github::mock::MOCK_REPO_ID;
-    Trust { workspace, client_id: "VaultorDisposable".into(), account_id: 1, app_id: 2,
-        installation_id: 3, repository_id: 4, repository_node_id: MOCK_REPO_ID.into() }
+    Configuration::Fixed(Trust { workspace, client_id: "VaultorDisposable".into(), account_id: 1, app_id: 2,
+        installation_id: 3, repository_id: 4, repository_node_id: MOCK_REPO_ID.into() })
 }
 
 enum Network {
@@ -108,6 +138,8 @@ pub enum Request {
     PollAuthorization { id: Uuid },
     CancelAuthorization { id: Uuid },
     Disconnect,
+    ListRepositories,
+    SelectRepository { choice: Uuid },
     ListBranches,
     SelectBranch { branch: String },
     SelectFolder { path: Option<String> },
@@ -119,6 +151,8 @@ pub enum Request {
     Resolve { session: Uuid, review: Uuid, keep_local: bool },
     #[cfg(feature = "synced-library-qualification")]
     ApproveDevice { id: Uuid },
+    #[cfg(feature = "synced-library-qualification")]
+    RevokeSimulated,
 }
 
 #[derive(Serialize)]
@@ -133,6 +167,29 @@ pub struct Response {
     note: Option<NoteView>,
     feedback: Option<&'static str>,
     simulation: bool,
+    repository_picker: bool,
+    selected_repository: Option<RepositoryLabel>,
+    repositories: Option<Vec<RepositoryChoice>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepositoryChoice {
+    choice: Uuid,
+    label: RepositoryLabel,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepositoryLabel {
+    name: String,
+    public: bool,
+}
+
+impl From<&RepositoryGrant> for RepositoryLabel {
+    fn from(grant: &RepositoryGrant) -> Self {
+        Self { name: grant.full_name.clone(), public: grant.public }
+    }
 }
 
 pub struct Session {
@@ -142,11 +199,16 @@ pub struct Session {
     vault: WindowsVault,
     clock: NativeClock,
     notes: Notes,
+    root: PathBuf,
+    app: Option<AppIdentity>,
+    selected: Option<RepositoryGrant>,
+    choices: Vec<(Uuid, RepositoryGrant)>,
 }
 
 impl Session {
-    pub fn new(trust: Trust, root: &Path, simulate: bool) -> Result<Self, String> {
+    pub fn new(configuration: Configuration, root: &Path, simulate: bool) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|_| "Could not open the Synced Library cache.")?;
+        #[cfg(feature = "synced-library-qualification")]
         let database = root.join("synced-library.sqlite3");
         #[cfg(feature = "synced-library-qualification")]
         let network = if simulate {
@@ -159,13 +221,25 @@ impl Session {
             let _ = simulate;
             Network::GitHub(WindowsHttp::new().map_err(message)?)
         };
+        let workspace = configuration.workspace();
+        let mut vault = WindowsVault::new(&root.join("credentials"));
+        let (auth, app, selected, notes) = match configuration {
+            Configuration::App(app) => {
+                let selected: Option<RepositoryGrant> = vault.load(&app.storage_key("selected-repository-v1"))
+                    .map_err(message)?.map(|bytes| serde_json::from_slice(&bytes))
+                    .transpose().map_err(|_| message(Error::Storage))?;
+                let notes = open_app_notes(root, &app, selected.as_ref())?;
+                (Authorization::for_app(app.clone()), Some(app), selected, notes)
+            }
+            #[cfg(feature = "synced-library-qualification")]
+            Configuration::Fixed(trust) => {
+                let notes = Notes::new(&database, workspace, trust.repository_node_id.clone()).map_err(local)?;
+                (Authorization::new(trust), None, None, notes)
+            }
+        };
         let mut session = Self {
-            workspace: trust.workspace,
-            notes: Notes::new(&database, trust.workspace, trust.repository_node_id.clone()).map_err(local)?,
-            auth: Authorization::new(trust),
-            network,
-            vault: WindowsVault::new(&root.join("credentials")),
-            clock: NativeClock(Instant::now()),
+            workspace, notes, auth, network, vault, clock: NativeClock(Instant::now()),
+            root: root.into(), app, selected, choices: Vec::new(),
         };
         session.auth.resume(&mut session.vault, &session.clock).map_err(message)?;
         Ok(session)
@@ -176,12 +250,14 @@ impl Session {
         let mut matches = None;
         let mut reload = false;
         let mut feedback = None;
+        let mut repositories = None;
         match request {
             Request::Status => {}
             Request::Connect => {
                 if self.auth.view(&self.clock).connection_handle.is_some() {
                     return Err("Disconnect before starting a new authorization.".into());
                 }
+                self.choices.clear();
                 self.auth.start(&mut self.network, &self.clock).map_err(message)?;
             }
             Request::PollAuthorization { id } => {
@@ -191,6 +267,7 @@ impl Session {
                 self.auth.cancel(id, &mut self.vault, &self.clock).map_err(message)?;
             }
             Request::Disconnect => {
+                self.choices.clear();
                 self.auth.disconnect(&mut self.vault).map_err(message)?;
             }
             #[cfg(feature = "synced-library-qualification")]
@@ -204,14 +281,52 @@ impl Session {
                     return Err("Simulated approval is unavailable.".into());
                 }
             }
+            #[cfg(feature = "synced-library-qualification")]
+            Request::RevokeSimulated => {
+                if let Network::Simulated { oauth, .. } = &mut self.network {
+                    oauth.revoke();
+                } else {
+                    return Err("Simulated revocation is unavailable.".into());
+                }
+            }
+            Request::ListRepositories => {
+                self.choices.clear();
+                let app_id = self.app.as_ref().ok_or_else(|| message(Error::GrantUnavailable))?.app_id;
+                let handle = handle.ok_or_else(|| message(Error::StaleHandle))?;
+                let found = self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                    |http, token, account| grants::discover(http, token, app_id, account, None)).map_err(message)?;
+                self.choices = found.into_iter().map(|grant| (Uuid::new_v4(), grant)).collect();
+                repositories = Some(self.choices.iter().map(|(choice, grant)| RepositoryChoice {
+                    choice: *choice, label: grant.into(),
+                }).collect());
+            }
+            Request::SelectRepository { choice } => {
+                let app = self.app.as_ref().ok_or_else(|| message(Error::GrantUnavailable))?;
+                let grant = self.choices.iter().find(|(id, _)| *id == choice).map(|(_, grant)| grant.clone())
+                    .ok_or_else(|| message(Error::GrantUnavailable))?;
+                let handle = handle.ok_or_else(|| message(Error::StaleHandle))?;
+                self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                    |http, token, account| grants::revalidate(http, token, app.app_id, account, &grant)).map_err(message)?;
+                let notes = open_app_notes(&self.root, app, Some(&grant))?;
+                let bytes = serde_json::to_vec(&grant).map_err(|_| message(Error::Storage))?;
+                self.vault.replace(&app.storage_key("selected-repository-v1"), &bytes).map_err(message)?;
+                self.selected = Some(grant);
+                self.notes = notes;
+                self.choices.clear();
+            }
             Request::ListBranches | Request::SelectBranch { .. } => {
                 let selected = match request {
                     Request::SelectBranch { branch } => Some(branch),
                     _ => None,
                 };
+                let identity = self.selected.clone();
                 let verified = self.authorized(handle, |network, token, repo, workspace| {
                     let transport = network.open(token, workspace, None).map_err(provider_error)?;
                     let catalog = Github::setup(transport, repo.into()).map_err(provider_error)?;
+                    if identity.as_ref().is_some_and(|grant| catalog.repository != grant.full_name
+                        || catalog.visibility != if grant.public { "PUBLIC" } else { "PRIVATE" }) {
+                        return Err(message(Error::GrantUnavailable));
+                    }
                     if let Some(branch) = &selected {
                         if !catalog.branches.contains(branch) {
                             return Err("That branch is unavailable. Refresh the branch list.".into());
@@ -275,6 +390,9 @@ impl Session {
             folder: self.notes.folder.as_ref().map(|folder| folder.path().into()), matches,
             paths: self.notes.paths().map_err(local)?, note: self.notes.view(reload).map_err(local)?,
             feedback, simulation: self.network.simulated(),
+            repository_picker: self.app.is_some(),
+            selected_repository: self.selected.as_ref().map(RepositoryLabel::from),
+            repositories,
         })
     }
 
@@ -308,13 +426,30 @@ impl Session {
         action: impl FnOnce(&Network, &str, &str, Uuid) -> Result<T, String>,
     ) -> Result<T, String> {
         let handle = handle.ok_or_else(|| message(Error::StaleHandle))?;
-        // Move no credentials through IPC. The OAuth transport is mutable during refresh, so
-        // defer the provider action until the callback can borrow it independently.
-        let workspace = self.workspace;
-        self.auth.with_access(handle, &mut self.network, &mut self.vault, &self.clock, |token, repo| {
-            (zeroize::Zeroizing::new(token.to_owned()), repo.to_owned())
-        }).map_err(message).and_then(|(token, repo)| action(&self.network, &token, &repo, workspace))
+        // GitHub tokens stay native. Resolve a fresh exact grant before building any GraphQL transport.
+        let (token, repo) = if let Some(app) = &self.app {
+            let grant = self.selected.as_ref().ok_or_else(|| message(Error::GrantUnavailable))?;
+            self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                |http, token, account| {
+                    grants::revalidate(http, token, app.app_id, account, grant)?;
+                    Ok((Zeroizing::new(token.to_owned()), grant.node_id.clone()))
+                })
+        } else {
+            self.auth.with_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                |token, repo| (Zeroizing::new(token.to_owned()), repo.to_owned()))
+        }.map_err(message)?;
+        action(&self.network, &token, &repo, self.workspace)
     }
+}
+
+fn open_app_notes(root: &Path, app: &AppIdentity, grant: Option<&RepositoryGrant>) -> Result<Notes, String> {
+    let (scope, node) = match grant {
+        Some(grant) => (format!("cache:{}:{}:{}:{}", grant.account_id, grant.installation_id, grant.repository_id, grant.node_id), grant.node_id.as_str()),
+        None => ("unselected-cache".into(), ""),
+    };
+    let dir = root.join(app.storage_key(&scope));
+    std::fs::create_dir_all(&dir).map_err(|_| "Could not open the Synced Library cache.")?;
+    Notes::new(&dir.join("synced-library.sqlite3"), app.workspace, node.into()).map_err(local)
 }
 
 fn local(error: LocalError) -> String {
@@ -340,7 +475,8 @@ fn message(error: Error) -> String {
     match error {
         Error::StaleHandle => "Connect GitHub again before an online operation.",
         Error::Storage => "The Windows credential store is unavailable.",
-        Error::Denied | Error::WrongScope => "GitHub did not grant access to the configured repository.",
+        Error::Denied | Error::WrongScope => "GitHub authorization expired or changed. Reconnect to continue. Local edits are retained.",
+        Error::GrantUnavailable => "This repository grant is unavailable or no longer eligible. Refresh repositories and verify access. Local edits are retained.",
         _ => "GitHub authorization could not complete. Try again.",
     }.into()
 }

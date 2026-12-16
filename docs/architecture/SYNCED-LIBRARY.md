@@ -78,7 +78,7 @@ Run this after both platforms have a native account and repository picker and an
 
 Use the native grant callback to call `Github::setup` for its exact immutable repository node ID. Its display catalog contains the authorized account login, repository name, optional default and verified branch names. It reads at most ten pages of fifty heads, rejects incomplete or inconsistent pagination, and returns an empty list for an empty repository. The renderer supplies only a branch name and an opaque grant handle. Refresh the catalog and verify the selected ref before accepting it. Listing or selecting has no write side effects. Bind every outbox and editor session to its original workspace, repository and branch. Never move pending writes when the selected branch changes. [GitHub repository schema](https://docs.github.com/en/graphql/reference/repos) · [GitHub pagination](https://docs.github.com/en/graphql/guides/using-pagination-in-the-graphql-api).
 
-Windows setup is disabled without the compile-time values `VAULTOR_SYNC_GITHUB_CLIENT_ID`, `VAULTOR_SYNC_GITHUB_ACCOUNT_ID`, `VAULTOR_SYNC_GITHUB_APP_ID`, `VAULTOR_SYNC_GITHUB_INSTALLATION_ID`, `VAULTOR_SYNC_GITHUB_REPOSITORY_ID`, and `VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID`. These are deployment identifiers. The renderer cannot supply secrets, tokens, provider URLs or a repository override. Its workspace identity must match the active native workspace. Ordinary builds exclude the disposable transport and commands.
+The fixed Windows qualification setup uses the compile-time values `VAULTOR_SYNC_GITHUB_CLIENT_ID`, `VAULTOR_SYNC_GITHUB_ACCOUNT_ID`, `VAULTOR_SYNC_GITHUB_APP_ID`, `VAULTOR_SYNC_GITHUB_INSTALLATION_ID`, `VAULTOR_SYNC_GITHUB_REPOSITORY_ID`, and `VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID`. These are deployment identifiers. The renderer cannot supply secrets, tokens, provider URLs or a repository override. Its workspace identity must match the active native workspace. Ordinary builds exclude the disposable transport and commands.
 
 ### Durable Windows editing and recovery
 
@@ -86,6 +86,14 @@ The native SQLite cache stores a selected branch per workspace and immutable rep
 
 A conflict resolution receipt is tied to the shown snapshot and current local operation. Keeping the local version uses the reviewed remote as a new base for the same path. Using the repository version requires explicit discard confirmation. Both operations are local and atomic. A later remote change is still checked before publication, and a newer protected edit or changed snapshot invalidates an older review. Windows edits raw Markdown instead of round-tripping through the rich-text schema. The feature remains disabled on ordinary installations lacking the deployment pin.
 
+
+## Repository selection
+
+Windows can choose a repository from the authenticated GitHub App's eligible
+selected-repository grants. Native code revalidates membership before online
+operations and retains separate scoped caches and pending edits.
+See the [shared native grant contract](../desktop/synced-library-qualification/REPOSITORY-GRANT-CONTRACT.md)
+for deployment identifiers, exact selection checks, and the Android handoff.
 
 ## Selected folders and offline search
 
