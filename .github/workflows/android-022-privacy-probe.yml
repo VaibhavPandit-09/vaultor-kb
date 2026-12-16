@@ -1,4 +1,4 @@
-name: Android 0.2.2 anonymous privacy probe
+name: Android 0.2.2 snapshot and privacy diagnostics rehearsal
 on:
   push:
     branches: [codex/android-022-privacy-probe]
@@ -8,54 +8,93 @@ jobs:
   probe:
     if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/android-022-privacy-probe'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 12
     steps:
-      - name: Verify anonymous GitHub responses and report rate metadata
+      - name: Verify sanitized diagnostic fixtures and wait decisions
+        shell: bash
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
+          python3 - <<'PYTHON'
+          import json
+          import re
+
+          def diagnostics(status, headers, body, expected, now):
+              def number(name):
+                  values = [v.strip() for k, v in headers if k.lower() == name]
+                  if len(values) == 1 and re.fullmatch(r"[0-9]{1,12}", values[0]):
+                      return int(values[0])
+                  return None
+
+              remaining = number("x-ratelimit-remaining")
+              reset = number("x-ratelimit-reset")
+              retry = number("retry-after")
+              resource = next((v.strip() for k, v in headers if k.lower() == "x-ratelimit-resource"), "")
+              try:
+                  message = json.loads(body[:4096]).get("message", "")
+                  message = message.lower() if isinstance(message, str) else ""
+              except (ValueError, AttributeError):
+                  message = ""
+              category = "unexpected-status"
+              wait = None
+              if status == expected:
+                  category = "expected"
+              elif status in (403, 429):
+                  if remaining == 0 or status == 429 or retry is not None or "rate limit" in message:
+                      category = "primary-rate-limit" if remaining == 0 else "secondary-rate-limit"
+                      if remaining == 0:
+                          if reset is not None and reset > now:
+                              wait = max(reset - now, retry or 0) + 1
+                      else:
+                          wait = (retry if retry is not None and retry > 0 else 60) + 1
+                  elif message.startswith(("resource not accessible by", "must have", "requires repository")):
+                      category = "reported-permission"
+                  else:
+                      category = "unclassified-403"
+              return {"status": status, "category": category, "pass": status == expected,
+                      "limit": number("x-ratelimit-limit"), "remaining": remaining,
+                      "reset_epoch": reset, "retry_after": retry,
+                      "resource": resource if resource in ("core", "search", "graphql") else None,
+                      "wait_seconds": wait}
+
+          cases = [
+              ("anonymous identity", 401, [], "{}", 401, "expected", None),
+              ("anonymous draft", 404, [], "{}", 404, "expected", None),
+              ("read-only control", 200, [], "{}", 200, "expected", None),
+              ("primary depletion", 403, [("X-RateLimit-Remaining", "0"), ("x-ratelimit-reset", "1100")], "{}", 404, "primary-rate-limit", 101),
+              ("missing reset", 403, [("x-ratelimit-remaining", "0")], "{}", 404, "primary-rate-limit", None),
+              ("secondary retry header", 429, [("Retry-After", "120")], "{}", 404, "secondary-rate-limit", 121),
+              ("secondary fallback", 403, [], '{"message":"Secondary rate limit"}', 404, "secondary-rate-limit", 61),
+              ("permission", 403, [], '{"message":"Resource not accessible by integration"}', 404, "reported-permission", None),
+              ("generic", 403, [("x-ratelimit-resource", "CANARY"), ("retry-after", "CANARY"), ("set-cookie", "CANARY")], '{"message":"CANARY"}', 404, "unclassified-403", None),
+              ("redirect", 302, [("location", "CANARY")], "{}", 404, "unexpected-status", None),
+          ]
+          for name, status, headers, body, expected, category, delay in cases:
+              result = diagnostics(status, headers, body, expected, 1000)
+              assert (result["category"], result["wait_seconds"], result["pass"]) == (category, delay, status == expected)
+              line = json.dumps(result)
+              assert "CANARY" not in line
+              print(name, line)
+          PYTHON
+      - name: Provision the exact Ubuntu snapshot in an empty build context
         shell: bash
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
-          dir=$(mktemp -d "$RUNNER_TEMP/android-privacy.XXXXXXXX")
-          trap 'rm -rf -- "$dir"' EXIT
-          header() {
-            awk -v field="$1" 'index(tolower($0), tolower(field) ":")==1 {
-              sub(/^[^:]+:[[:space:]]*/, ""); sub(/\r$/, ""); value=$0
-            } END { print value }' "$dir/$2.headers"
-          }
-          sample() {
-            local name="$1" url="$2" status limit remaining reset retry classification
-            status=$(curl --disable --proto '=https' --silent --show-error --max-time 18 \
-              --dump-header "$dir/$name.headers" --output "$dir/$name.body" \
-              --write-out '%{http_code}' "$url")
-            limit=$(header x-ratelimit-limit "$name")
-            remaining=$(header x-ratelimit-remaining "$name")
-            reset=$(header x-ratelimit-reset "$name")
-            retry=$(header retry-after "$name")
-            classification=none
-            if [[ "$status" == 403 || "$status" == 429 ]]; then
-              classification=unclassified
-              if [[ "$remaining" == 0 ]]; then
-                classification=primary-rate-limit
-              elif jq -e '.message? | strings | test("secondary rate limit"; "i")' "$dir/$name.body" >/dev/null 2>&1; then
-                classification=secondary-rate-limit
-              elif jq -e '.message? | strings | test("rate limit"; "i")' "$dir/$name.body" >/dev/null 2>&1; then
-                classification=reported-rate-limit
-              elif jq -e '.message? | strings | test("policy|access restricted|blocked"; "i")' "$dir/$name.body" >/dev/null 2>&1; then
-                classification=reported-policy
-              fi
-            fi
-            printf '%s HTTP %s limit=%s remaining=%s reset_epoch=%s retry_after=%s classification=%s\n' \
-              "$name" "$status" "${limit:--}" "${remaining:--}" "${reset:--}" "${retry:--}" "$classification"
-            if [[ "$reset" =~ ^[0-9]{1,12}$ ]]; then date -u -d "@$reset" '+rate_reset_utc=%FT%TZ'; fi
-            printf '%s' "$status" > "$dir/$name.status"
-          }
-          repo=VaibhavPandit-09/vaultor-kb
-          api="https://api.github.com/repos/$repo"
-          web="https://github.com/$repo/releases/tag"
-          sample anonymous-identity https://api.github.com/user
-          sample anonymous-draft "$api/releases/484789171"
-          sample public-web-control "$web/android-next-v0.2.1"
-          sample draft-web "$web/android-next-v0.2.2"
-          test "$(cat "$dir/anonymous-identity.status")" = 401
-          test "$(cat "$dir/anonymous-draft.status")" = 404
-          test "$(cat "$dir/public-web-control.status")" = 200
-          test "$(cat "$dir/draft-web.status")" = 404
+          context=$(mktemp -d)
+          trap 'rm -rf "$context"' EXIT
+          install -m 644 /etc/ssl/certs/ca-certificates.crt "$context/ca-certificates.crt"
+          docker build --no-cache --file - --tag vaultor-android-snapshot-rehearsal "$context" <<'DOCKERFILE'
+          FROM ubuntu@sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486
+          RUN --mount=type=bind,source=ca-certificates.crt,target=/tmp/vaultor-bootstrap-ca.crt,readonly \
+              sed -i 's|^URIs: .*$|URIs: https://snapshot.ubuntu.com/ubuntu/20261216T160000Z|' /etc/apt/sources.list.d/ubuntu.sources \
+              && grep -Fx 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' /etc/apt/sources.list.d/ubuntu.sources \
+              && apt-get -o Acquire::https::CAInfo=/tmp/vaultor-bootstrap-ca.crt -o APT::Update::Error-Mode=any update \
+              && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::CAInfo=/tmp/vaultor-bootstrap-ca.crt install -y --no-install-recommends \
+                 ca-certificates clang libclang-dev cmake curl git make pkg-config python3 unzip zip libssl-dev zlib1g-dev \
+              && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          docker run --rm --network none vaultor-android-snapshot-rehearsal bash -ec '
+            test ! -e /tmp/vaultor-bootstrap-ca.crt
+            dpkg-query -W -f="\${binary:Package} \${Version} \${db:Status-Status}\n" libpython3.12-minimal libpython3.12-stdlib python3.12-minimal python3.12
+            clang --version
+          '
