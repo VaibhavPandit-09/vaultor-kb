@@ -1,4 +1,4 @@
-name: Diagnose Android ARM64 unsigned candidate digest
+name: Qualify retained Android ARM64 input
 
 on:
   push:
@@ -52,69 +52,101 @@ jobs:
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' "ndk;$NDK_VERSION"
           rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
-      - name: Rebuild exact source and report verification checks
+      - name: Build confined unsigned input once
         env:
           SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
-          APPROVED_DIGEST: b91515d943a26bbed48ae13055cc611f195943670de6b24f68cf1d58fe288988
+        run: |
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
+          bash android-next/scripts/build-public-android-candidate.sh "$SOURCE_SHA" "$RUNNER_TEMP/signing-input"
+      - name: Qualify and retain the exact unsigned APK
+        id: qualify-apk
+        env:
+          SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          printf 'Runner image version %s\n' "${ImageVersion:-unknown}"
-          cat "$ANDROID_SDK_ROOT/platforms/android-37.0/source.properties"
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
+          test "$SOURCE_SHA" = 1173ad05fe60b9d2385776663b16b16c4681bce6
+          umask 077
           out="$RUNNER_TEMP/signing-input"
-          trap 'rm -rf -- "$out"' EXIT
-          bash android-next/scripts/build-public-android-candidate.sh "$SOURCE_SHA" "$out"
           apk="$out/unsigned.apk"
-          tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           actual=$(sha256sum "$apk" | cut -d ' ' -f 1)
-          printf 'Rebuilt APK SHA-256 %s, %s bytes\n' "$actual" "$(stat -c %s "$apk")"
-          printf 'Approved APK SHA-256 %s, 91503260 bytes\n' "$APPROVED_DIGEST"
-          package=$("$tools/aapt" dump badging "$apk")
-          sed -n '/^package:/p; /^sdkVersion:/p; /^native-code:/p' <<< "$package"
-          failed=0
-          check() {
-            local label=$1
-            shift
-            if "$@"; then printf 'PASS %s\n' "$label"; else printf 'FAIL %s\n' "$label"; failed=1; fi
-          }
-          check 'regular, non-symlink APK' test -f "$apk"
-          check 'not a symlink' test ! -L "$apk"
-          check 'source receipt' test "$(cat "$out/source-sha.txt")" = "$SOURCE_SHA"
-          check 'internal SHA-256 receipt' test "$(cat "$out/unsigned-sha256.txt")" = "$actual"
-          check 'approved SHA-256' test "$actual" = "$APPROVED_DIGEST"
-          check 'package com.vaultor.app.next' grep -Eq "^package: name='com[.]vaultor[.]app[.]next'" <<< "$package"
-          check 'versionCode 42' grep -Eq "^package: .* versionCode='42'" <<< "$package"
-          check 'versionName 0.2.0' grep -Eq "^package: .* versionName='0[.]2[.]0'( |$)" <<< "$package"
-          check 'minimum API 36' grep -Fxq "sdkVersion:'36'" <<< "$package"
-          check 'ARM64 only' grep -Fxq "native-code: 'arm64-v8a'" <<< "$package"
-          check 'not debuggable' test -z "$(grep -F application-debuggable <<< "$package" || true)"
-          check '16 KiB zip alignment' "$tools/zipalign" -c -P 16 4 "$apk"
-          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
-            echo 'FAIL unsigned package'
-            failed=1
-          else
-            echo 'PASS unsigned package'
-          fi
-          python3 - "$apk" <<'FINGERPRINT'
-          import hashlib
-          import json
-          import sys
-          import zipfile
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
 
-          with zipfile.ZipFile(sys.argv[1]) as apk:
-              contents, layout = [], []
-              for entry in apk.infolist():
-                  digest = hashlib.sha256(apk.read(entry)).hexdigest()
-                  contents.append((entry.filename, entry.file_size, digest))
-                  layout.append((entry.filename, entry.header_offset, entry.compress_type,
-                                 entry.compress_size, entry.date_time, entry.extra.hex()))
-                  if entry.filename.startswith(("classes", "lib/", "assets/")) or entry.filename in (
-                      "AndroidManifest.xml", "resources.arsc",
-                  ):
-                      print("APK entry", json.dumps(contents[-1]))
-              for name, records in (("ordered layout", layout), ("sorted payloads", sorted(contents))):
-                  print(name, "entries", len(records), "sha256",
-                        hashlib.sha256(json.dumps(records, separators=(",", ":")).encode()).hexdigest())
-          FINGERPRINT
-          exit "$failed"
+          # The confined build is finished. Free its tooling before installing an emulator.
+          docker image rm vaultor-android-candidate
+          docker builder prune --all --force
+          rm -rf -- "$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+          df -h "$RUNNER_TEMP"
+          test -c /dev/kvm
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=15
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          image='system-images;android-36;google_apis;x86_64'
+          sdkmanager emulator "$image"
+          emulator -accel-check
+          avdmanager create avd --name android-release-smoke --package "$image" <<< no
+          scratch=$(mktemp -d "$RUNNER_TEMP/android-qualification.XXXXXXXX")
+          emulator_pid=
+          cleanup() {
+            if [[ -n "$emulator_pid" ]]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          emulator -avd android-release-smoke -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
+          emulator_pid=$!
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          export DISPOSABLE_STORE_PASSWORD
+          DISPOSABLE_STORE_PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -alias disposable -keyalg RSA -keysize 2048 -validity 1 \
+            -dname 'CN=Vaultor Disposable ARM64 Qualification' -storetype PKCS12 \
+            -keystore "$scratch/key.p12" -storepass:env DISPOSABLE_STORE_PASSWORD
+          "$sdk/apksigner" sign --ks "$scratch/key.p12" --ks-pass env:DISPOSABLE_STORE_PASSWORD \
+            --v4-signing-enabled false --out "$scratch/test.apk" "$apk"
+          unset DISPOSABLE_STORE_PASSWORD
+          rm -f -- "$scratch/key.p12"
+          "$sdk/apksigner" verify "$scratch/test.apk"
+          adb install --no-incremental "$scratch/test.apk"
+          adb shell am start -W -n com.vaultor.app.next/com.vaultor.next.ui.MainActivity
+          timeout 80 bash -c '
+            until adb shell uiautomator dump /sdcard/vaultor-release-ui.xml >/dev/null &&
+              adb shell cat /sdcard/vaultor-release-ui.xml | grep -F "content-desc=\"Library options\"" >/dev/null; do
+              sleep 2
+            done
+          '
+          adb uninstall com.vaultor.app.next
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
+          printf 'qualified_unsigned_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
+          printf 'PASS translated ARM64 Library launch and retained unsigned SHA-256 %s\n' "$actual"
+      - name: Verify retained digest and reject a changed APK before signing
+        env:
+          SOURCE_SHA: 1173ad05fe60b9d2385776663b16b16c4681bce6
+          QUALIFIED_DIGEST: ${{ steps.qualify-apk.outputs.qualified_unsigned_sha256 }}
+        run: |
+          out="$RUNNER_TEMP/signing-input"
+          bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$QUALIFIED_DIGEST"
+          changed=$(mktemp -d "$RUNNER_TEMP/android-changed.XXXXXXXX")
+          trap 'rm -rf -- "$changed"' EXIT
+          cp "$out/"{unsigned.apk,source-sha.txt,unsigned-sha256.txt} "$changed/"
+          printf 'x' >> "$changed/unsigned.apk"
+          if bash android-next/scripts/check-public-android-candidate.sh "$changed" "$SOURCE_SHA" "$QUALIFIED_DIGEST"; then
+            echo 'Changed APK unexpectedly passed'
+            exit 1
+          fi
+          echo 'PASS immutable candidate verified and changed bytes refused'
+      - name: Remove confined APKs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/signing-input"
