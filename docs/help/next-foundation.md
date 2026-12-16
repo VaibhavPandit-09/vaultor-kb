@@ -6,7 +6,7 @@ In the installed Windows app, open **Settings → Application and Storage** and 
 
 Choose **Download update** to start the transfer. Vaultor shows the bytes received, the total and percentage when known, and a speed and time estimate when enough data has arrived. Closing Settings does not stop the download. **Update and restart** is available after signature verification. It protects pending edits and preserves the workspace. Finish active transfers before installing.
 
-If a transfer is interrupted, Vaultor can discard the partial bytes and retry once. During an installer transfer, 15 seconds without body data also triggers a retry. Use **Retry download** for a failed transfer or **Retry update check** if discovery failed. If the connection keeps failing, open **official GitHub Releases**, choose the latest stable Windows installer and compare its SHA-256 with the release’s SHA256SUMS. Save your work and quit Next before installing over the existing copy. If signature verification fails, stop and report the error.
+If a transfer is interrupted, Vaultor can discard the partial bytes and retry once. During an installer transfer, 15 seconds without body data also triggers a retry. Both attempts share a 10-minute download limit. Use **Retry download** for a failed transfer or **Retry update check** if discovery failed. If the connection keeps failing, open **official GitHub Releases**, choose the latest stable Windows installer and compare its SHA-256 with the release’s SHA256SUMS. Save your work and quit Next before installing over the existing copy. If signature verification fails, stop and report the error.
 
 ## Workspaces
 

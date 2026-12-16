@@ -3,6 +3,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use url::Url;
 
+const INSTALLER_BUDGET: Duration = Duration::from_secs(10 * 60);
 const INSTALLER_BODY_IDLE: Duration = Duration::from_secs(15);
 const BODY_WAIT_NOTICE: Duration = Duration::from_secs(4);
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
@@ -58,10 +59,15 @@ async fn read_once(
     url: &Url,
     limit: usize,
     idle: Option<Duration>,
+    request_budget: Option<Duration>,
     progress: &impl Fn(Progress),
 ) -> Result<Vec<u8>, Failure> {
-    let mut response = client
-        .get(url.clone())
+    let request = client.get(url.clone());
+    let request = match request_budget {
+        Some(budget) => request.timeout(budget),
+        None => request,
+    };
+    let mut response = request
         .send()
         .await
         .map_err(|error| Failure::Permanent(error.without_url().to_string()))?;
@@ -143,7 +149,7 @@ pub(super) async fn read_bounded(
     limit: usize,
     stage: &str,
 ) -> Result<Vec<u8>, String> {
-    read_with_retry(client, url, limit, stage, None, |_| {}).await
+    read_with_retry(client, url, limit, stage, None, None, |_| {}).await
 }
 
 pub(super) async fn read_installer(
@@ -152,15 +158,41 @@ pub(super) async fn read_installer(
     limit: usize,
     progress: impl Fn(Progress),
 ) -> Result<Vec<u8>, String> {
-    read_with_retry(
+    read_installer_with_budget(
         client,
         url,
         limit,
-        "installer download",
-        Some(INSTALLER_BODY_IDLE),
+        INSTALLER_BODY_IDLE,
+        INSTALLER_BUDGET,
         progress,
     )
     .await
+}
+
+async fn read_installer_with_budget(
+    client: &Client,
+    url: Url,
+    limit: usize,
+    idle: Duration,
+    budget: Duration,
+    progress: impl Fn(Progress),
+) -> Result<Vec<u8>, String> {
+    // One deadline owns both requests, including redirects, headers and backoff.
+    // Override the catalog request timeout only for these installer requests.
+    tokio::time::timeout(
+        budget,
+        read_with_retry(
+            client,
+            url,
+            limit,
+            "installer download",
+            Some(idle),
+            Some(budget),
+            progress,
+        ),
+    )
+    .await
+    .map_err(|_| "Windows update: installer download exceeded its total time limit.".to_owned())?
 }
 
 async fn read_with_retry(
@@ -169,16 +201,17 @@ async fn read_with_retry(
     limit: usize,
     stage: &str,
     idle: Option<Duration>,
+    request_budget: Option<Duration>,
     progress: impl Fn(Progress),
 ) -> Result<Vec<u8>, String> {
-    let result = match read_once(client, &url, limit, idle, &progress).await {
+    let result = match read_once(client, &url, limit, idle, request_budget, &progress).await {
         Err(failure @ (Failure::Interrupted | Failure::Stalled)) => {
             if matches!(failure, Failure::Stalled) {
                 progress(Progress::Stalled);
             }
             tokio::time::sleep(Duration::from_millis(400)).await;
             progress(Progress::Retrying);
-            read_once(client, &url, limit, idle, &progress).await
+            read_once(client, &url, limit, idle, request_budget, &progress).await
         }
         other => other,
     };
@@ -204,12 +237,13 @@ mod tests {
     // Each response uses a new socket, so a dropped body cannot be resumed.
     fn fetch(replies: &[&'static str]) -> Result<Vec<u8>, String> {
         let replies = replies.iter().map(|reply| vec![(0, *reply)]).collect();
-        fetch_script(replies, None).0
+        fetch_script(replies, None, None).0
     }
 
     fn fetch_script(
         replies: Vec<Vec<(u64, &'static str)>>,
         idle: Option<Duration>,
+        budget: Option<Duration>,
     ) -> (Result<Vec<u8>, String>, Vec<Progress>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!(
@@ -245,19 +279,45 @@ mod tests {
             .block_on(async {
                 let client = Client::builder()
                     .no_proxy()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .timeout(Duration::from_secs(3))
+                    .redirect(if budget.is_some() {
+                        reqwest::redirect::Policy::limited(3)
+                    } else {
+                        reqwest::redirect::Policy::none()
+                    })
+                    .timeout(if budget.is_some() {
+                        Duration::from_millis(230)
+                    } else {
+                        Duration::from_secs(3)
+                    })
                     .build()
                     .unwrap();
-                read_with_retry(
-                    &client,
-                    endpoint.parse().unwrap(),
-                    24,
-                    "release catalog download",
-                    idle,
-                    |event| events.borrow_mut().push(event),
-                )
-                .await
+                let endpoint = endpoint.parse().unwrap();
+                let progress = |event| events.borrow_mut().push(event);
+                match budget {
+                    Some(budget) => {
+                        read_installer_with_budget(
+                            &client,
+                            endpoint,
+                            24,
+                            idle.unwrap(),
+                            budget,
+                            progress,
+                        )
+                        .await
+                    }
+                    None => {
+                        read_with_retry(
+                            &client,
+                            endpoint,
+                            24,
+                            "release catalog download",
+                            idle,
+                            None,
+                            progress,
+                        )
+                        .await
+                    }
+                }
             });
         // A missing expected request should fail this test, never block it indefinitely.
         for _ in 0..100 {
@@ -283,6 +343,7 @@ mod tests {
                 (160, "c"),
             ]],
             Some(Duration::from_millis(280)),
+            Some(Duration::from_secs(2)),
         );
         assert_eq!(result.unwrap(), b"abc");
         assert!(!events
@@ -306,6 +367,7 @@ mod tests {
                 vec![(0, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nfresh")],
             ],
             Some(Duration::from_millis(250)),
+            None,
         );
         assert_eq!(result.unwrap(), b"fresh");
         assert!(matches!(
@@ -333,10 +395,37 @@ mod tests {
         let (result, events) = fetch_script(
             vec![vec![(0, SHORT), (420, "")]; 2],
             Some(Duration::from_millis(250)),
+            None,
         );
         assert!(result
             .unwrap_err()
             .contains("no installer bytes arrived again after one retry"));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, Progress::Retrying))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn one_budget_covers_redirect_then_body_stall_and_retry() {
+        let (result, events) = fetch_script(
+            vec![
+                vec![(150, "HTTP/1.1 302 Found\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")],
+                vec![(0, SHORT), (300, "")],
+                vec![(420, FULL)],
+            ],
+            Some(Duration::from_millis(240)),
+            Some(Duration::from_millis(1050)),
+        );
+        assert!(result
+            .unwrap_err()
+            .contains("exceeded its total time limit"));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Progress::Stalled)));
         assert_eq!(
             events
                 .iter()
