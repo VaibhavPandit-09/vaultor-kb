@@ -1169,7 +1169,7 @@ it("finds What's New through Settings search without checking for an update",asy
  fireEvent.change(within(settings).getByRole('searchbox',{name:'Search settings'}),{target:{value:"What's New"}});
  fireEvent.click(within(settings).getByText("What's New"));
  expect(within(settings).getByRole('link',{name:'Earlier release notes on GitHub'})).toBeTruthy();
- expect(nativeInvoke.mock.calls.slice(before).map(([command])=>command)).not.toContain('stage_next_update');
+ expect(nativeInvoke.mock.calls.slice(before).map(([command])=>command)).not.toContain('check_next_update');
 });
 
 it('honors the advertised F2 command in the Library context menu',async()=>{

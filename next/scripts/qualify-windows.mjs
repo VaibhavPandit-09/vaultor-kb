@@ -382,7 +382,7 @@ if (!expectedInstallerHash) {
   assert.notEqual(untrustedSig,nextSig);
   delete process.env.VAULTOR_QUALIFICATION_UPDATE_PORT;
   const withoutFeed = await attach(exe);
-  await assert.rejects(()=>withoutFeed.invoke('stage_next_update'), /requires a loopback feed port/);
+  await assert.rejects(()=>withoutFeed.invoke('check_next_update'), /requires a loopback feed port/);
   console.log('The installed disposable updater refused a missing loopback feed port.');
   await withoutFeed.evaluate("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('close_next',{quit:true}),10);true");
   await eventually(()=>installedPids().length===0, 'closed fixture without loopback configuration');
@@ -660,7 +660,7 @@ if (expectedInstallerHash) {
   }
   await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library');
   if (predecessor === 'fresh' && process.env.VAULTOR_VERIFY_PUBLIC_FEED === 'true') {
-    assert.equal(await app.invoke('stage_next_update'),null);
+    assert.equal(await app.invoke('check_next_update'),null);
     console.log('The exact installed app checked the public Next update channel and was current.');
   }
   await app.evaluate("document.querySelector('button[aria-label=Maximize]').click()");
@@ -738,16 +738,11 @@ if (expectedInstallerHash) {
   console.log(JSON.stringify({predecessor, version:expectedVersion, sourceCommit, installerSHA256:expectedInstallerHash, exactColdReadback:true, repeatedInstallPreservedData:true, ordinaryUninstallPreservedWorkspace:true}));
   process.exit(0);
 }
-await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
-assert.equal(installerRequests,1);
-payloadCase = 'untrusted';
-await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
-assert.equal(installerRequests,2);
-payloadCase = 'valid';
 await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library before updater review');
 const clickButton = name => app.evaluate(`(() => {
   const button = [...document.querySelectorAll('button')].find(button =>
-    !button.disabled && button.textContent.trim() === ${JSON.stringify(name)});
+    !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
+    button.textContent.trim() === ${JSON.stringify(name)});
   if (!button) return false;
   button.click();
   return true;
@@ -765,9 +760,21 @@ const readOffer = () => app.evaluate(`(() => {
       !button.disabled && button.textContent.trim() === 'Update and restart'),
   };
 })()`);
+for (const [payload, count] of [[payloadCase,1], ['untrusted',2]]) {
+  payloadCase = payload;
+  await eventually(() => clickButton('Check for updates'), 'check the signature refusal fixture');
+  await eventually(() => clickButton('Download update'), 'download the signature refusal fixture');
+  await eventually(() => app.evaluate(`document.body.innerText.includes('installer signature verification failed') &&
+    !document.body.innerText.includes('Update and restart')`), 'refuse the unverified installer');
+  assert.equal(installerRequests,count);
+}
 payloadCase = 'interrupted';
 installerRequests = 0;
 await eventually(() => clickButton('Check for updates'), 'check from installed Windows Settings');
+const offered = await eventually(readOffer, 'target notes available before download');
+assert(!offered.canInstall);
+assert.equal(installerRequests,0);
+await eventually(() => clickButton('Download update'), 'explicit download from installed Windows Settings');
 await eventually(() => app.evaluate(`document.body.innerText.includes('installer download failed') &&
   document.body.innerText.includes('official GitHub Releases') &&
   !document.body.innerText.includes('Update and restart')`), 'interruption and official fallback');
@@ -775,7 +782,8 @@ assert.equal(installerRequests,2);
 await assert.rejects(()=>app.invoke('install_next_update',{version:'0.28.1'}),/verify the installer first/);
 payloadCase = 'recovering';
 installerRequests = 0;
-await eventually(() => clickButton('Retry update check'), 'retry from installed Windows Settings');
+await eventually(() => clickButton('Retry download'), 'retry from installed Windows Settings');
+await eventually(async () => (await readOffer())?.canInstall, 'installer verified after manual retry');
 
 const missing = await eventually(readOffer, 'pre-install offer with absent notes');
 assert(missing.canInstall);
@@ -788,6 +796,12 @@ assert(missing.paragraphs.includes(history), 'Unexpected missing-notes history: 
 
 feedNotes = 'You can reopen saved fixture notes.\n<strong>Literal fixture text</strong>';
 await eventually(() => clickButton('Check for updates'), 'refresh signed offer with target notes');
+await eventually(async () => {
+  const offer = await readOffer();
+  return offer && !offer.canInstall && offer.paragraphs.includes(feedNotes);
+}, 'literal target-version notes before download');
+assert.equal(installerRequests,2);
+await eventually(() => clickButton('Download update'), 'explicitly download the refreshed offer');
 const withNotes = await eventually(async () => {
   const offer = await readOffer();
   return offer?.canInstall && offer.paragraphs.includes(feedNotes) && offer;

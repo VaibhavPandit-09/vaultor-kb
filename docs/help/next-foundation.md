@@ -2,9 +2,11 @@
 
 Vaultor Next development builds use their own Windows profile. The production Windows installer replaces a verified Electron installation and starts a fresh workspace. It removes the verified old managed workspace and settings once. External linked files and independent backups outside that storage are retained. Next can still open explicitly supported portable imports through Workspace transfers.
 
-The installed Next application's **Settings → Application and Storage** offers **Check for updates**. Once the installer signature is verified, review the target version’s release notes before choosing **Update and restart**. The notes come from that version’s GitHub release. If notes are unavailable or you are skipping versions, use the GitHub release history shown there to review the changes, including any required steps. **Update and restart** protects pending edits and preserves the new workspace. Finish active transfers before installing.
+In the installed Windows app, open **Settings → Application and Storage** and choose **Check for updates**. Review the installed and available versions and the available version’s release notes. Use GitHub release history if notes are missing or you are skipping versions.
 
-If a release catalog or installer download breaks mid-transfer, Vaultor discards the partial download and tries once more. Choose **Retry update check** to start a new check. If the connection keeps failing, open **official GitHub Releases**, choose the latest stable Windows installer and compare its SHA-256 with the release’s SHA256SUMS. Save your work and quit Next before installing over the existing copy. If verification fails, stop and report the error.
+Choose **Download update** to start the transfer. Vaultor shows the bytes received, the total and percentage when known, and a speed and time estimate when enough data has arrived. Closing Settings does not stop the download. **Update and restart** is available after signature verification. It protects pending edits and preserves the workspace. Finish active transfers before installing.
+
+If a transfer is interrupted, Vaultor can discard the partial bytes and retry once. During an installer transfer, 15 seconds without body data also triggers a retry. Use **Retry download** for a failed transfer or **Retry update check** if discovery failed. If the connection keeps failing, open **official GitHub Releases**, choose the latest stable Windows installer and compare its SHA-256 with the release’s SHA256SUMS. Save your work and quit Next before installing over the existing copy. If signature verification fails, stop and report the error.
 
 ## Workspaces
 
