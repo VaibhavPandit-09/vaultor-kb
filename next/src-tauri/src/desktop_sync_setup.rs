@@ -1,9 +1,13 @@
 //! Windows Synced Library. Deployment pins and transports are native-only.
+
+#[cfg(all(feature = "synced-library-pinned-qualification", feature = "synced-library-qualification"))]
+compile_error!("Build pinned live qualification and synthetic qualification separately.");
+
 use std::{path::{Path, PathBuf}, time::{Instant, SystemTime, UNIX_EPOCH}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
-#[cfg(feature = "synced-library-qualification")]
+#[cfg(any(feature = "synced-library-pinned-qualification", feature = "synced-library-qualification"))]
 use vaultor_next::synced_library_auth::Trust;
 use vaultor_next::{
     desktop_sync_notes::{Notes, NoteView},
@@ -14,7 +18,7 @@ use vaultor_next::{
 
 pub enum Configuration {
     App(AppIdentity),
-    #[cfg(feature = "synced-library-qualification")]
+    #[cfg(any(feature = "synced-library-pinned-qualification", feature = "synced-library-qualification"))]
     Fixed(Trust),
 }
 
@@ -22,7 +26,7 @@ impl Configuration {
     pub fn workspace(&self) -> Uuid {
         match self {
             Self::App(app) => app.workspace,
-            #[cfg(feature = "synced-library-qualification")]
+            #[cfg(any(feature = "synced-library-pinned-qualification", feature = "synced-library-qualification"))]
             Self::Fixed(trust) => trust.workspace,
         }
     }
@@ -37,7 +41,7 @@ pub fn configuration(workspace: Uuid) -> Option<Configuration> {
             value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
             .map(str::to_owned)
     }
-    #[cfg(feature = "synced-library-qualification")]
+    #[cfg(feature = "synced-library-pinned-qualification")]
     if let Some(fixed) = (|| Some(Trust {
         workspace,
         client_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_CLIENT_ID"))?,
@@ -209,10 +213,8 @@ impl Session {
     pub fn new(configuration: Configuration, root: &Path, simulate: bool) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|_| "Could not open the Synced Library cache.")?;
         #[cfg(feature = "synced-library-qualification")]
-        let database = root.join("synced-library.sqlite3");
-        #[cfg(feature = "synced-library-qualification")]
         let network = if simulate {
-            Network::Simulated { oauth: Default::default(), db: database.clone() }
+            Network::Simulated { oauth: Default::default(), db: root.join("synced-library.sqlite3") }
         } else {
             Network::GitHub(WindowsHttp::new().map_err(message)?)
         };
@@ -231,9 +233,9 @@ impl Session {
                 let notes = open_app_notes(root, &app, selected.as_ref())?;
                 (Authorization::for_app(app.clone()), Some(app), selected, notes)
             }
-            #[cfg(feature = "synced-library-qualification")]
+            #[cfg(any(feature = "synced-library-pinned-qualification", feature = "synced-library-qualification"))]
             Configuration::Fixed(trust) => {
-                let notes = Notes::new(&database, workspace, trust.repository_node_id.clone()).map_err(local)?;
+                let notes = Notes::new(&root.join("synced-library.sqlite3"), workspace, trust.repository_node_id.clone()).map_err(local)?;
                 (Authorization::new(trust), None, None, notes)
             }
         };

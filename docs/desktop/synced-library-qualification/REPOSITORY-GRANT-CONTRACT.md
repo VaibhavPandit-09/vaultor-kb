@@ -7,7 +7,10 @@ GitHub App that offers device authorization and expiring user tokens, and whose
 repository permissions are Contents read/write and Metadata read. Use selected
 repository access on each installation. The native client sends no client secret
 and needs no relay. The approved one-repository qualification installation has
-separate fixed pins, read only by the qualification feature build.
+separate fixed pins. Build its live test package with
+`synced-library-pinned-qualification`. That feature reads the fixed pins and
+excludes the synthetic transport, synthetic approval and synthetic revocation
+commands. The hosted synthetic feature is `synced-library-qualification`.
 
 ## Native contract for Windows and Android
 
@@ -53,7 +56,9 @@ separate fixed pins, read only by the qualification feature build.
 ## Live operator handoff
 
 Use the [joint live runbook](https://github.com/VaibhavPandit-09/vaultor-kb/blob/111f6d9fd777d86eee3f78d5598c242cb36d6ea3/docs/desktop/synced-library-qualification/LIVE-HANDOFF.md)
-and approved fixed-pin private installation only. Start with the exact
+and approved fixed-pin private installation only. For this checkpoint, use the
+pinned-qualification feature in place of the historical Windows build flags in
+the runbook. Start with the exact
 qualification packages on isolated interactive hosts. The operator opens the
 Library screen and checks the repository's initial heads. Only then start
 **Connect GitHub**. The owner uses the official GitHub browser page and the
