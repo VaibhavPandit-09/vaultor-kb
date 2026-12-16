@@ -1623,3 +1623,15 @@ it('leaves keyboard activation to Library action buttons without opening the foc
  fireEvent.keyDown(document,{key:'Escape'});
  await waitFor(()=>expect(document.activeElement).toBe(actions));
 });
+
+it('shows a dropdown cue on the Library resource type filter and returns focus on Escape',async()=>{
+ setup();await screen.findByRole('button',{name:'Note 1'});
+ const filter=screen.getByRole('button',{name:'Filter resource type'});
+ expect(filter.querySelector('svg.lucide-chevron-down[aria-hidden=true]')).toBeTruthy();
+ filter.focus();fireEvent.click(filter);
+ expect(filter.getAttribute('aria-expanded')).toBe('true');
+ await waitFor(()=>expect(document.activeElement).toBe(screen.getByRole('textbox',{name:'Find a type'})));
+ fireEvent.keyDown(document,{key:'Escape'});
+ expect(filter.getAttribute('aria-expanded')).toBe('false');
+ expect(document.activeElement).toBe(filter);
+});

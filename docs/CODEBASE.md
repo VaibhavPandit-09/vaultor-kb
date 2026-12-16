@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### Library type filter dropdown cue
+
+The compact resource type filter shows a down chevron using the existing popover. The Library interaction regression covers the missing cue, opening the filter, and Escape restoring focus. No architecture change.
+
 ### 2026-12-15 — Windows 0.32.6 release source
 
 Pins the previously installed-tested Trash Restore focus and Library Search options fixes on canonical source with synchronized desktop versions and byte-matched release notes. Bundled Help already covers both changes. Local source and notes validation precede exact signed Windows qualification. No architecture change.
