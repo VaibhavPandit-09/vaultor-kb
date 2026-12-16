@@ -103,7 +103,8 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, St
     #[cfg(not(feature = "qualification-feed"))]
     let (endpoint, tag, body) = {
         let catalog = Url::parse(&format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=30")).map_err(problem)?;
-        let releases: Vec<Release> = serde_json::from_slice(&read_bounded(&client, catalog, 2 * 1024 * 1024, "release catalog download").await?)
+        let data = read_bounded(&client, catalog, 2 * 1024 * 1024, "release catalog download").await?;
+        let releases: Vec<Release> = serde_json::from_slice(&data)
             .map_err(|_| "Windows update: the release catalog is invalid.")?;
         let selected = releases.into_iter()
             .filter(|release| !release.draft && !release.prerelease)
@@ -127,7 +128,8 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, St
         return Err("The Windows installer is outside the official release channel".into());
     }
     let bytes = read_bounded(&client, update.download_url.clone(), MAX_INSTALLER, "installer download").await?;
-    update.verify(&bytes).map_err(|_| "Windows update: installer signature verification failed.")?;
+    update.verify(&bytes)
+        .map_err(|_| "Windows update: installer signature verification failed.")?;
     let version = update.version.clone();
     #[cfg(not(feature = "qualification-feed"))]
     let notes = {

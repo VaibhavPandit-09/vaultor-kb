@@ -69,18 +69,18 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
           ? <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{notes.trim()}</p>
           : <p>{currentVersion?'Notes for this version are not bundled.':'The installed version is unavailable.'}</p>}
         <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>Earlier release notes on GitHub</a>
-        {historyError&&<p role="status">Could not open GitHub. Visit {releaseHistory} in your browser.</p>}
       </section>
     </details>
+    {historyError&&<p role="status">Could not open GitHub. Visit {releaseHistory} in your browser.</p>}
     {available&&install&&<>
       <button type="button" className="library-button next-settings-action" disabled={busy} onClick={()=>void check()}>{checkFailed?'Retry update check':'Check for updates'}</button>
       {status&&<div role="status">{status}</div>}
       {checkFailed&&<div>
-        <p>No update was installed. Retry the check or visit{' '}
+        {status.includes('signature verification failed')
+          ? <p>Do not run this installer. Report the verification error.</p>
+          : <p>No update was installed. Retry the check or visit{' '}
           <a href={releaseHistory} onClick={event=>{event.preventDefault();void openHistory();}}>official GitHub Releases</a>
-          {' '}for the latest stable Windows installer. Verify its SHA-256 before running it.
-          If signature verification failed, stop and report the error.</p>
-        {historyError&&<p role="status">Could not open GitHub. Visit {releaseHistory} in your browser.</p>}
+          {' '}for the latest stable Windows installer. Verify its SHA-256 before running it.</p>}
       </div>}
       {offer&&<section aria-label={`Release notes for ${offer.version}`}>
         <h3>Release notes for {offer.version}</h3>

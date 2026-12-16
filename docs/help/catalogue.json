@@ -2247,6 +2247,9 @@
       "related": [],
       "evidence": [
         "frontend/src/next/NextApp.tsx",
+        "frontend/src/next/WindowsUpdates.tsx",
+        "next/src-tauri/src/windows_update.rs",
+        "next/src-tauri/src/windows_update/transfer.rs",
         "next/src-tauri/src/domain.rs",
         "next/src-tauri/src/host/mobile.rs",
         "next/src-tauri/src/host/browser.rs",

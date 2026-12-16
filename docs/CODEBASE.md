@@ -533,7 +533,7 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ### 2026-12-16 — Windows update transfer recovery
 
-Reproduced the original decode error with a five-byte response declaring 24 bytes. The Windows catalog and installer readers discard partial bytes and restart once on a recognized mid-body interruption. Status, size, schema, manifest, signature and installation failures never trigger this retry. Settings clears stale offers and exposes a new check and the fixed GitHub release history. No workspace or trust model changes. The hosted fixture exercises persistent interruption and recovery before the existing signed install and workspace readback.
+Reproduced the original decode error with a five-byte response declaring 24 bytes. The Windows catalog and installer readers discard partial bytes and restart once on a recognized mid-body interruption. Status, size, schema, manifest, signature and installation failures never trigger this retry. Settings clears stale offers and exposes a new check and the fixed GitHub release history. No workspace or trust model changes. The hosted fixture exercises persistent interruption and recovery before the existing signed install and workspace readback. Focused reader, Settings, Help and release-verification tests passed locally. Run the branch workflow to check the installed fixture and the production catalog path.
 
 ### Windows 0.32.7 release source
 

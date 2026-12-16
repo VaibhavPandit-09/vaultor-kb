@@ -57,3 +57,6 @@ jobs:
           }
           node next/scripts/qualify-windows.mjs fresh $dir
           if ($LASTEXITCODE) { throw 'Installed test failed' }
+      - name: Type-check the production catalog path without a feed override
+        shell: pwsh
+        run: cargo check --release --locked --manifest-path next/src-tauri/Cargo.toml --bin vaultor-next

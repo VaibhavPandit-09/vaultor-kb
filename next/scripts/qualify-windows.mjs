@@ -398,7 +398,7 @@ if (!expectedInstallerHash) {
       }));
     } else if(req.url === '/second.exe') {
       installerRequests++;
-      if (payloadCase === 'interrupted' || payloadCase === 'recovering' && installerRequests === 1) {
+      if (payloadCase === 'interrupted' || (payloadCase === 'recovering' && installerRequests === 1)) {
         res.writeHead(200, {'Content-Length':nextPayload.length, Connection:'close'});
         res.end(nextPayload.subarray(0, 512));
         return;
@@ -773,7 +773,7 @@ assert.equal(installerRequests,2);
 await assert.rejects(()=>app.invoke('install_next_update',{version:'0.28.1'}),/verify the installer first/);
 payloadCase = 'recovering';
 installerRequests = 0;
-assert(await clickButton('Retry update check'));
+await eventually(() => clickButton('Retry update check'), 'retry from installed Windows Settings');
 
 const missing = await eventually(readOffer, 'pre-install offer with absent notes');
 assert(missing.canInstall);
