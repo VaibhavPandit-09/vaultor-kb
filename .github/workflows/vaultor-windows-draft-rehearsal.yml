@@ -1,4 +1,4 @@
-name: Windows 0.29.0 draft attachment rehearsal
+name: Windows 0.32.8 draft attachment rehearsal
 on:
   push:
     branches: [codex/vaultor-next-m1]
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '43c0141b34af5cadd415b557ecfce24134664b98' &&
+      github.event.before == '049e2c52768b3b0d6cb37d6308f0d266d4ebaaf6' &&
       github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 5

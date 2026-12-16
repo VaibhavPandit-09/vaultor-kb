@@ -5,7 +5,7 @@ import runpy
 import tempfile
 
 helper = runpy.run_path(str(Path(__file__).with_name('attach-qualified-draft.py')))
-draft = 123
+draft = helper['DRAFT']
 body = 'Disposable release notes\n'
 helper['attach'].__globals__['NOTES'] = hashlib.sha256(body.encode()).hexdigest()
 with tempfile.TemporaryDirectory() as folder:
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as folder:
     attach(False)
     assert not assets
     attach(True)
-    attach(True)
+    refuses("no longer empty")
     assert len(assets) == 4
     assets[0]['digest'] = 'sha256:wrong'
     refuses('mismatching assets')
@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as folder:
     refuses('identity or target changed')
     state['id'] = draft
     state['target_commitish'] = 'wrong'
-    refuses('target changed')
+    refuses('identity or target changed')
     state['target_commitish'] = helper['SOURCE']
     (root / helper['INSTALLER']).write_bytes(b'wrong')
     refuses('Local digest mismatch')

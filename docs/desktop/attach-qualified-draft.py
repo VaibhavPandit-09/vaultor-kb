@@ -11,10 +11,10 @@ from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 REPO = 'VaibhavPandit-09/vaultor-kb'
-VERSION = '0.32.7'
-DRAFT = 484436763
-SOURCE = 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
-NOTES = '75180c56353270c31b7dad64d194369d1ec8838b0d7346e8bb187a94eedbc22f'
+VERSION = '0.32.8'
+DRAFT = 484820343
+SOURCE = 'ceb72de6bacafc4620965ae89ad82b6e940242b7'
+NOTES = '43e0926bbd0a9ec482c6df3e05dda879fa2eccb3e5c0e22d5bf30fd50884d11f'
 INSTALLER = f'Vaultor-Next-{VERSION}-windows-x64-setup.exe'
 ASSETS = {INSTALLER, INSTALLER + '.sig', 'SHA256SUMS', 'verification-manifest.json'}
 
@@ -29,15 +29,15 @@ def require(ok, message):
 
 def read_draft(draft):
     master = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/git/ref/heads/master']))
-    require(master['object']['sha'] == 'bf58034acd376e02529e2f51c515ce778da1b282', 'Approved master changed')
+    require(master['object']['sha'] == 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4', 'Approved master changed')
     latest = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/releases/latest']))
-    require(latest['id'] == 483772424 and latest['tag_name'] == 'v0.32.6'
-            and latest['target_commitish'] == 'bf58034acd376e02529e2f51c515ce778da1b282'
+    require(latest['id'] == 484436763 and latest['tag_name'] == 'v0.32.7'
+            and latest['target_commitish'] == 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
             and latest['draft'] is False and latest['prerelease'] is False,
             'Approved public baseline changed')
     feed = [asset for asset in latest['assets'] if asset['name'] == 'vaultor-next-windows-update.json']
     require(len(feed) == 1 and feed[0]['digest'] ==
-            'sha256:85d137a363a764a61a68cf951af5f8835c64b4ca16ac2298132ebed5d3035b16',
+            'sha256:6aea12d25db50f9bb725e59d9635da9384498499ad8d58157bc2758f3788dd9c',
             'Approved public feed changed')
     tag = f'refs/tags/v{VERSION}'
     matches = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/git/matching-refs/tags/v{VERSION}']))
