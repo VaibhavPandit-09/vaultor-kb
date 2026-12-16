@@ -13,7 +13,7 @@ jobs:
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/android-arm64-release-qa' &&
       github.event_name == 'push' &&
-      github.event.before == 'd658418780715933ca4959aeea196a936f6e8fcf'
+      github.event.before == '166b108c0c161fb43e2f202cd2eb596312b8d079'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -121,7 +121,7 @@ jobs:
           fi
           test -r /dev/kvm && test -w /dev/kvm
           image='system-images;android-36;google_apis;x86_64'
-          sdkmanager emulator "$image"
+          sdkmanager platform-tools emulator "$image"
           emulator -accel-check
           avdmanager create avd --name android-release-smoke --package "$image" <<< no
           scratch=$(mktemp -d "$RUNNER_TEMP/android-qualification.XXXXXXXX")
