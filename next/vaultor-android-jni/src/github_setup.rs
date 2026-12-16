@@ -20,7 +20,10 @@ use std::{
 use uuid::Uuid;
 use vaultor_next::{
     synced_library::{FolderScope, Provider, Repository, SyncError, SyncStatus},
-    synced_library_auth::{Authorization, Clock, Error, Http, Operation, Reply, Time, Trust, View},
+    synced_library_auth::{
+        grants::{self, RepositoryGrant},
+        AppIdentity, Authorization, Clock, Error, Http, Operation, Reply, Time, Vault, View,
+    },
     synced_library_github::{
         Error as ProviderError, Github, GraphqlHttp, HttpError, HttpResponse, SetupCatalog,
     },
@@ -169,33 +172,80 @@ impl GraphqlHttp for SetupGraph<'_, '_, '_, '_> {
     }
 }
 
-fn configured_trust(workspace: Uuid) -> Option<Trust> {
+fn deployment(workspace: Uuid, client: Option<&str>, app: Option<&str>) -> Option<AppIdentity> {
+    let client = client.filter(|id| {
+        !id.is_empty()
+            && id.len() <= 128
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    })?;
+    let app_id = app
+        .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))?
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id > 0)?;
+    Some(AppIdentity {
+        workspace,
+        client_id: client.into(),
+        app_id,
+    })
+}
+
+// Fixed-installation QA pins are not a production deployment.
+fn configured_app(workspace: Uuid) -> Option<AppIdentity> {
     if cfg!(feature = "synced-library-fixture") {
         return None;
     }
-    fn id(value: Option<&str>) -> Option<u64> {
-        value?.parse::<u64>().ok().filter(|value| *value > 0)
-    }
-    fn identifier(value: Option<&str>) -> Option<String> {
-        value
-            .filter(|value| {
-                !value.is_empty()
-                    && value.len() <= 128
-                    && value
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-            })
-            .map(str::to_owned)
-    }
-    Some(Trust {
+    deployment(
         workspace,
-        client_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_CLIENT_ID"))?,
-        account_id: id(option_env!("VAULTOR_SYNC_GITHUB_ACCOUNT_ID"))?,
-        app_id: id(option_env!("VAULTOR_SYNC_GITHUB_APP_ID"))?,
-        installation_id: id(option_env!("VAULTOR_SYNC_GITHUB_INSTALLATION_ID"))?,
-        repository_id: id(option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_ID"))?,
-        repository_node_id: identifier(option_env!("VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID"))?,
-    })
+        option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"),
+        option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID"),
+    )
+}
+
+fn open_cache(
+    path: &Path,
+    app: &AppIdentity,
+    grant: Option<&RepositoryGrant>,
+) -> Result<(Cache, Option<String>), &'static str> {
+    let (purpose, node) = match grant {
+        Some(g) => (
+            format!(
+                "cache:{}:{}:{}:{}",
+                g.account_id, g.installation_id, g.repository_id, g.node_id
+            ),
+            g.node_id.as_str(),
+        ),
+        None => ("unselected".into(), "unselected"),
+    };
+    // The root and its folder databases must never alias a different installation.
+    let file = path.with_extension(format!("{}.sqlite", app.storage_key(&purpose)));
+    let mut cache = Cache::open(&file, app.workspace, node.into())?;
+    let branch = cache.selected()?;
+    if let Some(b) = &branch {
+        cache.activate(b)?;
+    }
+    Ok((cache, branch))
+}
+
+#[derive(Serialize)]
+struct Label {
+    name: String,
+    public: bool,
+}
+impl From<&RepositoryGrant> for Label {
+    fn from(g: &RepositoryGrant) -> Self {
+        Self {
+            name: g.full_name.clone(),
+            public: g.public,
+        }
+    }
+}
+#[derive(Serialize)]
+struct Choice {
+    choice: Uuid,
+    label: Label,
 }
 
 struct NativeClock {
@@ -229,6 +279,13 @@ enum Request {
         id: Uuid,
     },
     Disconnect,
+    ListRepositories {
+        handle: Uuid,
+    },
+    SelectRepository {
+        handle: Uuid,
+        choice: Uuid,
+    },
     ListBranches {
         handle: Uuid,
     },
@@ -271,6 +328,9 @@ enum Request {
 
 #[derive(Serialize)]
 struct Response {
+    #[serde(rename = "selectedRepository")]
+    selected_repository: Option<Label>,
+    repositories: Option<Vec<Choice>>,
     authorization: View,
     folder: Option<String>,
     branch: Option<String>,
@@ -280,14 +340,59 @@ struct Response {
     notice: Option<&'static str>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Selection {
+    grant: RepositoryGrant,
+    needs_selection: bool,
+}
+
+impl Selection {
+    fn persist(&self, vault: &mut impl Vault, app: &AppIdentity) -> Result<(), Error> {
+        let data = serde_json::to_vec(self).map_err(|_| Error::Storage)?;
+        vault.replace(&app.storage_key("selected-repository-v1"), &data)
+    }
+}
+
 struct Session {
+    choices: Vec<(Uuid, RepositoryGrant)>,
+    selected: Option<Selection>,
     lease: jlong,
     auth: Authorization,
     browser: Browser,
 }
 
+impl Session {
+    fn authorized<R>(
+        &mut self,
+        handle: Uuid,
+        http: &mut impl Http,
+        vault: &mut impl Vault,
+        clock: &impl Clock,
+        app: &AppIdentity,
+        operation: impl FnOnce(&str, &RepositoryGrant) -> R,
+    ) -> Result<R, Error> {
+        let selected = self
+            .selected
+            .as_ref()
+            .filter(|s| !s.needs_selection)
+            .ok_or(Error::GrantUnavailable)?;
+        let grant = &selected.grant;
+        self.auth
+            .with_app_access(handle, http, vault, clock, |http, token, account| {
+                grants::revalidate(http, token, app.app_id, account, grant)?;
+                if open_workspace(self.lease) != Some(app.workspace) {
+                    return Err(Error::WrongScope);
+                }
+                Ok(operation(token, grant))
+            })
+    }
+}
+
 fn message(error: Error) -> &'static str {
     match error {
+        Error::GrantUnavailable => {
+            "Repository access changed. Reload repositories. Local edits are retained."
+        }
         Error::StaleHandle => "Connect GitHub again before loading branches.",
         Error::Storage => "Could not access the protected GitHub grant.",
         Error::Denied | Error::WrongScope => {
@@ -306,16 +411,16 @@ fn run_setup<'local>(
     store: JObject<'local>,
     sessions: &Mutex<Option<Session>>,
     disposable: bool,
-    trust: impl FnOnce(Uuid) -> Option<Trust>,
+    configuration: impl FnOnce(Uuid) -> Option<AppIdentity>,
 ) -> Result<serde_json::Value, String> {
     #[cfg(not(feature = "synced-library-fixture"))]
     let _ = disposable;
     let workspace = open_workspace(lease).ok_or("The local workspace is no longer open.")?;
-    let trust = trust(workspace).ok_or("GitHub setup is unavailable in this build.")?;
-    let repository = trust.repository_node_id.clone();
+    let app = configuration(workspace).ok_or("GitHub setup is unavailable in this build.")?;
+    let selection_key = app.storage_key("selected-repository-v1");
     let database = get_string(env, database)?;
     let path = Path::new(&database);
-    let mut cache = Cache::open(path, workspace, repository.clone())?;
+
     let request: Request = serde_json::from_str(&get_string(env, request)?)
         .map_err(|_| "Invalid GitHub setup request.")?;
     let elapsed_at_start =
@@ -338,16 +443,18 @@ fn run_setup<'local>(
     let mut current = sessions
         .lock()
         .map_err(|_| "GitHub setup is unavailable.")?;
-    let mut branch = cache.selected()?;
-    if let Some(b) = &branch {
-        cache.activate(b)?;
-    }
     let mut resume_error = None;
     if current
         .as_ref()
         .is_none_or(|session| session.lease != lease)
     {
-        let mut auth = Authorization::new(trust);
+        let mut auth = Authorization::for_app(app.clone());
+        let selected = vault
+            .load(&selection_key)
+            .map_err(message)?
+            .map(|bytes| serde_json::from_slice(&bytes))
+            .transpose()
+            .map_err(|_| message(Error::Storage))?;
         if let Err(error) = auth.resume(&mut vault, &clock) {
             resume_error = Some(message(error));
         }
@@ -355,14 +462,90 @@ fn run_setup<'local>(
             lease,
             auth,
             browser: Browser::default(),
+            selected,
+            choices: Vec::new(),
         });
     }
     let session = current.as_mut().ok_or("GitHub setup is unavailable.")?;
+    let (mut cache, mut branch) =
+        open_cache(path, &app, session.selected.as_ref().map(|s| &s.grant))?;
+    let mut repositories = None;
     let mut catalog = None;
     let mut notice = None;
     let had_handle = session.auth.view(&clock).connection_handle.is_some();
     let newly_authorizing = matches!(request, Request::Poll { .. }) && !had_handle;
+    if matches!(
+        request,
+        Request::Connect | Request::Disconnect | Request::ListRepositories { .. }
+    ) {
+        session.choices.clear();
+    }
+    let mut invalidate = false;
     let outcome = match request {
+        Request::Connect if had_handle => Err("Disconnect before changing accounts."),
+        Request::ListRepositories { handle } => {
+            match session.auth.with_app_access(
+                handle,
+                &mut http,
+                &mut vault,
+                &clock,
+                |http, token, account| grants::discover(http, token, app.app_id, account, None),
+            ) {
+                Ok(found) => {
+                    invalidate = session
+                        .selected
+                        .as_ref()
+                        .is_some_and(|s| !found.contains(&s.grant));
+                    session.choices = found
+                        .into_iter()
+                        .map(|grant| (Uuid::new_v4(), grant))
+                        .collect();
+                    repositories = Some(
+                        session
+                            .choices
+                            .iter()
+                            .map(|(choice, g)| Choice {
+                                choice: *choice,
+                                label: g.into(),
+                            })
+                            .collect(),
+                    );
+                    Ok(())
+                }
+                Err(e) => Err(message(e)),
+            }
+        }
+        Request::SelectRepository { handle, choice } => {
+            let grant = std::mem::take(&mut session.choices)
+                .into_iter()
+                .find(|(id, _)| *id == choice)
+                .map(|(_, g)| g)
+                .ok_or_else(|| message(Error::GrantUnavailable))?;
+            match session.auth.with_app_access(
+                handle,
+                &mut http,
+                &mut vault,
+                &clock,
+                |http, token, account| grants::revalidate(http, token, app.app_id, account, &grant),
+            ) {
+                Ok(()) => {
+                    if open_workspace(lease) != Some(workspace) {
+                        return Err("Workspace changed.".into());
+                    }
+                    (cache, branch) = open_cache(path, &app, Some(&grant))?;
+                    let selection = Selection {
+                        grant,
+                        needs_selection: false,
+                    };
+                    selection.persist(&mut vault, &app).map_err(message)?;
+                    session.selected = Some(selection);
+                    session.browser = Browser::default();
+                    notice = Some("Repository selected");
+                    Ok(())
+                }
+                Err(e) => Err(message(e)),
+            }
+        }
         Request::Status => Ok(()),
         Request::Connect => session
             .auth
@@ -434,42 +617,22 @@ fn run_setup<'local>(
                 }
                 _ => None,
             };
-            let result =
-                session
-                    .auth
-                    .with_access(handle, &mut http, &mut vault, &clock, |token, repo| {
-                        if repo != repository || open_workspace(lease) != Some(workspace) {
-                            return Err(UpdateError::Cache("The workspace or repository changed."));
-                        }
-                        #[cfg(feature = "synced-library-fixture")]
-                        if disposable {
-                            let mock = fixture_remote(path, workspace, selected)
-                                .map_err(UpdateError::Sync)?;
-                            let git = Github::new(mock, repo.into(), selected.into())
-                                .map_err(|error| UpdateError::Sync(SyncError::Provider(error)))?;
-                            let mut scoped = git.in_folder(folder.clone());
-                            if choice.is_some() {
-                                let scope = Repository {
-                                    provider: "github".into(),
-                                    id: repo.into(),
-                                    branch: selected.into(),
-                                };
-                                scoped
-                                    .head(&scope)
-                                    .and_then(|_| scoped.verify_folder())
-                                    .map_err(|e| UpdateError::Sync(SyncError::Provider(e)))?;
-                                return Ok(SyncStatus::Idle);
-                            }
-                            return cache.update(selected, &mut scoped, sync_path.as_deref());
-                        }
-                        let transport = SetupGraph {
-                            env: &callbacks,
-                            client: &client,
-                            token,
-                            lease,
-                            workspace,
-                        };
-                        let git = Github::new(transport, repo.into(), selected.into())
+            let result = session.authorized(
+                handle,
+                &mut http,
+                &mut vault,
+                &clock,
+                &app,
+                |token, grant| {
+                    let repo = grant.node_id.as_str();
+                    if open_workspace(lease) != Some(workspace) {
+                        return Err(UpdateError::Cache("The workspace or repository changed."));
+                    }
+                    #[cfg(feature = "synced-library-fixture")]
+                    if disposable {
+                        let mock = fixture_remote(path, workspace, selected, grant.public)
+                            .map_err(UpdateError::Sync)?;
+                        let git = Github::new(mock, repo.into(), selected.into())
                             .map_err(|error| UpdateError::Sync(SyncError::Provider(error)))?;
                         let mut scoped = git.in_folder(folder.clone());
                         if choice.is_some() {
@@ -484,8 +647,33 @@ fn run_setup<'local>(
                                 .map_err(|e| UpdateError::Sync(SyncError::Provider(e)))?;
                             return Ok(SyncStatus::Idle);
                         }
-                        cache.update(selected, &mut scoped, sync_path.as_deref())
-                    });
+                        return cache.update(selected, &mut scoped, sync_path.as_deref());
+                    }
+                    let transport = SetupGraph {
+                        env: &callbacks,
+                        client: &client,
+                        token,
+                        lease,
+                        workspace,
+                    };
+                    let git = Github::new(transport, repo.into(), selected.into())
+                        .map_err(|error| UpdateError::Sync(SyncError::Provider(error)))?;
+                    let mut scoped = git.in_folder(folder.clone());
+                    if choice.is_some() {
+                        let scope = Repository {
+                            provider: "github".into(),
+                            id: repo.into(),
+                            branch: selected.into(),
+                        };
+                        scoped
+                            .head(&scope)
+                            .and_then(|_| scoped.verify_folder())
+                            .map_err(|e| UpdateError::Sync(SyncError::Provider(e)))?;
+                        return Ok(SyncStatus::Idle);
+                    }
+                    cache.update(selected, &mut scoped, sync_path.as_deref())
+                },
+            );
             match result {
                 Ok(Ok(_)) if choice.is_some() => {
                     if open_workspace(lease) != Some(workspace) {
@@ -525,23 +713,37 @@ fn run_setup<'local>(
                 }
                 Ok(Err(UpdateError::Cache(error))) => Err(error),
                 Ok(Err(UpdateError::Sync(SyncError::Provider(ProviderError::AccessDenied)))) => {
+                    invalidate = true;
                     session.auth.revoke(&mut vault).map_err(message)?;
                     Err("GitHub access changed. Your saved edits remain on this device.")
                 }
                 Ok(Err(UpdateError::Sync(_))) => {
                     Err("Could not complete the request. Your saved edits remain on this device.")
                 }
-                Err(error) => Err(message(error)),
+                Err(error) => {
+                    invalidate = matches!(error, Error::GrantUnavailable);
+                    Err(message(error))
+                }
             }
         }
         #[cfg(feature = "synced-library-fixture")]
         Request::FixtureCompete { editor } if disposable => {
             let selected = branch.as_deref().ok_or("Choose a verified branch first.")?;
             let path_in_repo = session.browser.path(&cache, selected, editor)?;
-            fixture_remote(path, workspace, selected)
-                .map_err(|_| "The fixture repository is unavailable.")?
-                .compete(path_in_repo)
-                .map_err(|_| "The fixture could not simulate a competing change.")?;
+            fixture_remote(
+                path,
+                workspace,
+                selected,
+                session
+                    .selected
+                    .as_ref()
+                    .ok_or("Missing repository")?
+                    .grant
+                    .public,
+            )
+            .map_err(|_| "The fixture repository is unavailable.")?
+            .compete(path_in_repo)
+            .map_err(|_| "The fixture could not simulate a competing change.")?;
             notice = Some("Competing fixture change saved");
             Ok(())
         }
@@ -552,34 +754,45 @@ fn run_setup<'local>(
                 Request::SelectBranch { branch, .. } => Some(branch),
                 _ => None,
             };
-            let result =
-                session
-                    .auth
-                    .with_access(handle, &mut http, &mut vault, &clock, |token, repo| {
-                        let transport = || SetupGraph {
-                            env: &callbacks,
-                            client: &client,
-                            token,
-                            lease,
-                            workspace,
-                        };
-                        let found = Github::setup(transport(), repo.into())
-                            .map_err(|_| "Could not load branches for the verified repository.")?;
-                        if let Some(branch) = &selected {
-                            if !found.branches.contains(branch) {
-                                return Err("That branch is unavailable. Refresh the branch list.");
-                            }
-                            let scope = Repository {
-                                provider: "github".into(),
-                                id: repo.into(),
-                                branch: branch.clone(),
-                            };
-                            Github::new(transport(), repo.into(), branch.clone())
-                                .and_then(|mut git| git.head(&scope))
-                                .map_err(|_| "The selected branch is no longer available.")?;
+            let result = session.authorized(
+                handle,
+                &mut http,
+                &mut vault,
+                &clock,
+                &app,
+                |token, grant| {
+                    let repo = grant.node_id.as_str();
+                    let transport = || SetupGraph {
+                        env: &callbacks,
+                        client: &client,
+                        token,
+                        lease,
+                        workspace,
+                    };
+                    let found = Github::setup(transport(), repo.into())
+                        .map_err(|_| "Could not load branches for the verified repository.")?;
+                    if found.repository != grant.full_name
+                        || found.visibility != if grant.public { "PUBLIC" } else { "PRIVATE" }
+                    {
+                        invalidate = true;
+                        return Err(message(Error::GrantUnavailable));
+                    }
+                    if let Some(branch) = &selected {
+                        if !found.branches.contains(branch) {
+                            return Err("That branch is unavailable. Refresh the branch list.");
                         }
-                        Ok(found)
-                    });
+                        let scope = Repository {
+                            provider: "github".into(),
+                            id: repo.into(),
+                            branch: branch.clone(),
+                        };
+                        Github::new(transport(), repo.into(), branch.clone())
+                            .and_then(|mut git| git.head(&scope))
+                            .map_err(|_| "The selected branch is no longer available.")?;
+                    }
+                    Ok(found)
+                },
+            );
             match result {
                 Ok(Ok(found)) => {
                     if let Some(selected) = selected {
@@ -598,11 +811,17 @@ fn run_setup<'local>(
                     Ok(())
                 }
                 Ok(Err(error)) => Err(error),
-                Err(error) => Err(message(error)),
+                Err(error) => {
+                    invalidate = matches!(error, Error::GrantUnavailable);
+                    Err(message(error))
+                }
             }
         }
     };
     let authorization = session.auth.view(&clock);
+    if authorization.connection_handle.is_none() {
+        session.choices.clear();
+    }
     if open_workspace(lease) != Some(workspace) {
         if newly_authorizing && authorization.connection_handle.is_some() {
             session.auth.disconnect(&mut vault).map_err(message)?;
@@ -610,7 +829,17 @@ fn run_setup<'local>(
         *current = None;
         return Err("The local workspace changed. Reopen GitHub setup.".into());
     }
+    // Keep the local destination available offline, but never silently resume writes
+    // when a previously lost grant reappears.
+    if invalidate {
+        if let Some(selected) = session.selected.as_mut() {
+            selected.needs_selection = true;
+            selected.persist(&mut vault, &app).map_err(message)?;
+        }
+    }
     serde_json::to_value(Response {
+        repositories,
+        selected_repository: session.selected.as_ref().map(|s| Label::from(&s.grant)),
         authorization,
         folder: cache.folder.as_ref().map(|f| f.path().to_owned()),
         library: session.browser.view(&mut cache, branch.as_deref())?,
@@ -627,6 +856,7 @@ fn fixture_remote(
     path: &Path,
     workspace: Uuid,
     branch: &str,
+    public: bool,
 ) -> Result<vaultor_next::synced_library_github::FixtureHttp, SyncError<ProviderError>> {
     use vaultor_next::synced_library_github::{FixtureBranch, FixtureHttp, FixtureLink};
     let branch = match branch {
@@ -635,11 +865,16 @@ fn fixture_remote(
         _ => return Err(SyncError::Provider(ProviderError::WrongScope)),
     };
     FixtureHttp::open(
-        &path.with_file_name("github-library-fixture-remote.sqlite"),
+        &path.with_file_name(if public {
+            "github-library-fixture-public.sqlite"
+        } else {
+            "github-library-fixture-remote.sqlite"
+        }),
         workspace,
         branch,
         FixtureLink::Connected,
     )
+    .map(|mock| mock.public_fixture(public))
     .map_err(|_| SyncError::Provider(ProviderError::Unavailable))
 }
 
@@ -658,7 +893,7 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGitH
     _env: JNIEnv,
     _class: JClass,
 ) -> jboolean {
-    if configured_trust(Uuid::nil()).is_some() {
+    if configured_app(Uuid::nil()).is_some() {
         JNI_TRUE
     } else {
         JNI_FALSE
@@ -684,7 +919,7 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGitH
         store,
         &LIVE,
         false,
-        configured_trust,
+        configured_app,
     );
     wrap_result(&mut env, result)
 }
@@ -713,14 +948,10 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGitH
         &MOCK,
         true,
         |workspace| {
-            Some(Trust {
+            Some(AppIdentity {
                 workspace,
                 client_id: "VaultorSetupFixture".into(),
-                account_id: 101,
                 app_id: 102,
-                installation_id: 103,
-                repository_id: 104,
-                repository_node_id: vaultor_next::synced_library_github::MOCK_REPO_ID.into(),
             })
         },
     );

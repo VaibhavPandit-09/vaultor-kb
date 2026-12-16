@@ -1778,3 +1778,7 @@ The debug-only fixture adds synthetic expired authorization and lost confirmatio
 ### Android scoped GitHub preview
 
 See [Android scope and conflict handling](android/ANDROID.md#scoped-synced-library-preview). Android reconciles the shared folder and reviewed-conflict methods from Windows ffac0bf with its protected draft inventory and native grant boundary.
+
+### Android Synced Library repository discovery
+
+Android JNI shares App authorization and paginated repository verification with Windows at 9f20f4377ad0002aa42385466f4ab28d6004dc9f. The Android HTTPS bridge sends bounded GET pages to fixed GitHub endpoints. Native choices expire on relisting or selection. Credentials and the last selected grant use separate Keystore-protected records. The local cache and outbox retain the workspace, App, account, installation, immutable repository, branch and folder scope across restarts. Public destinations display a publishing warning. See [Android qualification](android/ANDROID.md#synced-library-release-mode-qualification) for deployment requirements and evidence boundaries.

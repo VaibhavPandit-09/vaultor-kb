@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 LIVE_JNI = b"Java_com_vaultor_next_nativebridge_VaultorRust_"
 FIXTURE_MARKERS = (
+    b"VaultorCompileOnlyAndroid", b"R_CompileOnlyAndroid", b"R_vaultor_public_notes",
     b"vaultor-fixture",
     b"VaultorSetupFixture",
     b"fixture_setup_device",
@@ -21,7 +22,7 @@ FIXTURE_MARKERS = (
     b"https://example.invalid/graphql",
     b"github-library-fixture-remote.sqlite",
 )
-COMPILE_ONLY_PINS = (b"VaultorCompileOnlyAndroid", b"R_CompileOnlyAndroid")
+COMPILE_ONLY_PINS = (b"Iv23.syntheticAndroidPackage",)
 GITHUB_URLS = (
     b"https://github.com/login/device/code",
     b"https://github.com/login/oauth/access_token",
@@ -46,10 +47,11 @@ def inspect(apk, abi, profile, ndk_bin, build_tools):
         for marker in COMPILE_ONLY_PINS:
             assert (marker in native) == (profile == "configured"), marker
             assert all(marker not in item for item in dex), "Deployment identifiers belong to native setup"
-        for url in GITHUB_URLS:
+        for url in (*GITHUB_URLS, b"Load repositories", b"Search offline"):
             assert any(url in item for item in dex), url
         if profile == "configured":
-            assert b"createCommitOnBranch" in native, "Shared GitHub write provider missing"
+            for marker in (b"createCommitOnBranch", b"selected-repository-v1", b"android_synced_folder"):
+                assert marker in native, marker
         with tempfile.TemporaryDirectory() as work:
             binary = Path(work) / "libvaultor_android.so"
             binary.write_bytes(native)

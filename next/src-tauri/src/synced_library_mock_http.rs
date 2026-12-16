@@ -56,6 +56,7 @@ struct Remote {
 }
 
 pub struct MockHttp {
+    public:bool,
     db: Connection,
     workspace: String,
     branch: Branch,
@@ -106,9 +107,11 @@ impl MockHttp {
             db,
             workspace,
             branch,
-            link,
+            link,public:false,
         })
     }
+
+    pub fn public_fixture(mut self,public:bool)->Self{self.public=public; self}
 
     pub fn compete(&mut self, path: &str) -> Result<(), HttpError> {
         let tx = self
@@ -207,7 +210,8 @@ impl GraphqlHttp for MockHttp {
         if query == COMMIT {
             return self.commit(&variables["input"]);
         }
-        if variables["repo"].as_str() != Some(MOCK_REPO_ID) {
+        let node_id=if self.public {"R_vaultor_public_notes"}else{MOCK_REPO_ID};
+        if variables["repo"].as_str() != Some(node_id) {
             return graphql_error("NOT_FOUND");
         }
         if query == SETUP {
@@ -242,7 +246,7 @@ impl GraphqlHttp for MockHttp {
             pending.entry(parent.into()).or_default().push(mock_entry(name, DIRECTORY, oid));
         };
         let mut node =
-            json!({"id":MOCK_REPO_ID, "visibility":"PRIVATE", "viewerPermission":"WRITE"});
+            json!({"id":node_id, "visibility":if self.public {"PUBLIC"}else{"PRIVATE"}, "viewerPermission":"WRITE"});
         match query {
             HEAD if variables["ref"].as_str()
                 == Some(&format!("refs/heads/{}", self.branch.name())) =>

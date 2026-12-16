@@ -65,21 +65,26 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
     var notice by remember(lease) { mutableStateOf<String?>(null) }
     var busy by remember(lease) { mutableStateOf(false) }
     var showConnection by remember(lease) { mutableStateOf(false) }
-    var wrongRepository by remember(lease) { mutableStateOf(false) }
+    var writeRemoved by remember(lease) { mutableStateOf(false) }
     var deletedReview by remember(lease) { mutableStateOf(false) }
     var markdown by remember(lease) { mutableStateOf("") }
     var discard by remember(lease) { mutableStateOf(false) }
     val auth = response?.optJSONObject("authorization")
     val pending = auth?.optJSONObject("authorization")
     val handle = auth?.stringOrNull("connectionHandle")
+    val selectedRepo = response?.optJSONObject("selectedRepository")
+    val publicWarning = if (selectedRepo?.optBoolean("public") == true)
+        "This repository is public. Anyone can read changes you sync." else null
+    val repositoryName = selectedRepo?.stringOrNull("name")
+    var repositories by remember(lease) { mutableStateOf<List<JSONObject>?>(null) }
     val branch = response?.stringOrNull("branch")
     val library = response?.optJSONObject("library")
     val note = library?.optJSONObject("note")
     val editor = note?.stringOrNull("editor")
     val folder = response?.stringOrNull("folder").orEmpty()
     var choosing by remember(lease, branch) { mutableStateOf(false) }
-    var proposed by remember(lease, branch, folder) { mutableStateOf(folder) }
-    var query by remember(lease, branch, folder) { mutableStateOf(library?.optString("query").orEmpty()) }
+    var proposed by remember(lease, repositoryName, branch, folder) { mutableStateOf(folder) }
+    var query by remember(lease, repositoryName, branch, folder) { mutableStateOf(library?.optString("query").orEmpty()) }
     var replaceLocal by remember(editor) { mutableStateOf(false) }
     val dirty = note != null && markdown != note.getString("markdown")
 
@@ -88,9 +93,10 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
         val request = JSONObject().put("op", op)
         when (op) {
             "poll", "cancel" -> request.put("id", pending?.stringOrNull("id") ?: return)
-            "selectFolder", "resolve", "listBranches", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
+            "listRepositories", "selectRepository", "selectFolder", "resolve", "listBranches", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
         }
         when (op) {
+            "selectRepository" -> request.put("choice", argument ?: return)
             "selectBranch" -> request.put("branch", argument ?: return)
             "selectFolder" -> request.put("folder", argument ?: return)
             "search" -> request.put("query", argument ?: return)
@@ -99,6 +105,10 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
             "saveNote", "sync", "fixtureCompete" -> request.put("editor", editor ?: return)
         }
         if (op == "saveNote") request.put("markdown", markdown)
+        if (op in setOf("listRepositories", "selectRepository", "disconnect")) {
+            repositories = null
+            catalog = null
+        }
         busy = true
         notice = null
         message = null
@@ -123,7 +133,11 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                 notice = value.stringOrNull("notice")
                 val newCatalog = value.optJSONObject("catalog")
                 val newHandle = value.getJSONObject("authorization").stringOrNull("connectionHandle")
-                if (op == "selectFolder" && message == null) query = ""
+                if (op in setOf("selectFolder", "selectRepository") && message == null) query = ""
+                if (newHandle == null) repositories = null
+                value.optJSONArray("repositories")?.let { choices ->
+                    repositories = List(choices.length()) { choices.getJSONObject(it) }
+                }
                 if (newHandle == null) catalog = null
                 else if (newCatalog != null) catalog = newCatalog
                 // Keep an unsaved buffer whenever the native operation refuses the save.
@@ -166,6 +180,8 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
         ) {
             TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Synced notes") }
             Text(note.getString("path"), style = MaterialTheme.typography.titleLarge)
+            repositoryName?.let { Text(it) }
+            publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             branch?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (dirty) Text("Unsaved changes")
             else if (note.getBoolean("protected")) Text("Protected draft")
@@ -212,6 +228,11 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
             item {
                 TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Library") }
                 Text("Synced notes", style = MaterialTheme.typography.titleLarge)
+                selectedRepo?.let {
+                    val visibility = if (it.getBoolean("public")) "Public" else "Private"
+                    Text("Selected repository · $repositoryName · $visibility")
+                }
+                publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 branch?.let { Text("Selected branch · $it") }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 notice?.let { Text(it) }
@@ -249,13 +270,25 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                         }
                         handle != null -> {
                             Text("GitHub connected")
-                            TextButton(onClick = { send("listBranches") }, enabled = !busy) { Text("Load branches") }
+                            TextButton(onClick = { send("listRepositories") }, enabled = !busy) {
+                                Text("Load repositories")
+                            }
+                            if (repositories?.isEmpty() == true) Text("No eligible repositories. Check the selected installation and your write access.")
+                            if (selectedRepo != null) {
+                                TextButton(onClick = { send("listBranches") }, enabled = !busy) { Text("Load branches") }
+                            }
                             catalog?.let { listing ->
                                 Text(listing.getString("account"))
                                 Text(listing.getString("repository"))
                                 Text(listing.getString("visibility"))
                             }
                             if (fixture != null) {
+                                TextButton(onClick = {
+                                    writeRemoved = !writeRemoved
+                                    fixture.removeWriteAccess(writeRemoved)
+                                }, enabled = !busy) {
+                                    Text(if (writeRemoved) "Restore write access" else "Remove write access")
+                                }
                                 TextButton(onClick = {
                                     deletedReview = !deletedReview
                                     fixture.removeReviewHead(deletedReview)
@@ -265,20 +298,19 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                             }
                         }
                         response != null -> {
-                            if (fixture != null) {
-                                TextButton(onClick = {
-                                    wrongRepository = !wrongRepository
-                                    fixture.useWrongRepository(wrongRepository)
-                                }, enabled = !busy) {
-                                    Text(if (wrongRepository) "Restore fixture repository" else "Simulate wrong repository")
-                                }
-                            }
                             Button(onClick = { send("connect") }, enabled = !busy) { Text("Connect GitHub") }
                         }
                         busy -> Text("Opening Synced Library…")
                     }
                 }
                 if (handle != null) {
+                    items(repositories.orEmpty(), key = { "repo:" + it.getString("choice") }) { item ->
+                        val label = item.getJSONObject("label")
+                        val visibility = if (label.getBoolean("public")) "Public" else "Private"
+                        TextButton(onClick = { send("selectRepository", item.getString("choice")) }, enabled = !busy) {
+                            Text(label.getString("name") + " · " + visibility)
+                        }
+                    }
                     val branches = catalog?.optJSONArray("branches").strings()
                     items(branches, key = { "branch:$it" }) { option ->
                         TextButton(onClick = { send("selectBranch", option) }, enabled = !busy) {
