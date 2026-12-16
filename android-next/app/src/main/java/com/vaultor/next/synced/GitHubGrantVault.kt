@@ -4,7 +4,7 @@ import androidx.annotation.Keep
 import com.vaultor.next.security.KeystoreSealedStore
 import java.io.File
 
-/** Native GitHub grant storage. The Rust scope key binds account, app, installation, repo and workspace. */
+/** Native GitHub grant storage. Separate workspace and App keys bind the account credentials and selected repository grant. */
 @Keep
 internal class GitHubGrantVault(private val directory: File) {
     private fun target(scope: String): File {

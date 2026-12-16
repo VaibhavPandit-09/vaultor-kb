@@ -13,6 +13,7 @@ const MAX_REPLY: usize = 64 * 1024;
 pub enum Error {
     InvalidReply,
     WrongScope,
+    GrantUnavailable,
     Denied,
     Unavailable,
     Storage,
@@ -138,6 +139,8 @@ struct Credentials {
     refresh_token: String,
     access_expiry: u64,
     refresh_expiry: u64,
+    #[serde(default)]
+    account_id: u64,
 }
 
 #[derive(Deserialize, ZeroizeOnDrop)]
@@ -164,6 +167,7 @@ impl TokenReply {
             refresh_token: std::mem::take(&mut self.refresh_token),
             access_expiry: now.saturating_add(self.expires_in),
             refresh_expiry: now.saturating_add(self.refresh_token_expires_in),
+            account_id: 0,
         })
     }
 }
@@ -178,8 +182,23 @@ fn valid_token(value: &str, prefix: &str) -> bool {
     })
 }
 
+#[derive(Clone)]
+pub struct AppIdentity {
+    pub workspace: Uuid,
+    pub client_id: String,
+    pub app_id: u64,
+}
+
+impl AppIdentity {
+    pub fn storage_key(&self, purpose: &str) -> String {
+        let identity = serde_json::json!([purpose, self.workspace, self.client_id, self.app_id]);
+        format!("{:x}", Sha256::digest(identity.to_string().as_bytes()))
+    }
+}
+
 pub struct Authorization {
-    trust: Trust,
+    app: AppIdentity,
+    fixed: Option<Trust>,
     handle: Option<Uuid>,
     pending: Option<Pending>,
     approved_attempt: Option<(Uuid, u64)>,
@@ -188,13 +207,25 @@ pub struct Authorization {
 
 impl Authorization {
     pub fn new(trust: Trust) -> Self {
+        let app = AppIdentity { workspace: trust.workspace, client_id: trust.client_id.clone(), app_id: trust.app_id };
+        let mut authorization = Self::for_app(app);
+        authorization.fixed = Some(trust);
+        authorization
+    }
+
+    pub fn for_app(app: AppIdentity) -> Self {
         Self {
-            trust,
+            app,
+            fixed: None,
             handle: None,
             pending: None,
             approved_attempt: None,
             status: Status::Disconnected,
         }
+    }
+
+    fn key(&self) -> String {
+        self.fixed.as_ref().map(Trust::key).unwrap_or_else(|| self.app.storage_key("github-user-grant-v1"))
     }
 
     pub fn view(&mut self, clock: &impl Clock) -> View {
@@ -231,7 +262,7 @@ impl Authorization {
         let bytes = request(
             http,
             Operation::Device,
-            &[("client_id", &self.trust.client_id)],
+            &[("client_id", &self.app.client_id)],
             None,
         )?;
         let reply: DeviceReply = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidReply)?;
@@ -306,18 +337,16 @@ impl Authorization {
         if clock.now().monotonic_ms < pending.next_poll {
             return Ok(self.view(clock));
         }
-        let repository = self.trust.repository_id.to_string();
-        let response = request(
-            http,
-            Operation::Token,
-            &[
-                ("client_id", &self.trust.client_id),
-                ("repository_id", &repository),
-                ("device_code", &pending.reply.device_code),
-                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-            ],
-            None,
-        );
+        let repository = self.fixed.as_ref().map(|trust| trust.repository_id.to_string());
+        let mut form = vec![
+            ("client_id", self.app.client_id.as_str()),
+            ("device_code", pending.reply.device_code.as_str()),
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+        ];
+        if let Some(repository) = &repository {
+            form.push(("repository_id", repository));
+        }
+        let response = request(http, Operation::Token, &form, None);
         let now = clock.now();
         pending.next_poll = now.monotonic_ms.saturating_add(pending.interval_ms);
         if now.monotonic_ms >= pending.deadline {
@@ -354,13 +383,13 @@ impl Authorization {
         let deadline = pending.deadline;
         self.pending = None;
         self.status = Status::Revoked;
-        let tokens = decode_tokens(&bytes, now.unix_seconds)?;
-        self.verify(http, &tokens.access_token)?;
+        let mut tokens = decode_tokens(&bytes, now.unix_seconds)?;
+        tokens.account_id = self.verify(http, &tokens.access_token, 0)?;
         if clock.now().monotonic_ms >= deadline {
             self.status = Status::Expired;
             return Ok(self.view(clock));
         }
-        persist(vault, &self.trust.key(), &tokens)?;
+        persist(vault, &self.key(), &tokens)?;
         self.handle = Some(Uuid::new_v4());
         self.approved_attempt = Some((id, deadline));
         self.status = Status::Connected;
@@ -371,7 +400,7 @@ impl Authorization {
     /// each online attempt, including before the repo-scoped adapter is constructed.
     pub fn resume(&mut self, vault: &mut impl Vault, clock: &impl Clock) -> Result<(), Error> {
         if self.handle.is_none() && self.pending.is_none() && self.status == Status::Disconnected {
-            match read_tokens(vault, &self.trust.key())? {
+            match read_tokens(vault, &self.key())? {
                 Some(tokens) if tokens.refresh_expiry > clock.now().unix_seconds => {
                     self.handle = Some(Uuid::new_v4());
                     self.status = Status::Connected;
@@ -387,7 +416,7 @@ impl Authorization {
         self.approved_attempt = None;
         self.handle = None;
         self.status = Status::Disconnected;
-        vault.remove(&self.trust.key())
+        vault.remove(&self.key())
     }
 
     pub fn revoke(&mut self, vault: &mut impl Vault) -> Result<(), Error> {
@@ -411,10 +440,37 @@ impl Authorization {
         clock: &impl Clock,
         use_access: impl FnOnce(&str, &str) -> R,
     ) -> Result<R, Error> {
+        let repository = self.fixed.as_ref().ok_or(Error::WrongScope)?.repository_node_id.clone();
+        self.access(handle, http, vault, clock, |_, token, _| Ok(use_access(token, &repository)))
+    }
+
+    /// Only native callers may use this connection to enumerate or verify installation grants.
+    pub fn with_app_access<R, H: Http>(
+        &mut self,
+        handle: Uuid,
+        http: &mut H,
+        vault: &mut impl Vault,
+        clock: &impl Clock,
+        use_access: impl FnOnce(&mut H, &str, u64) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        if self.fixed.is_some() {
+            return Err(Error::WrongScope);
+        }
+        self.access(handle, http, vault, clock, use_access)
+    }
+
+    fn access<R, H: Http>(
+        &mut self,
+        handle: Uuid,
+        http: &mut H,
+        vault: &mut impl Vault,
+        clock: &impl Clock,
+        use_access: impl FnOnce(&mut H, &str, u64) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         if self.handle != Some(handle) {
             return Err(Error::StaleHandle);
         }
-        let key = self.trust.key();
+        let key = self.key();
         let Some(mut tokens) = read_tokens(vault, &key)? else {
             self.require_reconnect(vault)?;
             return Err(Error::Denied);
@@ -434,24 +490,24 @@ impl Authorization {
                 http,
                 Operation::Token,
                 &[
-                    ("client_id", &self.trust.client_id),
+                    ("client_id", &self.app.client_id),
                     ("grant_type", "refresh_token"),
                     ("refresh_token", &tokens.refresh_token),
                 ],
                 None,
             )?;
-            let rotated = decode_tokens(&response, now)?;
+            let mut rotated = decode_tokens(&response, now)?;
             if rotated.refresh_token == tokens.refresh_token
                 || rotated.access_token == tokens.access_token
             {
                 return Err(Error::InvalidReply);
             }
-            self.verify(http, &rotated.access_token)?;
+            rotated.account_id = self.verify(http, &rotated.access_token, tokens.account_id)?;
             persist(vault, &key, &rotated)?;
             tokens = rotated;
             self.handle = Some(handle);
             self.status = Status::Connected;
-        } else if let Err(error) = self.verify(http, &tokens.access_token) {
+        } else if let Err(error) = self.verify(http, &tokens.access_token, tokens.account_id) {
             if matches!(error, Error::Denied | Error::WrongScope) {
                 self.revoke(vault)?;
             }
@@ -460,18 +516,20 @@ impl Authorization {
         if tokens.access_expiry <= clock.now().unix_seconds {
             return Err(Error::Denied);
         }
-        Ok(use_access(
-            &tokens.access_token,
-            &self.trust.repository_node_id,
-        ))
+        use_access(http, &tokens.access_token, tokens.account_id)
     }
 
-    fn verify(&self, http: &mut impl Http, token: &str) -> Result<(), Error> {
+    fn verify(&self, http: &mut impl Http, token: &str, expected_account: u64) -> Result<u64, Error> {
         let account = json_request(http, Operation::Account, token)?;
+        let account_id = account["id"].as_u64().filter(|id| *id != 0).ok_or(Error::InvalidReply)?;
+        if expected_account != 0 && account_id != expected_account {
+            return Err(Error::WrongScope);
+        }
+        let Some(trust) = &self.fixed else { return Ok(account_id) };
         let installations = json_request(http, Operation::Installations, token)?;
         let repos = json_request(
             http,
-            Operation::Repositories(self.trust.installation_id),
+            Operation::Repositories(trust.installation_id),
             token,
         )?;
         let installation = single(&installations, "installations")?;
@@ -479,9 +537,9 @@ impl Authorization {
         let permissions = installation["permissions"]
             .as_object()
             .ok_or(Error::WrongScope)?;
-        if account["id"].as_u64() != Some(self.trust.account_id)
-            || installation["id"].as_u64() != Some(self.trust.installation_id)
-            || installation["app_id"].as_u64() != Some(self.trust.app_id)
+        if account["id"].as_u64() != Some(trust.account_id)
+            || installation["id"].as_u64() != Some(trust.installation_id)
+            || installation["app_id"].as_u64() != Some(trust.app_id)
             || installation["repository_selection"].as_str() != Some("selected")
             || installation
                 .get("suspended_at")
@@ -490,14 +548,14 @@ impl Authorization {
             || permissions.iter().any(|(key, value)| {
                 key != "contents" && !(key == "metadata" && value.as_str() == Some("read"))
             })
-            || repo["id"].as_u64() != Some(self.trust.repository_id)
-            || repo["node_id"].as_str() != Some(&self.trust.repository_node_id)
+            || repo["id"].as_u64() != Some(trust.repository_id)
+            || repo["node_id"].as_str() != Some(&trust.repository_node_id)
             || !matches!(repo["visibility"].as_str(), Some("private" | "public"))
             || repo["permissions"]["push"].as_bool() != Some(true)
         {
             return Err(Error::WrongScope);
         }
-        Ok(())
+        Ok(account_id)
     }
 }
 
@@ -566,6 +624,9 @@ fn persist(vault: &mut impl Vault, key: &str, tokens: &Credentials) -> Result<()
 #[cfg(all(windows, feature = "desktop"))]
 #[path = "synced_library_auth_windows.rs"]
 pub mod windows;
+
+#[path = "synced_library_grants.rs"]
+pub mod grants;
 
 #[cfg(test)]
 #[path = "synced_library_auth_tests.rs"]

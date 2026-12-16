@@ -53,6 +53,7 @@ impl Vault for Memory {
 
 struct Replies<'a> {
     remaining: VecDeque<Result<Reply, Error>>,
+    discovery: bool,
     polls: usize,
     refreshes: usize,
     delay: Option<(&'a FakeClock, u64)>,
@@ -74,7 +75,7 @@ impl Http for Replies<'_> {
             }
             Operation::Token => {
                 self.polls += 1;
-                assert!(form.contains(&("repository_id", "4")));
+                assert_eq!(form.contains(&("repository_id", "4")), !self.discovery);
                 assert!(form.contains(&("device_code", "privateDeviceCode")));
                 if let Some((clock, milliseconds)) = self.delay.take() {
                     clock.advance(milliseconds);
@@ -112,6 +113,7 @@ fn replies(values: impl IntoIterator<Item = Value>) -> Replies<'static> {
                 })
             })
             .collect(),
+        discovery: false,
         polls: 0,
         refreshes: 0,
         delay: None,
@@ -362,4 +364,56 @@ fn a_public_repository_still_requires_the_exact_native_grant() {
         assert_eq!(result.ok().and_then(|view| view.connection_handle).is_some(), expected);
         assert_eq!(vault.writes, usize::from(expected));
     }
+}
+
+#[test]
+fn discovery_lease_rotates_only_for_the_same_account_and_fails_closed_after_revocation() {
+    let clock = FakeClock::default();
+    let mut vault = Memory::default();
+    let app = AppIdentity { workspace: Uuid::new_v4(), client_id: "FixtureClient".into(), app_id: 2 };
+    let mut auth = Authorization::for_app(app.clone());
+    let mut http = replies([device(VERIFICATION_URL), tokens("Original"), json!({"id":1})]);
+    http.discovery = true;
+    let id = auth.start(&mut http, &clock).unwrap().authorization.unwrap().id;
+    clock.advance(2000);
+    let handle = auth.poll(id, &mut http, &mut vault, &clock).unwrap().connection_handle.unwrap();
+
+    let mut different_workspace = Authorization::for_app(AppIdentity { workspace: Uuid::new_v4(), ..app });
+    different_workspace.resume(&mut vault, &clock).unwrap();
+    assert!(different_workspace.view(&clock).connection_handle.is_none());
+
+    clock.advance(61_000);
+    let mut refresh = replies([tokens("Rotated"), json!({"id":1})]);
+    let account = auth.with_app_access(handle, &mut refresh, &mut vault, &clock, |_, token, account| {
+        assert_eq!(token, "ghu_localRotated");
+        Ok(account)
+    }).unwrap();
+    assert_eq!(account, 1);
+    assert_eq!(refresh.refreshes, 1);
+
+    let mut revoked = replies([]);
+    revoked.remaining.push_back(Ok(Reply { status: 401, body: Zeroizing::new(vec![]) }));
+    assert_eq!(auth.with_app_access(handle, &mut revoked, &mut vault, &clock,
+        |_, _, _| -> Result<(), Error> { panic!("revocation must block native repository access") }),
+        Err(Error::Denied));
+    assert_eq!(auth.view(&clock).status, Status::Revoked);
+    assert!(vault.entry.is_none());
+}
+
+#[test]
+fn discovery_rejects_an_account_change_during_refresh() {
+    let clock = FakeClock::default();
+    let mut vault = Memory::default();
+    let mut auth = Authorization::for_app(AppIdentity { workspace: Uuid::nil(), client_id: "FixtureClient".into(), app_id: 2 });
+    let mut http = replies([device(VERIFICATION_URL), tokens("Original"), json!({"id":1})]);
+    http.discovery = true;
+    let id = auth.start(&mut http, &clock).unwrap().authorization.unwrap().id;
+    clock.advance(2000);
+    let handle = auth.poll(id, &mut http, &mut vault, &clock).unwrap().connection_handle.unwrap();
+    clock.advance(61_000);
+    let mut refresh = replies([tokens("Rotated"), json!({"id":99})]);
+    assert_eq!(auth.with_app_access(handle, &mut refresh, &mut vault, &clock,
+        |_, _, _| -> Result<(), Error> { panic!("account mismatch must block native repository access") }),
+        Err(Error::WrongScope));
+    assert!(vault.entry.is_none());
 }

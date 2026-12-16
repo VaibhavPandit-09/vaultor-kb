@@ -26,7 +26,14 @@ internal class GitHubSetupHttps(
                         .post(GitHubHttpsCall.oneShot(form, FORM))
                 }
                 ACCOUNT, INSTALLATIONS, REPOSITORIES -> {
-                    if (form.isNotEmpty() || !isAccessToken(access)) return null
+                    if (!isAccessToken(access)) return null
+                    val page = if (operation == ACCOUNT) {
+                        if (form.isNotEmpty()) return null
+                        null
+                    } else {
+                        if (form.size !in 17..18) return null
+                        PAGE.matchEntire(form.decodeToString())?.groupValues?.get(1) ?: return null
+                    }
                     val url = when (operation) {
                         ACCOUNT -> ACCOUNT_URL
                         INSTALLATIONS -> INSTALLATIONS_URL
@@ -39,7 +46,9 @@ internal class GitHubSetupHttps(
                         }
                     }
                     if (operation != REPOSITORIES && installation.isNotEmpty()) return null
-                    request.url(url)
+                    val endpoint = if (page == null) url else url.newBuilder()
+                        .addQueryParameter("per_page", "5").addQueryParameter("page", page).build()
+                    request.url(endpoint)
                         .header("Authorization", "Bearer ${requireNotNull(access).decodeToString()}")
                         .header("X-GitHub-Api-Version", "2026-03-10")
                         .get()
@@ -71,7 +80,8 @@ internal class GitHubSetupHttps(
         private val DEVICE_URL = "https://github.com/login/device/code".toHttpUrl()
         private val TOKEN_URL = "https://github.com/login/oauth/access_token".toHttpUrl()
         private val ACCOUNT_URL = "https://api.github.com/user".toHttpUrl()
-        private val INSTALLATIONS_URL = "https://api.github.com/user/installations?per_page=2".toHttpUrl()
+        private val INSTALLATIONS_URL = "https://api.github.com/user/installations".toHttpUrl()
+        private val PAGE = Regex("page=([1-9]|1[0-9]|20)&per_page=5")
         private val INSTALLATION_ID = Regex("[1-9][0-9]{0,19}")
         private val ACCESS_TOKEN = Regex("ghu_[A-Za-z0-9_]{1,512}")
         private val FORM = "application/x-www-form-urlencoded".toMediaType()

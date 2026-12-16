@@ -12,6 +12,8 @@ case "$abi" in
 esac
 
 pins=(
+  VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID
+  VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID
   VAULTOR_SYNC_GITHUB_CLIENT_ID
   VAULTOR_SYNC_GITHUB_ACCOUNT_ID
   VAULTOR_SYNC_GITHUB_APP_ID
@@ -21,15 +23,19 @@ pins=(
 )
 unset "${pins[@]}"
 case "$profile" in
-  unconfigured) ;;
-  configured)
-    [[ "$abi" == arm64-v8a ]]
+  unconfigured)
+    # Legacy private qualification pins alone must leave production disabled.
     export VAULTOR_SYNC_GITHUB_CLIENT_ID=VaultorCompileOnlyAndroid
     export VAULTOR_SYNC_GITHUB_ACCOUNT_ID=99100001
     export VAULTOR_SYNC_GITHUB_APP_ID=99100002
     export VAULTOR_SYNC_GITHUB_INSTALLATION_ID=99100003
     export VAULTOR_SYNC_GITHUB_REPOSITORY_ID=99100004
     export VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID=R_CompileOnlyAndroid
+    ;;
+  configured)
+    [[ "$abi" == arm64-v8a ]]
+    export VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID=Iv23.syntheticAndroidPackage
+    export VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID=99100005
     ;;
   *) echo "Unsupported qualification profile"; exit 1 ;;
 esac

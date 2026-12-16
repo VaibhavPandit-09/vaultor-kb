@@ -528,3 +528,18 @@ fn selected_folder_ignores_sibling_blobs_and_keeps_write_and_delete_boundaries()
     assert!(FolderScope::parse("notes/../elsewhere").is_err());
     assert!(!folder.contains("notes-sibling/note.md"));
 }
+
+#[test]
+fn android_fixture_can_verify_and_read_exact_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = mock::MockHttp::open(&dir.path().join("remote.sqlite"), uuid::Uuid::new_v4(),
+        mock::Branch::Main, mock::Link::Connected).unwrap();
+    let scope = Repository { provider: "github".into(), id: mock::MOCK_REPO_ID.into(), branch:"main".into() };
+    let mut git = Github::new(http, scope.id.clone(), scope.branch.clone()).unwrap()
+        .in_folder(Some(FolderScope::parse("Journal").unwrap()));
+    let head = git.head(&scope).unwrap();
+    git.verify_folder().unwrap();
+    let notes = git.notes_at(&scope,&head).unwrap();
+    assert_eq!(notes.len(),2);
+    assert!(notes.iter().all(|n| n.path.starts_with("Journal/")));
+}

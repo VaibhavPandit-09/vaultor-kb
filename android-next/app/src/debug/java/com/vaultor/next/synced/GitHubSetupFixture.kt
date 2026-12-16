@@ -15,10 +15,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun newGitHubSetupFixture(): GitHubSetupFixtureControls = GitHubSetupFixture()
 
 private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
-    private val wrongRepository = AtomicBoolean()
+    private val writeRemoved = AtomicBoolean()
     private val deletedReview = AtomicBoolean()
 
-    override fun useWrongRepository(enabled: Boolean) { wrongRepository.set(enabled) }
+    override fun removeWriteAccess(enabled: Boolean) { writeRemoved.set(enabled) }
     override fun removeReviewHead(enabled: Boolean) { deletedReview.set(enabled) }
     override fun operation(networkAvailable: () -> Boolean): GitHubSetupHttps {
         check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
@@ -61,14 +61,14 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
             }
             "/login/oauth/access_token" -> when (form["grant_type"]) {
                 "urn:ietf:params:oauth:grant-type:device_code" -> {
-                    check(form.keys == setOf("client_id", "repository_id", "device_code", "grant_type"))
-                    check(form["device_code"] == "fixture_setup_device" && form["repository_id"] == "104")
+                    check(form.keys == setOf("client_id", "device_code", "grant_type"))
+                    check(form["device_code"] == "fixture_setup_device")
                     """{"access_token":"ghu_setup_first","refresh_token":"ghr_setup_first","expires_in":25,"refresh_token_expires_in":600,"token_type":"bearer"}"""
                 }
                 "refresh_token" -> {
                     check(form.keys == setOf("client_id", "grant_type", "refresh_token"))
                     check(form["refresh_token"] == "ghr_setup_first")
-                    """{"access_token":"ghu_setup_rotated","refresh_token":"ghr_setup_rotated","expires_in":180,"refresh_token_expires_in":600,"token_type":"bearer"}"""
+                    """{"access_token":"ghu_setup_rotated","refresh_token":"ghr_setup_rotated","expires_in":540,"refresh_token_expires_in":600,"token_type":"bearer"}"""
                 }
                 else -> error("Unexpected GitHub fixture grant type")
             }
@@ -86,13 +86,19 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
                 """{"id":101}"""
             }
             "/user/installations" -> {
-                check(request.url.query == "per_page=2")
-                """{"total_count":1,"installations":[{"id":103,"app_id":102,"repository_selection":"selected","suspended_at":null,"permissions":{"contents":"write","metadata":"read"}}]}"""
+                check(request.url.query == "per_page=5&page=1")
+                """{"total_count":1,"installations":[{"id":103,"app_id":102,"account":{"id":201,"login":"fixture-owner"},"repository_selection":"selected","suspended_at":null,"permissions":{"contents":"write","metadata":"read"}}]}"""
             }
             "/user/installations/103/repositories" -> {
-                check(request.url.query == "per_page=2")
-                val id = if (wrongRepository.get()) 105 else 104
-                """{"total_count":1,"repositories":[{"id":$id,"node_id":"R_vaultor_disposable_notes","visibility":"private","permissions":{"push":true}}]}"""
+                val page = requireNotNull(request.url.queryParameter("page"))
+                check(page in setOf("1", "2") && request.url.query == "per_page=5&page=$page")
+                fun repo(id: Int, name: String, node: String, visibility: String, push: Boolean) =
+                    """{"id":$id,"name":"$name","node_id":"$node","owner":{"id":201,"login":"fixture-owner"},"full_name":"fixture-owner/$name","visibility":"$visibility","archived":false,"disabled":false,"permissions":{"push":$push}}"""
+                val rows = if (page == "1") listOf(
+                    repo(104, "private-notes", "R_vaultor_disposable_notes", "private", !writeRemoved.get()),
+                ) + (110..113).map { repo(it, "read-only-$it", "R_read_$it", "private", false) }
+                else listOf(repo(105, "public-notes", "R_vaultor_public_notes", "public", true))
+                """{"total_count":6,"repositories":[${rows.joinToString(",")}]}"""
             }
             else -> error("Unexpected GitHub fixture REST path")
         }
@@ -103,15 +109,17 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
         check(request.header("Authorization") == "Bearer ghu_setup_rotated")
         val payload = JSONObject(read(request))
         val variables = payload.getJSONObject("variables")
-        check(variables.getString("repo") == "R_vaultor_disposable_notes")
-        val identity = """"id":"R_vaultor_disposable_notes","visibility":"PRIVATE","viewerPermission":"WRITE""""
+        val node = variables.getString("repo")
+        check(node in setOf("R_vaultor_disposable_notes", "R_vaultor_public_notes"))
+        val visibility = if (node == "R_vaultor_public_notes") "PUBLIC" else "PRIVATE"
+        val identity = """"id":"$node","visibility":"$visibility","viewerPermission":"WRITE""""
         return when {
             payload.getString("query").startsWith("query SyncedSetup") -> {
                 val first = variables.isNull("after")
                 check(first || variables.getString("after") == "fixture-page-two")
                 val branch = if (first) "main" else "review"
                 val cursor = if (first) "\"fixture-page-two\"" else "null"
-                """{"data":{"viewer":{"login":"fixture-account"},"node":{$identity,"nameWithOwner":"fixture-account/private-notes","defaultBranchRef":{"name":"main"},"refs":{"nodes":[{"name":"$branch","prefix":"refs/heads/"}],"pageInfo":{"hasNextPage":$first,"endCursor":$cursor}}}}}"""
+                """{"data":{"viewer":{"login":"fixture-account"},"node":{$identity,"nameWithOwner":"fixture-owner/${visibility.lowercase()}-notes","defaultBranchRef":{"name":"main"},"refs":{"nodes":[{"name":"$branch","prefix":"refs/heads/"}],"pageInfo":{"hasNextPage":$first,"endCursor":$cursor}}}}}"""
             }
             payload.getString("query").startsWith("query SyncedHead") -> {
                 val branch = variables.getString("ref").removePrefix("refs/heads/")
