@@ -61,7 +61,7 @@ fn disposable_endpoint() -> Result<Url, String> {
         .and_then(|value| value.parse::<u16>().ok())
         .filter(|port| *port != 0)
         .ok_or("Disposable updater requires a loopback feed port")?;
-    Url::parse(&format!("http://127.0.0.1:{port}/{MANIFEST}")).map_err(problem)
+    Url::parse(&format!("https://127.0.0.1:{port}/{MANIFEST}")).map_err(problem)
 }
 
 #[tauri::command]
@@ -83,6 +83,12 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, St
     let state = app.state::<StagedUpdate>();
     let mut slot = state.0.try_lock().map_err(|_| "An update check is running")?;
     *slot = None;
+    #[cfg(feature = "qualification-feed")]
+    let endpoint = disposable_endpoint()?;
+    #[cfg(feature = "qualification-feed")]
+    let leaf = reqwest::Certificate::from_pem(
+        option_env!("VAULTOR_FIXTURE_LEAF").ok_or("Missing loopback TLS pin")?.as_bytes(),
+    ).map_err(problem)?;
     let client = reqwest::Client::builder()
         .user_agent("Vaultor-Next-Windows-Updater")
         .timeout(Duration::from_secs(90))
@@ -96,10 +102,10 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, St
             } else {
                 attempt.stop()
             }
-        }))
-        .build().map_err(problem)?;
+        }));
     #[cfg(feature = "qualification-feed")]
-    let endpoint = disposable_endpoint()?;
+    let client = client.tls_certs_only([leaf.clone()]);
+    let client = client.build().map_err(problem)?;
     #[cfg(not(feature = "qualification-feed"))]
     let (endpoint, tag, body) = {
         let catalog = Url::parse(&format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=30")).map_err(problem)?;
@@ -117,7 +123,12 @@ pub async fn stage_next_update(app: AppHandle) -> Result<Option<UpdateOffer>, St
         selected
     };
     let updater = app.updater_builder().endpoints(vec![endpoint.clone()]).map_err(problem)?
-        .timeout(Duration::from_secs(30)).build().map_err(problem)?;
+        .timeout(Duration::from_secs(30));
+    #[cfg(feature = "qualification-feed")]
+    let updater = updater.configure_client(move |client| {
+        client.tls_certs_only([leaf.clone()]).redirect(reqwest::redirect::Policy::none())
+    });
+    let updater = updater.build().map_err(problem)?;
     let Some(update) = updater.check().await.map_err(|_| "The Windows update manifest could not be read or validated")? else { return Ok(None) };
     #[cfg(not(feature = "qualification-feed"))]
     let source_valid = github_asset(&update.download_url);

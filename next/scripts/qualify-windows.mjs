@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash, X509Certificate} from 'node:crypto';
 import {spawn, execFileSync} from 'node:child_process';
 import {createServer} from 'node:net';
-import {createServer as createHttpServer} from 'node:http';
-import {get as getHttps} from 'node:https';
+import {createServer as createHttpsServer, get as getHttps} from 'node:https';
 import {mkdir, writeFile, readFile, access, readdir, symlink, unlink} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -388,13 +387,16 @@ if (!expectedInstallerHash) {
   await withoutFeed.evaluate("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('close_next',{quit:true}),10);true");
   await eventually(()=>installedPids().length===0, 'closed fixture without loopback configuration');
   withoutFeed.socket.close();
-  const feed = createHttpServer((req,res)=>{
+  const feed = createHttpsServer({
+    cert:await readFile(join(dir,'loopback.crt')),
+    key:await readFile(join(dir,'loopback.key')),
+  },(req,res)=>{
     if(req.url === '/vaultor-next-windows-update.json') {
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify({
         version:'0.28.1',
         notes:feedNotes,
-        platforms:{'windows-x86_64':{signature:payloadCase==='untrusted'?untrustedSig:nextSig,url:'http://127.0.0.1:'+feed.address().port+'/second.exe'}},
+        platforms:{'windows-x86_64':{signature:payloadCase==='untrusted'?untrustedSig:nextSig,url:'https://127.0.0.1:'+feed.address().port+'/second.exe'}},
       }));
     } else if(req.url === '/second.exe') {
       installerRequests++;

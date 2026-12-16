@@ -31,13 +31,18 @@ jobs:
           $config.version = '0.32.6'
           $config.bundle.createUpdaterArtifacts = $false
           $config | ConvertTo-Json -Depth 20 | Set-Content next/src-tauri/retry-fixture.json -Encoding utf8NoBOM
+          # Pin a temporary non-CA leaf in the loopback build only, without OS trust changes.
+          $dir = Join-Path $env:RUNNER_TEMP 'retry-fixture'
+          New-Item -ItemType Directory $dir | Out-Null
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'basicConstraints=critical,CA:FALSE' -addext 'subjectAltName=IP:127.0.0.1,DNS:127.0.0.1' -addext 'extendedKeyUsage=serverAuth' -keyout "$dir/loopback.key" -out "$dir/loopback.crt"
+          if ($LASTEXITCODE) { throw 'Loopback certificate generation failed' }
+          $env:VAULTOR_FIXTURE_LEAF = Get-Content "$dir/loopback.crt" -Raw
           ./next/scripts/build-windows.ps1 -Qualification -Config src-tauri/retry-fixture.json
       - name: Exercise Settings against interrupted and signed responses
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $dir = Join-Path $env:RUNNER_TEMP 'retry-fixture'
-          New-Item -ItemType Directory $dir | Out-Null
           Copy-Item 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.6_x64-setup.exe' "$dir/first.exe"
           $base = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.7/Vaultor-Next-0.32.7-windows-x64-setup.exe'
           Invoke-WebRequest $base -OutFile "$dir/second.exe"
@@ -59,4 +64,5 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installed test failed' }
       - name: Type-check the production catalog path without a feed override
         shell: pwsh
+        if: success() || failure()
         run: cargo check --release --locked --manifest-path next/src-tauri/Cargo.toml --bin vaultor-next
