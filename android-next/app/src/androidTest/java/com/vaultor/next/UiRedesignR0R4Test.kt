@@ -295,6 +295,49 @@ class UiRedesignR0R4Test {
     }
 
     @Test
+    fun saveFallbackNeverRefillsTheClearedEditorTitle() = runBlocking {
+        for (hosted in listOf(false, true)) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            try {
+                val reply = CompletableDeferred<Unit>()
+                val started = CompletableDeferred<Unit>()
+                val writes = CopyOnWriteArrayList<Pair<String, String>>()
+                val coordinator = EditorSaveCoordinator(
+                    workspaceId = "ws-test", isHostedWorkspace = hosted, noteId = "note",
+                    initialRevision = 1, initialTitle = "Untitled note",
+                    initialContent = JSONObject(), initialStatus = "", appScope = scope,
+                    onPersist = { _, rev, _, _, _, title, content ->
+                        writes.add(title to content.getString("body"))
+                        if (writes.size == 1) {
+                            started.complete(Unit)
+                            reply.await()
+                        }
+                        SaveOutcome.Saved(rev + 1, title.ifBlank { "Untitled note" })
+                    },
+                )
+                coordinator.updateDraft("", JSONObject().put("body", "Saved body"))
+                val flush = coordinator.requestImmediateFlush()
+                kotlinx.coroutines.withTimeout(5_000) { started.await() }
+                assertEquals("", coordinator.state.value.title)
+                reply.complete(Unit)
+                kotlinx.coroutines.withTimeout(5_000) { flush.join() }
+                assertEquals("", coordinator.state.value.title)
+                assertFalse(coordinator.state.value.dirty)
+                coordinator.updateDraft(content = JSONObject().put("body", "Second body"))
+                coordinator.flushAndAwait()
+                assertEquals(listOf("" to "Saved body", "" to "Second body"), writes.toList())
+                assertEquals("", coordinator.state.value.title)
+
+                coordinator.updateDraft(title = "Untitled note")
+                coordinator.flushAndAwait()
+                assertEquals("Untitled note", coordinator.state.value.title)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun r0_05_07_serialized_save_coordinator_idempotent_and_cancels_ui_safely() = runBlocking {
         val opIds = CopyOnWriteArrayList<String>()
         val revCalls = CopyOnWriteArrayList<Long>()
