@@ -31,6 +31,14 @@ The separately approved private qualification repository, GitHub App installatio
 
 Use the [operator checklist and receipt tool](OPERATOR-LIVE.md) to prepare exact installer/APK digests, private transfers, both running Library setup screens, clean disposable workspaces, the pinned repository and untouched control branch. Once those prerequisites are present, the designated test user visits GitHub's browser approval page once per client and approves only the dedicated App. The operator drives the clients and checks the Git refs. Keep the native access and refresh tokens on each device. Run the same approved scope on both platforms. Test offline save and restart in both directions, save/pull/reconnect without a write, explicit Sync, conflict recovery that preserves both versions, exact path and bytes, the untouched sibling and control branch, refresh and revocation. Use the reviewed Windows fault injection seam only for that disposable case and verify the accepted head before retry. [Joint live runbook](https://github.com/VaibhavPandit-09/vaultor-kb/blob/111f6d9fd777d86eee3f78d5598c242cb36d6ea3/docs/desktop/synced-library-qualification/LIVE-HANDOFF.md)
 
+The fresh private Windows package attempt at the folder/grant-capable pin
+`3a6e36dad75f01284756797b50f556b90c6348ec` completed Rust release compilation
+in 40m32s. Its 43-minute build step expired as NSIS was bundling. GitHub
+skipped the installed pre-authorization smoke and artifact upload. That run
+supplies compile evidence only. The timeout correction is staged locally
+without starting another hosted run. The prior Windows folder/grant evidence
+above remains valid for its simulated package.
+
 ## Production configuration and release
 
 Windows now selects a public or private repository only from its GitHub App user grant. The native picker revalidates the exact account, installation, repository identifiers, owner, name and visibility before online access. App, account, installation and repository scopes keep separate caches and queues. See the [shared repository grant contract](REPOSITORY-GRANT-CONTRACT.md) for the cross-platform API and permission requirements.
