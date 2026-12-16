@@ -1,0 +1,85 @@
+name: Windows 0.33.0 Synced Library package proof
+on:
+  push:
+    branches: [codex/vaultor-synced-library-windows-0330]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && !github.event.repository.private && github.event.created && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PRODUCT_SHA: 9a030f30a63897bec9d521f2765812886148565c
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build the ordinary package with synthetic public inputs
+        timeout-minutes: 60
+        env:
+          VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID: VaultorSyntheticBuildOnly
+          VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID: '1'
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
+              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Expected a disposable unsigned hosted run' }
+          if ((git rev-parse 'HEAD^') -cne $env:PRODUCT_SHA) { throw 'Product pin mismatch' }
+          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/windows-synced-library-package-proof.yml' ':(exclude)docs/desktop/synced-library-qualification/installed-release-package.mjs'
+          npm.cmd ci --prefix frontend
+          npm.cmd ci --prefix next
+          Push-Location next
+          try {
+            $overlay = 'src-tauri/synced-library-public-smoke.json'
+            $configuration = Get-Content src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json
+            if ($configuration.identifier -cne 'com.vaultor.next') { throw 'Expected production application identity' }
+            $configuration.bundle.createUpdaterArtifacts = $false
+            $configuration | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8NoBOM
+            & ./scripts/build-windows.ps1 -Config $overlay
+          } finally {
+            Remove-Item -LiteralPath $overlay -ErrorAction SilentlyContinue
+            Pop-Location
+          }
+          node scripts/validate-help.mjs --next-dist frontend/dist-next
+          $binary = 'next/src-tauri/target/release/vaultor-next.exe'
+          $binaryText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($binary))
+          foreach ($marker in @('https://github.com/login/device/code',
+              'https://api.github.com/user/installations', 'https://api.github.com/graphql',
+              'VaultorSyntheticBuildOnly')) {
+            if (!$binaryText.Contains($marker)) { throw 'Expected ordinary native GitHub transport and synthetic public input' }
+          }
+          foreach ($marker in @('synthetic_device', 'ghu_disposable', 'ghr_disposable', 'revokeSimulated')) {
+            if ($binaryText.Contains($marker)) { throw 'Synthetic native transport was compiled into the ordinary binary' }
+          }
+      - name: Install unsigned and smoke the disconnected Library
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (Test-Path (Join-Path $env:APPDATA 'com.vaultor.next')) { throw 'Expected a clean hosted profile' }
+          $installer = @(Get-ChildItem -LiteralPath 'next/src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
+          if ($installer.Count -ne 1 -or (Test-Path ($installer[0].FullName + '.sig')) -or
+              (Get-AuthenticodeSignature -LiteralPath $installer[0].FullName).Status -ne 'NotSigned') { throw 'Expected one unsigned installer' }
+          $sha = (Get-FileHash -LiteralPath $installer[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $fixture = Join-Path $env:RUNNER_TEMP ('vaultor-disconnected-' + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          $target = Join-Path $fixture 'install'
+          $process = Start-Process -Wait -PassThru -FilePath $installer[0].FullName -ArgumentList "/S /D=$target"
+          if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
+          try {
+            node docs/desktop/synced-library-qualification/installed-release-package.mjs $target $fixture $env:PRODUCT_SHA $sha
+          } finally {
+            $uninstaller = Join-Path $target 'uninstall.exe'
+            if (Test-Path -LiteralPath $uninstaller) { Start-Process -Wait -FilePath $uninstaller -ArgumentList '/S' }
+          }
