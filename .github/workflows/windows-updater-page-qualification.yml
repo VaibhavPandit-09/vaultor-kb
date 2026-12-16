@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   disposable-webview:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == 'e01cf587da078b1ffd8044bf7d9c36d3328a23e5' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
@@ -52,9 +52,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $product = '3eee68c52b87de8ebe3b9f4e23b4d854e28b6e96'
-          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or (git rev-parse HEAD^).Trim() -cne $product) {
-            throw 'Candidate source mismatch'
+          if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or
+              (git rev-parse HEAD^).Trim() -cne 'e01cf587da078b1ffd8044bf7d9c36d3328a23e5') {
+            throw 'Candidate checkout mismatch'
           }
+          git merge-base --is-ancestor $product HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate product ancestry mismatch' }
           $actual = @(git diff --name-only $product HEAD)
           $expected = @('.github/workflows/windows-updater-page-qualification.yml','next/scripts/qualify-updater-page.mjs','next/scripts/qualify-windows.mjs')
           if (Compare-Object $actual $expected) { throw 'Unexpected candidate tree changes' }

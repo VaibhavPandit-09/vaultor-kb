@@ -20,9 +20,11 @@ export async function qualifyUpdaterPage({app,eventually,directory,fixture}) {
   })()`);
   async function press(key,code=key) {
     const windowsVirtualKeyCode={Enter:13,Tab:9,Space:32}[code];
-    for (const type of ['rawKeyDown','keyUp']) {
-      await app.send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode});
-    }
+    const event={key,code,windowsVirtualKeyCode};
+    await app.send('Input.dispatchKeyEvent',key==='Enter'
+      ? {...event,type:'keyDown',text:'\r',unmodifiedText:'\r'}
+      : {...event,type:'rawKeyDown'});
+    await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
   }
   async function size(width) {
     await app.send('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false});
