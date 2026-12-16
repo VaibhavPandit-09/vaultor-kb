@@ -1,0 +1,134 @@
+name: Android stock editor baseline
+on:
+  push:
+    branches: [codex/android-editor-title-motion]
+permissions: {}
+jobs:
+  live-update:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/android-editor-title-motion'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: mkdir -p qualification
+      - name: Apply GitHub-hosted KVM setup when needed
+        run: |
+          if [[ -c /dev/kvm && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
+            # GitHub's documented udev setup for the ephemeral hosted runner.
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle --timeout=15
+            stat -c 'KVM device permissions after setup: %A %U:%G' /dev/kvm | tee -a qualification/environment.txt
+          fi
+      - name: Bootstrap official Android command-line tools
+        run: |
+          sdk="$RUNNER_TEMP/vaultor-android-sdk"
+          archive="$RUNNER_TEMP/vaultor-commandlinetools.zip"
+          curl --fail --show-error --silent --location --retry 2 \
+            https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o "$archive"
+          echo "004febf4fc1c08a429c3a8bb9811ce5b48c69652  $archive" | sha1sum --check
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/24.0"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/24.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Reproduce stock Android title autosave
+        run: |
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}"
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager 'platform-tools' 'build-tools;36.0.0' emulator 'system-images;android-36;google_apis;x86_64'
+          avdmanager create avd --name vaultor-live-update --package 'system-images;android-36;google_apis;x86_64' <<< no
+          scratch=$(mktemp -d)
+          emulator -avd vaultor-live-update -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true; rm -rf -- "$scratch"' EXIT
+          curl --disable --fail --silent --location --max-time 120 \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.1/vaultor-android-next.apk \
+            -o "$scratch/stock.apk" 2>/dev/null
+          echo "8c0fbec60f4794e36effe98ba428db556f657dd9434f07ea36d33c1f463dd6a0  $scratch/stock.apk" | sha256sum -c
+          test "$("$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs "$scratch/stock.apk" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')" = 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install --no-incremental "$scratch/stock.apk"
+          python3 - <<'JOURNEY'
+          import re
+          import subprocess
+          import time
+          import xml.etree.ElementTree as xml
+
+          package = "com.vaultor.app.next"
+          activity = f"{package}/com.vaultor.next.ui.MainActivity"
+          title = "Live update preservation fixture"
+          system = {"com.android.settings", "com.google.android.packageinstaller",
+                    "com.android.packageinstaller", "com.google.android.permissioncontroller",
+                    "com.android.permissioncontroller"}
+
+          def adb(*args, timeout=25):
+              return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
+
+          def read_ui():
+              try:
+                  adb("shell", "uiautomator", "dump", "/sdcard/vaultor-live-update.xml")
+                  return list(xml.fromstring(adb("shell", "cat", "/sdcard/vaultor-live-update.xml").strip()).iter("node"))
+              except (xml.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                  return []
+
+          def tap(node):
+              b = [int(x) for x in re.findall(r"\d+", node.get("bounds", ""))]
+              if len(b) != 4 or b[0] >= b[2] or b[1] >= b[3]:
+                  return False
+              adb("shell", "input", "tap", str((b[0]+b[2])//2), str((b[1]+b[3])//2))
+              return True
+
+          def state(attr, value, *, click=False, widget=None, packages=(package,), timeout=75, scroll=False):
+              until = time.monotonic() + timeout
+              nodes = []
+              while time.monotonic() < until:
+                  nodes = read_ui()
+                  for n in nodes:
+                      if n.get(attr) == value and n.get("package") in packages and (not widget or n.get("class") == widget):
+                          if not click or tap(n):
+                              return n
+                  if scroll:
+                      dims = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+                      w, h = map(int, dims[-1])
+                      adb("shell","input","swipe",str(w//2),str(h*3//4),str(w//2),str(h//3),"300")
+                  time.sleep(1)
+              print("Final screen labels:", sorted({n.get("text") for n in nodes if n.get("text")} - {title}))
+              raise SystemExit(f"Expected UI state {attr}={value}")
+
+          def version(expected):
+              details = adb("shell", "dumpsys", "package", package)
+              if not re.search(rf"(?m)^\s*versionCode={expected}(?:\s|$)", details):
+                  raise SystemExit(f"Expected installed versionCode {expected}")
+
+          def launch_library():
+              adb("shell", "am", "force-stop", package)
+              print(adb("shell", "am", "start", "-W", "-n", activity).strip(), flush=True)
+              state("content-desc", "Library options")
+
+          version(43)
+          launch_library()
+          state("content-desc", "New note", click=True)
+          state("text", "Note 1", click=True, widget="android.widget.EditText")
+          adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+          for _ in "Note 1":
+              adb("shell", "input", "keyevent", "KEYCODE_DEL")
+          state("text", "Untitled note", widget="android.widget.EditText")
+          state("text", "Saved on device")
+          print("REPRODUCED stock code43 wrote Untitled note back into the editable title on autosave")
+          JOURNEY
