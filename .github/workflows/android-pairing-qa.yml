@@ -12,7 +12,8 @@ jobs:
   qualify:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
-      github.ref == 'refs/heads/codex/android-0.2.1-qa'
+      github.ref == 'refs/heads/codex/android-0.2.1-qa' &&
+      github.event.before == '0000000000000000000000000000000000000000'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -145,3 +146,32 @@ jobs:
           assert not any(case.find(result) is not None for case in cases for result in ("skipped", "error", "failure"))
           print("PASS Android 0.2.1 Library import and pairing recovery")
           PYTHON
+
+  draft-access:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/android-0.2.1-qa' &&
+      github.event.before == '670eb5b111676821d8876bbe6267bf551e4736e0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify code43 empty draft privacy without signing access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +x
+          api=https://api.github.com
+          repo="$api/repos/VaibhavPandit-09/vaultor-kb"
+          status() {
+            curl --disable --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$@"
+          }
+          whoami=$(status "$api/user")
+          latest=$(status -H "Authorization: Bearer $GH_TOKEN" "$repo/releases/latest")
+          anonymous=$(status "$repo/releases/484671729")
+          readonly=$(status -H "Authorization: Bearer $GH_TOKEN" "$repo/releases/484671729")
+          printf 'Controls anonymous user HTTP %s, contents-read latest HTTP %s; draft anonymous HTTP %s, contents-read HTTP %s\n' "$whoami" "$latest" "$anonymous" "$readonly"
+          test "$whoami" = 401 && test "$latest" = 200 && test "$anonymous" = 404
+          [[ "$readonly" == 403 || "$readonly" == 404 ]]
