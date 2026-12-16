@@ -1,13 +1,13 @@
-name: Android stock public 0.2.1 update
+name: Android stock public 0.2.2 update
 on:
   push:
-    branches: [codex/android-0.2.1-live-update-qa]
+    branches: [codex/android-0.2.2-live-update-qa]
 permissions: {}
 jobs:
   live-update:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
-      github.ref == 'refs/heads/codex/android-0.2.1-live-update-qa'
+      github.ref == 'refs/heads/codex/android-0.2.2-live-update-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -52,12 +52,12 @@ jobs:
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true; rm -rf -- "$scratch"' EXIT
           curl --disable --fail --silent --location --max-time 120 \
-            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.0/vaultor-android-next.apk \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.1/vaultor-android-next.apk \
             -o "$scratch/stock.apk" 2>/dev/null
-          echo "4acae6eb3992e6465494afe961ced53372652a3801e2a5625fe5bc4ab71fa670  $scratch/stock.apk" | sha256sum -c
+          echo "8c0fbec60f4794e36effe98ba428db556f657dd9434f07ea36d33c1f463dd6a0  $scratch/stock.apk" | sha256sum -c
           test "$("$ANDROID_SDK_ROOT/build-tools/36.0.0/apksigner" verify --print-certs "$scratch/stock.apk" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p')" = 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d
           feed=https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json
-          timeout 300 bash -c 'until curl --disable --silent --fail --max-time 15 "$1" | jq -e ".versionCode==43 and .sha256==\"8c0fbec60f4794e36effe98ba428db556f657dd9434f07ea36d33c1f463dd6a0\"" >/dev/null; do sleep 8; done' _ "$feed"
+          timeout 300 bash -c 'until curl --disable --silent --fail --max-time 15 "$1" | jq -e ".versionCode==44 and .sha256==\"b903c7ed434cf2d228eba45a71e3d506b8a7d270bb5f3fa4339f1e459b2f2ed6\"" >/dev/null; do sleep 8; done' _ "$feed"
           export ANDROID_SERIAL=emulator-5554
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
@@ -123,7 +123,7 @@ jobs:
               print(adb("shell", "am", "start", "-W", "-n", activity).strip(), flush=True)
               state("content-desc", "Library options")
 
-          version(42)
+          version(43)
           launch_library()
           state("content-desc", "New note", click=True)
           state("text", "Note 1", click=True, widget="android.widget.EditText")
@@ -135,13 +135,13 @@ jobs:
           state("text", "Saved on device")
           launch_library()
           state("text", title)
-          print("PASS stock public code42 saved and reopened a dummy note", flush=True)
+          print("PASS stock public code43 saved and reopened a dummy note", flush=True)
           state("text", "Settings", click=True)
           state("text", "Test updates", click=True, scroll=True)
-          state("text", "Installed 0.2.0 (42)")
+          state("text", "Installed 0.2.1 (43)")
           state("text", "Check for updates", click=True)
-          state("text", "Test build 0.2.1 is available.")
-          print("PASS stock code42 discovered 0.2.1 through the public feed", flush=True)
+          state("text", "Test build 0.2.2 is available.")
+          print("PASS stock code43 discovered 0.2.2 through the public feed", flush=True)
           state("text", "Download update", click=True)
           state("text", "APK verified. Ready for Android installer confirmation.", timeout=150)
           print("PASS in-app public download completed and passed APK verification", flush=True)
@@ -167,15 +167,15 @@ jobs:
           print("PASS tapped Update in the Android package installer", flush=True)
           until = time.monotonic() + 80
           while time.monotonic() < until:
-              if re.search(r"(?m)^\s*versionCode=43(?:\s|$)", adb("shell", "dumpsys", "package", package)):
+              if re.search(r"(?m)^\s*versionCode=44(?:\s|$)", adb("shell", "dumpsys", "package", package)):
                   break
               time.sleep(2)
           else:
-              raise SystemExit("Package installer did not finish upgrading to code43")
-          version(43)
+              raise SystemExit("Package installer did not finish upgrading to code44")
+          version(44)
           state("text", "App installed.", packages=system)
           state("text", "Open", packages=system, click=True)
-          print("PASS confirmed Android installer completion at code43 and tapped Open", flush=True)
+          print("PASS confirmed Android installer completion at code44 and tapped Open", flush=True)
           try:
               state("content-desc", "Library options")
               state("text", title)
@@ -187,5 +187,5 @@ jobs:
               for line in report.splitlines()[-60:]:
                   print(line[:400])
               raise
-          print("PASS stock live in-app upgrade installed code43 and preserved the note after restart", flush=True)
+          print("PASS stock live in-app upgrade installed code44 and preserved the note after restart", flush=True)
           JOURNEY
