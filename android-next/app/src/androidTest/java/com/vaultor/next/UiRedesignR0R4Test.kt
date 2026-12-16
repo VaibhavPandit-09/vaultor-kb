@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ActivityScenario
@@ -292,6 +294,38 @@ class UiRedesignR0R4Test {
             "Transient EOF during TLS handshake should classify as transport error, not security tamper",
             HostedWorkspaceGateway.isSecurityOrIdentitySslFailure(eofWrapped),
         )
+    }
+
+    @Test
+    fun focusedClearedTitleStaysBlankAndBackReturnsToLibrary() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("btn_new_note").fetchSemanticsNodes().size == 1
+            }
+            composeRule.onNodeWithTag("btn_new_note").performClick()
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithText("Saved on device").fetchSemanticsNodes().isNotEmpty()
+            }
+            val title = composeRule.onNodeWithTag("note_title")
+            title.performClick()
+            title.performTextReplacement("")
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Saved on device").fetchSemanticsNodes().isNotEmpty()
+            }
+            val field = title.fetchSemanticsNode().config
+            assertEquals("", field[SemanticsProperties.EditableText].text)
+            assertTrue(field[SemanticsProperties.Focused])
+
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("root_scene_Library").fetchSemanticsNodes().size == 1
+            }
+            composeRule.onNodeWithText("Highlights").performClick()
+            composeRule.onNodeWithTag("root_scene_Highlights").assertExists()
+            composeRule.onNodeWithText("Library").performClick()
+            composeRule.onNodeWithTag("root_scene_Library").assertExists()
+            composeRule.onNodeWithText("Untitled note").assertExists()
+        }
     }
 
     @Test

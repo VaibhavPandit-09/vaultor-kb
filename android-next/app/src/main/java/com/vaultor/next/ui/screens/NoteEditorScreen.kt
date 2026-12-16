@@ -852,7 +852,8 @@ fun NoteEditorScreen(
                         ),
                         cursorBrush = SolidColor(c.accent),
                         modifier = Modifier.fillMaxWidth()
-                            .onFocusChanged { titleHasFocus = it.isFocused },
+                            .onFocusChanged { titleHasFocus = it.isFocused }
+                            .testTag("note_title"),
                     )
                 }
                 Row(
