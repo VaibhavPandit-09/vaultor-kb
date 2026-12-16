@@ -533,7 +533,7 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ### 2026-12-16 — Isolated Windows updater investigation
 
-The branch-only check-0325 workflow adapts the 0.32.7 public proof for both pinned predecessors. No architecture, product, Help or catalogue changes. Local patch preflight passed. Hosted results are recorded in Actions.
+The branch-only check-0325 workflow adapts the 0.32.7 public proof for both pinned predecessors. No architecture, product, Help or catalogue changes. Local patch preflight passed. Both stock Settings upgrades passed in Actions run 49792662964. The direct-0325 workflow separately tests an in-place installer after normal quit. Its patch and Node syntax checks passed locally.
 
 ### Windows 0.32.7 release source
 

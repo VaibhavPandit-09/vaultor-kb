@@ -1,0 +1,89 @@
+--- a/next/scripts/qualify-windows.mjs
++++ b/next/scripts/qualify-windows.mjs
+@@ -763,69 +763,11 @@
+   button.click();
+   return true;
+ })()`);
+-await app.evaluate("document.querySelector('button[title=Settings]').click()");
+-await eventually(() => clickButton('Application and Storage'), 'installed Application and Storage section');
+-
+-const targetVersion = w6Mode ? '0.32.7' : '0.28.1';
+-const readOffer = () => app.evaluate(`(() => {
+-  const section = document.querySelector('section[aria-label="Release notes for ${targetVersion}"]');
+-  if (!section) return null;
+-  return {
+-    paragraphs: [...section.querySelectorAll('p')].map(paragraph => paragraph.textContent),
+-    containsMarkup: Boolean(section.querySelector('strong, a')),
+-    canInstall: [...section.querySelectorAll('button')].some(button =>
+-      !button.disabled && button.textContent.trim() === 'Update and restart'),
+-  };
+-})()`);
+-if (w6Mode) {
+-  const notes = await readFile(join(dir,'release-notes.md'),'utf8');
+-  await eventually(() => clickButton('Check for updates'), 'stock Check for updates');
+-  const offer = await eventually(async () => {
+-    const current = await readOffer();
+-    return current?.canInstall && current;
+-  }, 'stock signed 0.32.7 offer');
+-  assert(offer.paragraphs.includes(notes), 'Expected the exact canonical notes before install');
+-  assert(!offer.containsMarkup);
+-} else {
+-await eventually(() => clickButton('Check for updates'), 'check from installed Windows Settings');
+-const missing = await eventually(readOffer, 'pre-install offer with absent notes');
+-assert(missing.canInstall);
+-assert(missing.paragraphs.includes('Release notes for this version are unavailable here.'));
+-const history = 'This screen shows notes for the target version only. For changes after 0.28.0 through 0.28.1, see GitHub Releases at https://github.com/VaibhavPandit-09/vaultor-kb/releases.';
+-assert(missing.paragraphs.includes(history), 'Unexpected missing-notes history: '+JSON.stringify(missing.paragraphs));
+-
+-feedNotes = 'You can reopen saved fixture notes.\n<strong>Literal fixture text</strong>';
+-await eventually(() => clickButton('Check for updates'), 'refresh signed offer with target notes');
+-const withNotes = await eventually(async () => {
+-  const offer = await readOffer();
+-  return offer?.canInstall && offer.paragraphs.includes(feedNotes) && offer;
+-}, 'literal target-version notes before install');
+-assert(!withNotes.containsMarkup);
+-assert(withNotes.paragraphs.includes(history));
+-assert(!withNotes.paragraphs.includes('Release notes for this version are unavailable here.'));
+-assert.deepEqual(await app.invoke('next_update_info'), [expectedVersion,true]);
+-assert(installedPids().includes(app.child.pid));
+-console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
+-console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
+-}
+-const debugPort = app.number;
+-const previousPid = app.child.pid;
+-assert(await clickButton('Update and restart'));
+-await eventually(() => app.child.exitCode !== null, 'updater handed off to installer');
+-app.socket.close();
+-const relaunched = await eventually(()=>installedPids().find(pid=>pid!==previousPid),'installed updater relaunched the app');
+-try {
+-  const entries=await (await fetch('http://127.0.0.1:'+debugPort+'/json/list',{signal:AbortSignal.timeout(1000)})).json();
+-  if(!entries.some(target=>target.url.includes('next.html'))) throw Error('No inherited debugger target');
+-  app=await connect(debugPort,false);
+-} catch {
+-  // The installer can restart in the interactive shell environment without
+-  // inheriting the harness's debug flags. The observed PID proves relaunch.
+-  assert(installedPids().includes(relaunched));
+-  process.kill(relaunched);
+-  await eventually(()=>!installedPids().includes(relaunched),'disposable relaunch closed for readback');
+-  app=await attach(exe);
+-}
++const targetVersion = '0.32.7';
++assert.deepEqual(await app.invoke('next_update_info'),['0.32.5',true]);
++await quitNext();
++await run(join(dir,'Vaultor-Next-0.32.7-windows-x64-setup.exe'), ['/S']);
++app = await attach(exe);
+ await eventually(() => request({kind:'snapshot'}), 'updated installed workspace');
+ assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
+ if (w6Mode) assert.equal(sha(await readFile(exe)),process.env.VAULTOR_W6_IMAGE_SHA256,
+@@ -874,8 +816,8 @@
+ await quitNext();
+ await uninstallNext();
+ if (w6Mode) {
+-  console.log(JSON.stringify({mode:w6Mode, stockSettingsUpdate:true, predecessorInstallerSHA256:expectedInstallerHash,
+-    targetVersion, targetInstallerSHA256:w6CandidateHash, installedImageSHA256:process.env.VAULTOR_W6_IMAGE_SHA256, releaseNotesMatched:true, changedBytesRefused:w6Mode==='staged',
+-    relaunchObserved:true, savedNotePreserved:true, protectedDraftPreserved:true, settingsPreserved:true,
++  console.log(JSON.stringify({mode:w6Mode, directInPlaceInstaller:true, predecessorInstallerSHA256:expectedInstallerHash,
++    targetVersion, targetInstallerSHA256:w6CandidateHash, installedImageSHA256:process.env.VAULTOR_W6_IMAGE_SHA256, installedNotesMatched:true,
++    manualRelaunch:true, savedNotePreserved:true, protectedDraftPreserved:true, settingsPreserved:true,
+     linkedOriginalAndBackupBytesPreserved:true}));
+ } else console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',archiveRestorePreservedDraft:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
