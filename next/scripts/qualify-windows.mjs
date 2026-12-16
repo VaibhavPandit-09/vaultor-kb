@@ -374,6 +374,7 @@ function installedPids() {
   return values ? values.split(/\s+/).map(Number) : [];
 }
 let payloadCase = 'tampered';
+let installerRequests = 0;
 let feedNotes;
 if (!expectedInstallerHash) {
   const nextPayload = await readFile(join(dir,'second.exe'));
@@ -396,6 +397,12 @@ if (!expectedInstallerHash) {
         platforms:{'windows-x86_64':{signature:payloadCase==='untrusted'?untrustedSig:nextSig,url:'http://127.0.0.1:'+feed.address().port+'/second.exe'}},
       }));
     } else if(req.url === '/second.exe') {
+      installerRequests++;
+      if (payloadCase === 'interrupted' || payloadCase === 'recovering' && installerRequests === 1) {
+        res.writeHead(200, {'Content-Length':nextPayload.length, Connection:'close'});
+        res.end(nextPayload.subarray(0, 512));
+        return;
+      }
       const bytes = Buffer.from(nextPayload);
       if(payloadCase==='tampered') bytes[bytes.length - 1] ^= 1;
       res.end(bytes);
@@ -730,8 +737,10 @@ if (expectedInstallerHash) {
   process.exit(0);
 }
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
+assert.equal(installerRequests,1);
 payloadCase = 'untrusted';
 await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
+assert.equal(installerRequests,2);
 payloadCase = 'valid';
 await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library before updater review');
 const clickButton = name => app.evaluate(`(() => {
@@ -754,9 +763,23 @@ const readOffer = () => app.evaluate(`(() => {
       !button.disabled && button.textContent.trim() === 'Update and restart'),
   };
 })()`);
+payloadCase = 'interrupted';
+installerRequests = 0;
 await eventually(() => clickButton('Check for updates'), 'check from installed Windows Settings');
+await eventually(() => app.evaluate(`document.body.innerText.includes('installer download failed') &&
+  document.body.innerText.includes('official GitHub Releases') &&
+  !document.body.innerText.includes('Update and restart')`), 'interruption and official fallback');
+assert.equal(installerRequests,2);
+await assert.rejects(()=>app.invoke('install_next_update',{version:'0.28.1'}),/verify the installer first/);
+payloadCase = 'recovering';
+installerRequests = 0;
+assert(await clickButton('Retry update check'));
+
 const missing = await eventually(readOffer, 'pre-install offer with absent notes');
 assert(missing.canInstall);
+assert.equal(installerRequests,2);
+payloadCase = 'valid';
+console.log('Interrupted twice, refused partial install, then recovered on one fresh retry from Settings.');
 assert(missing.paragraphs.includes('Release notes for this version are unavailable here.'));
 const history = 'This screen shows notes for the target version only. For changes after 0.28.0 through 0.28.1, see GitHub Releases at https://github.com/VaibhavPandit-09/vaultor-kb/releases.';
 assert(missing.paragraphs.includes(history), 'Unexpected missing-notes history: '+JSON.stringify(missing.paragraphs));

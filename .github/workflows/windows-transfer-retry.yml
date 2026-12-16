@@ -1,0 +1,59 @@
+name: Windows interrupted update fixture
+on:
+  push:
+    branches: [codex/windows-transfer-retry-e47bf66]
+    paths:
+      - .github/workflows/windows-transfer-retry.yml
+      - next/**
+      - frontend/src/next/WindowsUpdates.tsx
+permissions:
+  contents: read
+jobs:
+  interrupted:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build a loopback-only predecessor with the original public key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm.cmd ci --prefix frontend
+          if ($LASTEXITCODE) { throw 'Frontend dependencies failed' }
+          npm.cmd ci --prefix next
+          if ($LASTEXITCODE) { throw 'Next dependencies failed' }
+          $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
+          $config.version = '0.32.6'
+          $config.bundle.createUpdaterArtifacts = $false
+          $config | ConvertTo-Json -Depth 20 | Set-Content next/src-tauri/retry-fixture.json -Encoding utf8NoBOM
+          ./next/scripts/build-windows.ps1 -Qualification -Config src-tauri/retry-fixture.json
+      - name: Exercise Settings against interrupted and signed responses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'retry-fixture'
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item 'next/src-tauri/target/release/bundle/nsis/Vaultor Next_0.32.6_x64-setup.exe' "$dir/first.exe"
+          $base = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.7/Vaultor-Next-0.32.7-windows-x64-setup.exe'
+          Invoke-WebRequest $base -OutFile "$dir/second.exe"
+          Invoke-WebRequest "$base.sig" -OutFile "$dir/second.exe.sig"
+          if ((Get-FileHash "$dir/second.exe").Hash -ne '9b0b8ee918c0a49f9cbe1e192431a6de87e5f126251e02f0eb8c3fe9aee92a64' -or
+              (Get-FileHash "$dir/second.exe.sig").Hash -ne 'f2c61f7e60f5b790723261f1169a67b279805133f1c8d6680dc9a87ec20cda80') { throw 'Target digest mismatch' }
+          $cli = 'next/node_modules/@tauri-apps/cli/tauri.js'
+          node $cli signer generate --ci -w "$dir/untrusted.key" *> $null
+          if ($LASTEXITCODE) { throw 'Disposable key failed' }
+          Copy-Item "$dir/second.exe" "$dir/untrusted"
+          node $cli signer sign --private-key-path "$dir/untrusted.key" --app-version 0.32.7 "$dir/untrusted" *> $null
+          if ($LASTEXITCODE) { throw 'Negative fixture failed' }
+          # Adapt only the historical harness version literals on this disposable runner.
+          foreach ($file in 'next/scripts/windows-qualification-identity.mjs','next/scripts/qualify-windows.mjs') {
+            $text = (Get-Content $file -Raw).Replace('0.28.0','0.32.6').Replace('0.28.1','0.32.7')
+            Set-Content $file $text -Encoding utf8NoBOM
+          }
+          node next/scripts/qualify-windows.mjs fresh $dir
+          if ($LASTEXITCODE) { throw 'Installed test failed' }

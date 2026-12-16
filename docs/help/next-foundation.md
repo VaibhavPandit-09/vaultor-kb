@@ -4,6 +4,8 @@ Vaultor Next development builds use their own Windows profile. The production Wi
 
 The installed Next application's **Settings → Application and Storage** offers **Check for updates**. Once the installer signature is verified, review the target version’s release notes before choosing **Update and restart**. The notes come from that version’s GitHub release. If notes are unavailable or you are skipping versions, use the GitHub release history shown there to review the changes, including any required steps. **Update and restart** protects pending edits and preserves the new workspace. Finish active transfers before installing.
 
+If a release catalog or installer download breaks mid-transfer, Vaultor discards the partial download and tries once more. Choose **Retry update check** to start a new check. If the connection keeps failing, open **official GitHub Releases**, choose the latest stable Windows installer and compare its SHA-256 with the release’s SHA256SUMS. Save your work and quit Next before installing over the existing copy. If verification fails, stop and report the error.
+
 ## Workspaces
 
 Only one Vaultor Next version can use the same local profile at a time. Before opening another version, save any linked-file edits and close Next normally. If startup fails, a Windows dialog displays the error. Close the running version and try again. Keep workspace and profile lock files in place.
