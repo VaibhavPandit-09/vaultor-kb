@@ -11,6 +11,7 @@ import tempfile
 import time
 
 from verify_synced_fixture_process import PACKAGE, click, device, wait_for
+from verify_synced_github_setup import sealed_records, verify_discovery
 
 PRIVATE = "fixture-owner/private-notes · Private"
 PUBLIC = "fixture-owner/public-notes · Public"
@@ -155,12 +156,7 @@ def main(apk, upgrade):
     device.adb("shell", "wm", "size", "480x2200")
     device.adb("shell", "wm", "density", "160")
     open_library()
-    connect()
-    list_repos()
-    click("Remove write access")
-    click(PRIVATE)
-    wait_for("text", REFUSED)
-    click("Restore write access")
+    credential = verify_discovery()
     choose(PRIVATE)
     select("main (default)", "main")
     journal()
@@ -180,6 +176,8 @@ def main(apk, upgrade):
         pending = queued(cache)
         assert len(pending) == 1 and pending[0][1:4] == ("R_vaultor_disposable_notes", "main", "Journal/plan.md")
         assert FIRST_EDIT.encode() in pending[0][-1]
+        original = sealed_records()
+        assert len(original) == 2 and credential in original
         before = device.adb("shell", "pidof", PACKAGE)
         assert before.isdigit()
         device.adb("shell", "am", "force-stop", PACKAGE)
@@ -188,6 +186,7 @@ def main(apk, upgrade):
         assert device.version_code() == 41
         open_library()
         wait_for("text", "Selected repository · " + PRIVATE)
+        assert sealed_records() == original
         after = device.adb("shell", "pidof", PACKAGE)
         assert after.isdigit() and after != before
         wait_for("text", "Selected branch · main")
@@ -219,8 +218,11 @@ def main(apk, upgrade):
     assert queued(cache) == pending and remote()["main"]["revision"] == 1
     click("Back to Synced notes")
     click("Connection and branches")
+    selection = sealed_records()
+    del selection[credential]
     click("Disconnect GitHub")
     wait_for("text", "Connect GitHub")
+    assert sealed_records() == selection
     assert queued(cache) == pending
     connect()
     choose(PUBLIC)
@@ -307,6 +309,7 @@ def main(apk, upgrade):
     wait_for("text", "# Competing fixture edit 6", contains=True)
     assert not queued(cache) and remote()["main"]["revision"] == 6
     print(json.dumps({
+        "sealed_grant_rotation_update_and_disconnect": True,
         "in_place_disposable_update": [40, 41],
         "paginated_grants_and_public_visibility_verified": True,
         "stale_choice_and_lost_write_permission_refused_across_restart": True,

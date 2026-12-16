@@ -957,3 +957,130 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGitH
     );
     wrap_result(&mut env, result)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deployment_requires_both_public_identifiers() {
+        let workspace = Uuid::new_v4();
+        for (client, id) in [
+            (None, None),
+            (None, Some("42")),
+            (Some("Iv.client"), None),
+            (Some(""), Some("42")),
+            (Some("client&repo=2"), Some("42")),
+            (Some("Iv.client"), Some("0")),
+            (Some("Iv.client"), Some("+42")),
+            (Some("Iv.client"), Some("18446744073709551616")),
+        ] {
+            assert!(deployment(workspace, client, id).is_none());
+        }
+        let identity = deployment(workspace, Some("Iv.client"), Some("42")).unwrap();
+        assert_eq!(identity.workspace, workspace);
+        assert_eq!(identity.app_id, 42);
+        assert_ne!(
+            identity.storage_key("selected-repository-v1"),
+            identity.storage_key("github-user-grant-v1")
+        );
+        #[cfg(feature = "synced-library-fixture")]
+        assert!(configured_app(workspace).is_none());
+    }
+
+    #[test]
+    fn labels_and_choices_do_not_disclose_the_native_grant() {
+        let choice = Uuid::new_v4();
+        let grant = sample();
+        let visible = Choice {
+            choice,
+            label: (&grant).into(),
+        };
+        assert_eq!(
+            serde_json::to_value(visible).unwrap(),
+            serde_json::json!({
+                "choice": choice, "label": { "name": "owner/test", "public": false }
+            })
+        );
+        for op in [
+            serde_json::json!({"op":"selectRepository","choice":choice,"handle":Uuid::new_v4(),"repository_id":1}),
+            serde_json::json!({"op":"selectRepository","handle":Uuid::new_v4(),"choice":"owner/test"}),
+            serde_json::json!({"op":"listRepositories","handle":Uuid::new_v4(),"account_id":123}),
+        ] {
+            assert!(serde_json::from_value::<Request>(op).is_err());
+        }
+    }
+
+    fn sample() -> RepositoryGrant {
+        RepositoryGrant {
+            account_id: 10,
+            installation_id: 20,
+            repository_id: 30,
+            node_id: "R_sample".into(),
+            owner_id: 40,
+            full_name: "owner/test".into(),
+            public: false,
+        }
+    }
+
+    #[test]
+    fn immutable_scope_preserves_selection_across_rename_but_never_across_grants() {
+        let directory = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&directory).unwrap();
+        let db = directory.join("cache.sqlite");
+        let id = deployment(Uuid::new_v4(), Some("Iv.client"), Some("42")).unwrap();
+        let grant = sample();
+        {
+            let (mut cache, _) = open_cache(&db, &id, Some(&grant)).unwrap();
+            cache.select("main").unwrap();
+            cache.choose("main", "Journal").unwrap();
+        }
+        let renamed = RepositoryGrant {
+            full_name: "owner/renamed".into(),
+            ..sample()
+        };
+        {
+            let (cache, branch) = open_cache(&db, &id, Some(&renamed)).unwrap();
+            assert_eq!(branch.as_deref(), Some("main"));
+            assert_eq!(cache.folder.unwrap().path(), "Journal");
+        }
+        for other in [
+            RepositoryGrant {
+                account_id: 11,
+                ..sample()
+            },
+            RepositoryGrant {
+                installation_id: 21,
+                ..sample()
+            },
+            RepositoryGrant {
+                repository_id: 31,
+                ..sample()
+            },
+            RepositoryGrant {
+                node_id: "R_other".into(),
+                ..sample()
+            },
+        ] {
+            assert!(open_cache(&db, &id, Some(&other)).unwrap().1.is_none());
+        }
+        for other in [
+            AppIdentity {
+                workspace: Uuid::new_v4(),
+                ..id.clone()
+            },
+            AppIdentity {
+                client_id: "Iv.other".into(),
+                ..id.clone()
+            },
+            AppIdentity {
+                app_id: 43,
+                ..id.clone()
+            },
+        ] {
+            assert!(open_cache(&db, &other, Some(&grant)).unwrap().1.is_none());
+        }
+        assert!(open_cache(&db, &id, None).unwrap().1.is_none());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
