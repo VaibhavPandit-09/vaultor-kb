@@ -82,18 +82,20 @@ For repositories hosted by other GitHub accounts, use a separate registration
 that permits installation by those accounts. A public registration does not
 make the repositories it accesses public.
 
-Enable device flow and expiring user access tokens. Grant Contents read/write
-and Metadata read at repository level. Leave organization, user, workflow and
-administration permissions unrequested and webhooks off. Choose selected
-repositories during installation. Both public and private selected repositories
-require the same write eligibility. No private key, client secret, PAT or
-service is needed for this desktop flow. Keep the currently approved private QA
-App and its one-repository grant unchanged.
+Use an App name and the existing project or owner's GitHub page for the
+homepage URL. Enable device flow and expiring user access tokens. Leave OAuth
+authorization during installation, callback and setup URLs, and webhooks
+disabled. Grant Contents read/write and Metadata read at repository level.
+Leave organization, user, workflow and administration permissions unrequested.
+Choose **Only on this account** for owner-only use and **Only select repositories**
+at installation. Both public and private selected repositories require the same
+write eligibility. The operator needs the two public identifiers only. Keep
+the currently approved private QA App and its one-repository grant in place.
 
 Build-time IDs establish the production App identity. They do not establish an
 installing user's repository grant. The native client checks the current user
 grant whenever it runs repository operations, and blocks online Pull and Sync
 if access cannot be verified. Cached notes and queued edits remain local.
 
-[GitHub App registration visibility](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) ·
+[GitHub App registration fields](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) · [GitHub App registration visibility](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private) ·
 [Installation roles](https://docs.github.com/en/apps/using-github-apps/installing-a-github-app-from-a-third-party#requirements-to-install-a-github-app)

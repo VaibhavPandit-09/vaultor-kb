@@ -8,24 +8,39 @@ const EXPERIMENTAL: &str = "com.vaultor.next.experimental";
 const VALID: [(&str, &str); 2] = [(CLIENT_ID, "Iv1.synthetic"), (APP_ID, "123")];
 
 fn check(id: &str, vars: &[(&str, &str)]) -> Result<(), &'static str> {
-    validate(id, |key| vars.iter().find(|(name, _)| *name == key).map(|(_, value)| value.to_string()))
+    validate(id, |key| {
+        vars.iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| value.to_string())
+    })
 }
 
 #[test]
 fn identifies_the_effective_windows_release_overlay() {
     let base = r#"{"identifier":"com.vaultor.next.experimental"}"#;
     let release = r#"{"identifier":"com.vaultor.next"}"#;
-    assert_eq!(effective_identifier(&[base, release, r#"{"bundle":{}}"#]), Ok(RELEASE.into()));
-    assert_eq!(effective_identifier(&[base, r#"{"bundle":{}}"#]), Ok(EXPERIMENTAL.into()));
+    assert_eq!(
+        effective_identifier(&[base, release, r#"{"bundle":{}}"#]),
+        Ok(RELEASE.into())
+    );
+    assert_eq!(
+        effective_identifier(&[base, r#"{"bundle":{}}"#]),
+        Ok(EXPERIMENTAL.into())
+    );
     assert!(effective_identifier(&[base, "{invalid"]).is_err());
     assert!(effective_identifier(&[base, r#"{"identifier":null}"#]).is_err());
 }
 
 #[test]
 fn production_requires_two_valid_public_identifiers() {
-    for vars in [vec![], vec![VALID[0]], vec![VALID[1]],
+    for vars in [
+        vec![],
+        vec![VALID[0]],
+        vec![VALID[1]],
         vec![(CLIENT_ID, "not a client ID"), VALID[1]],
-        vec![VALID[0], (APP_ID, "0")], vec![VALID[0], (APP_ID, "123e4")]] {
+        vec![VALID[0], (APP_ID, "0")],
+        vec![VALID[0], (APP_ID, "123e4")],
+    ] {
         assert!(check(RELEASE, &vars).is_err());
     }
     assert!(check(RELEASE, &VALID).is_ok());

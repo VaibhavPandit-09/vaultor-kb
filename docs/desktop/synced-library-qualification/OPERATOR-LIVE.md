@@ -10,12 +10,15 @@ operator installs both packages and performs the app checks.
 ## Hold before browser approval
 
 1. Verify both apps start and show the normal Synced Library entry point in a
-   disposable workspace. Confirm they resolve the approved QA identity. Leave
+   disposable workspace. Confirm the package provenance specifies the approved
+   QA identity and the setup screen is disconnected. Leave
    **Connect GitHub** untouched while preparing the hosts and approval surface.
 2. The Windows host must remain available through an app restart and scoped
    network isolation. The operator needs an independent read-only GitHub
-   session for the receipts. The owner needs a secure, first-party browser
-   handoff on the official GitHub site.
+   session for the receipts. Use the first-party shared browser viewer's
+   **Take over** and **Return control** for consent when available on the
+   approved surface. The operator pauses input during the handoff. A Linux
+   browser viewer on its own cannot host the Windows qualification app.
 3. When that handoff is ready, disable capture of the device screen, debug
    traffic, browser traffic and terminal output around approval. Start **Connect
    GitHub** on one app. Use the code on the isolated screen only in the official

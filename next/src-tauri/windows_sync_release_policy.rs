@@ -33,9 +33,11 @@ pub const QA_FEATURES: &[&str] = &[
 pub fn effective_identifier(configs: &[&str]) -> Result<String, &'static str> {
     let mut identifier = None;
     for source in configs {
-        let value: Value =
-            serde_json::from_str(source).map_err(|_| "Invalid Windows Tauri build configuration.")?;
-        let object = value.as_object().ok_or("Invalid Windows Tauri build configuration.")?;
+        let value: Value = serde_json::from_str(source)
+            .map_err(|_| "Invalid Windows Tauri build configuration.")?;
+        let object = value
+            .as_object()
+            .ok_or("Invalid Windows Tauri build configuration.")?;
         if let Some(configured) = object.get("identifier") {
             identifier = configured.as_str().map(str::to_owned);
         }
@@ -53,17 +55,26 @@ pub fn validate(
         return Ok(());
     }
 
-    if QA_ENV.iter().chain(QA_FEATURES).any(|name| lookup(name).is_some()) {
+    if QA_ENV
+        .iter()
+        .chain(QA_FEATURES)
+        .any(|name| lookup(name).is_some())
+    {
         return Err("Windows Synced Library production packaging refuses qualification settings.");
     }
     if !lookup(CLIENT_ID).is_some_and(|id| {
         !id.is_empty()
             && id.len() <= 128
-            && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
     }) {
         return Err("Windows Synced Library production packaging requires a valid public GitHub App Client ID.");
     }
-    if !lookup(APP_ID).and_then(|id| id.parse::<u64>().ok()).is_some_and(|id| id != 0) {
+    if !lookup(APP_ID)
+        .and_then(|id| id.parse::<u64>().ok())
+        .is_some_and(|id| id != 0)
+    {
         return Err("Windows Synced Library production packaging requires a positive numeric GitHub App ID.");
     }
     Ok(())
