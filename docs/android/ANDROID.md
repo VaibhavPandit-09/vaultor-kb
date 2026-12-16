@@ -91,14 +91,14 @@ test-reading.ps1 supports explicit emulator-5554/5556 and the disposable HTTPS r
 
 ### Synced Library release-mode qualification
 
-Vaultor Android Next uses the same compile-time deployment pins as the [Windows setup contract](https://github.com/VaibhavPandit-09/vaultor-kb/blob/b31cc8385c9462251955c32b72acdb94b7377d5d/docs/architecture/SYNCED-LIBRARY.md#setup-contract-for-android).
+Vaultor Android Next uses the same compile-time deployment pins as the [Windows setup contract](https://github.com/VaibhavPandit-09/vaultor-kb/blob/3ba5de6e873313c730710798999f31c8fb136693/docs/architecture/SYNCED-LIBRARY.md#setup-contract-for-android).
 
 | Pin | Exact value required for an approved deployment |
 | --- | --- |
 | `VAULTOR_SYNC_GITHUB_CLIENT_ID` | Public client identifier of the dedicated GitHub App with device flow enabled |
 | `VAULTOR_SYNC_GITHUB_ACCOUNT_ID` | Numeric GitHub user ID the grant must verify |
 | `VAULTOR_SYNC_GITHUB_APP_ID` | Numeric ID of the dedicated GitHub App |
-| `VAULTOR_SYNC_GITHUB_INSTALLATION_ID` | Numeric ID of the installation scoped to the selected private repository |
+| `VAULTOR_SYNC_GITHUB_INSTALLATION_ID` | Numeric ID of the installation scoped to the selected public or private repository |
 | `VAULTOR_SYNC_GITHUB_REPOSITORY_ID` | Immutable numeric repository ID |
 | `VAULTOR_SYNC_GITHUB_REPOSITORY_NODE_ID` | GraphQL node ID of that same repository |
 
