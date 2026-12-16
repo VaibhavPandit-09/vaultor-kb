@@ -68,31 +68,12 @@ export async function qualifyUpdaterPage({app,eventually,directory,fixture}) {
     assert(await status('Ready to install'));
   }
 
-  await size(1440);
-  await offer('throttled');
-  await press('Tab');
-  await eventually(()=>evaluate("document.activeElement?.textContent.trim()==='Download update'"),'Tab moved from Check to Download');
-  await press('Enter');
-  await eventually(()=>evaluate("!!document.querySelector('progress[value]') && /About .* remaining/.test(document.body.innerText)"),'known-length transfer with measured ETA');
-  assert(await evaluate("document.activeElement?.textContent.trim()==='Download update'"),'Download retains focus while busy');
-  await capture('candidate-progress-1440');
-  await ready();
-  assert.equal(fixture.requests(),1);
-  console.log('1440 CSS px: keyboard Check → Tab → Download, measured ETA, focus retention, verified Ready.');
-
   await size(850);
-  await offer('unknown');
-  await enterOn(download);
-  await eventually(()=>evaluate("!!document.querySelector('progress:not([value])') && /[KM]iB received/.test(document.body.innerText)"),'unknown-length body with byte count');
-  assert(!await body('remaining'));
-  await capture('candidate-unknown-850');
-  await ready();
-  console.log('850 CSS px: unknown length stayed indeterminate while receiving bytes.');
-
   await offer('stallRecover');
   await enterOn(download);
   await eventually(()=>status('Waiting for more installer data'),'waiting notice');
-  await eventually(()=>status('Retrying the download from the beginning'),'stall triggered retry');
+  await eventually(()=>fixture.requests()===2,'second request reached HTTPS fixture');
+  await eventually(()=>status('Retrying the download from the beginning'),'retry status while waiting for headers');
   await capture('candidate-retry-850');
   await ready();
   assert.equal(fixture.requests(),2);

@@ -404,23 +404,33 @@ if (!expectedInstallerHash) {
       installerRequests++;
       if (req.headers.range) rangeRequests++;
       if (updaterCapture) {
+        console.log(`Updater fixture ${payloadCase}: request ${installerRequests}; Range header: ${Boolean(req.headers.range)}`);
         const stall = payloadCase === 'stallAlways' || (payloadCase === 'stallRecover' && installerRequests === 1);
         const slow = payloadCase === 'throttled' || payloadCase === 'unknown' || payloadCase === 'stallRecover';
         if (stall || slow) {
-          res.writeHead(200, payloadCase === 'unknown' ? {} : {'Content-Length':nextPayload.length});
-          res.flushHeaders();
-          if (stall) {
-            res.write(nextPayload.subarray(0,512));
+          const sendBody = () => {
+            res.writeHead(200, payloadCase === 'unknown' ? {} : {'Content-Length':nextPayload.length});
+            res.flushHeaders();
+            if (stall) {
+              res.write(nextPayload.subarray(0,512));
+            } else {
+              let offset = 0;
+              const chunkSize = Math.ceil(nextPayload.length / 24);
+              const timer = setInterval(() => {
+                const end = Math.min(offset + chunkSize,nextPayload.length);
+                res.write(nextPayload.subarray(offset,end));
+                offset = end;
+                if (offset === nextPayload.length) res.end();
+              },220);
+              res.once('close',()=>clearInterval(timer));
+            }
+          };
+          if (payloadCase === 'stallRecover' && installerRequests === 2) {
+            // Leave a measurable headers wait on the retry so WebView can paint its status.
+            const timer = setTimeout(sendBody,2000);
+            res.once('close',()=>clearTimeout(timer));
           } else {
-            let offset = 0;
-            const chunkSize = Math.ceil(nextPayload.length / 24);
-            const timer = setInterval(() => {
-              const end = Math.min(offset + chunkSize,nextPayload.length);
-              res.write(nextPayload.subarray(offset,end));
-              offset = end;
-              if (offset === nextPayload.length) res.end();
-            },220);
-            res.once('close',()=>clearInterval(timer));
+            sendBody();
           }
           return;
         }

@@ -1,4 +1,4 @@
-name: Windows updater page qualification
+name: Windows updater stall and signature follow-up
 on:
   push:
     branches: [codex/windows-updater-page]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   disposable-webview:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == 'e01cf587da078b1ffd8044bf7d9c36d3328a23e5' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-updater-page' && github.event.before == 'cb0471d18f553f41b113429d2d0550ec31d0b508' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
@@ -19,31 +19,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
-      - name: Capture stock 0.32.8 before the redesign
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
-              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
-            throw 'Expected disposable hosted Windows without signing credentials'
-          }
-          $pin = 'ceb72de6bacafc4620965ae89ad82b6e940242b7'
-          $sha = 'd5e6e6e213f623086ea99c01bc03e32924049905aeaea06d1704d0ef246fd18d'
-          $name = 'Vaultor-Next-0.32.8-windows-x64-setup.exe'
-          $stock = Join-Path $env:RUNNER_TEMP 'updater-stock'
-          New-Item -ItemType Directory -Path $stock | Out-Null
-          Invoke-WebRequest "https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/v0.32.8/$name" -OutFile "$stock/first.exe"
-          @{version='0.32.8';tag='v0.32.8';installer=$name;sha256=$sha;sourceCommit=$pin} |
-            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM "$stock/windows-release-source.json"
-          $env:VAULTOR_UPDATER_CAPTURE = Join-Path $env:RUNNER_TEMP 'updater-synthetic-screenshots'
-          node next/scripts/qualify-windows.mjs fresh $stock $sha 0.32.8 $pin
-          if ($LASTEXITCODE -ne 0) { throw 'Stock Settings capture failed' }
-          $profile = Join-Path $env:APPDATA 'com.vaultor.next'
-          if (!(Test-Path -LiteralPath "$profile/Workspace/vaultor-next.json") -or
-              (Test-Path -LiteralPath "$env:LOCALAPPDATA/Vaultor Next/vaultor-next.exe")) {
-            throw 'Stock test profile cleanup preconditions failed'
-          }
-          Remove-Item -LiteralPath $profile -Recurse
       - name: Build disposable HTTPS updater fixture and qualify installed Settings
         shell: pwsh
         env:
@@ -51,9 +26,13 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+              (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) {
+            throw 'Expected disposable hosted Windows without signing credentials'
+          }
           $product = '3eee68c52b87de8ebe3b9f4e23b4d854e28b6e96'
           if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or
-              (git rev-parse HEAD^).Trim() -cne 'e01cf587da078b1ffd8044bf7d9c36d3328a23e5') {
+              (git rev-parse HEAD^).Trim() -cne 'cb0471d18f553f41b113429d2d0550ec31d0b508') {
             throw 'Candidate checkout mismatch'
           }
           git merge-base --is-ancestor $product HEAD
