@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-14. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-16. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1728,3 +1728,7 @@ Android Next recognizes its dedicated channel manifest on the Android release co
 ### Android Next ARM64 candidate qualification
 
 The Android-only release build option assembles version 0.2.0, versionCode 42 and requires the canonical Android release manifest. The 40/41 disposable updater fixtures retain their existing configuration. The isolated ARM64 job builds an unsigned APK in a container without runner credentials and verifies package, API level, ABI, version, alignment and digest without uploading the APK. Android Help and feature availability are unchanged.
+
+### 2026-12-16 — Android Next 0.2.2 editor candidate
+
+Android retains a cleared title in the active field through save replies while continuing to save the note body. Publication still requires a nonempty stored title, so Library and reopening can display the existing Untitled note fallback. Literal titles and the shared schema retain their existing behavior. Motion uses a single incoming editor, and the app observes Android’s animation scale while open. Theme colors change together for contrast. Android Help topics and feature availability are unchanged. The isolated Android job checks intermediate scene positions, the two reduced-motion settings, and stale title replies before protected ARM64 staging.

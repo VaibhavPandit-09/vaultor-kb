@@ -128,9 +128,12 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          class='com.vaultor.next.UiRedesignR0R4Test#focusedClearedTitleStaysBlankAndBackReturnsToLibrary,com.vaultor.next.UiRedesignR0R4Test#saveFallbackNeverRefillsTheClearedEditorTitle,com.vaultor.next.UiRedesignR0R4Test#r0_01_theme_persistence_and_oled_true_black_pixels'
+          class='com.vaultor.next.UiRedesignR0R4Test#focusedClearedTitleStaysBlankAndBackReturnsToLibrary,com.vaultor.next.UiRedesignR0R4Test#saveFallbackNeverRefillsTheClearedEditorTitle,com.vaultor.next.UiRedesignR0R4Test#editorAndTabScenesMoveAndSnapThroughTheInstalledApp,com.vaultor.next.UiRedesignR0R4Test#r0_01_theme_persistence_and_oled_true_black_pixels'
+          tests=0
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 \
-            "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
+            "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest || tests=$?
+          adb logcat -d -s 'VaultorMotionQA:I' '*:S' | tee qualification/motion-coordinates.txt
+          test "$tests" -eq 0
           python3 - <<'PYTHON'
           from pathlib import Path
           from xml.etree import ElementTree
@@ -138,11 +141,15 @@ jobs:
           cases = [case for report in reports for case in ElementTree.parse(report).iter("testcase")]
           expected = {
               ("com.vaultor.next.UiRedesignR0R4Test", "focusedClearedTitleStaysBlankAndBackReturnsToLibrary"),
+              ("com.vaultor.next.UiRedesignR0R4Test", "editorAndTabScenesMoveAndSnapThroughTheInstalledApp"),
               ("com.vaultor.next.UiRedesignR0R4Test", "saveFallbackNeverRefillsTheClearedEditorTitle"),
               ("com.vaultor.next.UiRedesignR0R4Test", "r0_01_theme_persistence_and_oled_true_black_pixels"),
           }
           assert len(cases) == len(expected)
           assert {(case.get("classname"), case.get("name")) for case in cases} == expected
           assert not any(case.find(result) is not None for case in cases for result in ("skipped", "error", "failure"))
-          print("PASS Android cleared title, save replies, Back, tabs and OLED preference")
+          motion = Path("qualification/motion-coordinates.txt").read_text()
+          assert motion.count("moving=true coordinate_px=") == 4
+          assert motion.count("moving=false coordinate_px=") == 4
+          print("PASS Android title and stale save replies, scene motion and animation-off, and OLED preference")
           PYTHON

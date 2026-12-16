@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.view.PixelCopy
 import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -331,12 +334,134 @@ class UiRedesignR0R4Test {
     }
 
     @Test
+    fun editorAndTabScenesMoveAndSnapThroughTheInstalledApp() {
+        val prefs = VaultorPreferences(context)
+        val overrideBefore = prefs.reducedMotionOverride
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shell(command: String): String =
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
+                .bufferedReader().use { it.readText().trim() }
+        val scaleBefore = shell("settings get global animator_duration_scale")
+        val sourceTitle = "Motion source"
+        val targetTitle = "Motion destination"
+        val source = LocalWorkspaceGateway(File(context.filesDir, "workspaces")).let { gateway ->
+            try {
+                gateway.openWorkspace(gateway.listLocalWorkspaces().first())
+                val target = gateway.createNote(targetTitle, null)
+                val note = gateway.createNote(sourceTitle, null)
+                val link = JSONObject().put("type", "resourceLink").put("attrs", JSONObject()
+                    .put("resourceId", target.id).put("label", "Switch to destination").put("type", "note"))
+                val doc = JSONObject().put("type", "doc").put("content", JSONArray().put(
+                    JSONObject().put("type", "paragraph").put("content", JSONArray().put(link)),
+                ))
+                assertTrue(gateway.saveNote(note.id, note.revision, UUID.randomUUID().toString(),
+                    1L, UUID.randomUUID().toString(), sourceTitle, doc) is SaveOutcome.Saved)
+                note
+            } finally {
+                gateway.close()
+            }
+        }
+        fun frameBounds(matcher: SemanticsMatcher) =
+            composeRule.onNode(matcher).fetchSemanticsNode().boundsInRoot
+        fun waitForScene(matcher: SemanticsMatcher) {
+            composeRule.waitUntil(10_000) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodes(matcher).fetchSemanticsNodes().size == 1
+            }
+        }
+        fun sample(
+            journey: String, matcher: SemanticsMatcher, moving: Boolean, vertical: Boolean = false,
+        ) {
+            waitForScene(matcher)
+            fun coordinate() = frameBounds(matcher).let { if (vertical) it.top else it.left }
+            val first = coordinate()
+            composeRule.mainClock.advanceTimeBy(32)
+            val intermediate = coordinate()
+            composeRule.mainClock.advanceTimeBy(256)
+            val settled = coordinate()
+            Log.i("VaultorMotionQA", "$journey moving=$moving coordinate_px=$first,$intermediate,$settled")
+            if (moving) {
+                assertTrue("No visible initial displacement for $journey", kotlin.math.abs(first - settled) > 2f)
+                assertTrue("No intermediate rendered position for $journey",
+                    intermediate > minOf(first, settled) + 0.5f &&
+                    intermediate < maxOf(first, settled) - 0.5f)
+            } else {
+                assertEquals("Unexpected displacement for $journey", settled, first, 0.5f)
+                assertEquals("Unexpected intermediate motion for $journey", settled, intermediate, 0.5f)
+            }
+        }
+        try {
+            shell("settings put global animator_duration_scale 1")
+            prefs.reducedMotionOverride = false
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val libraryAction = hasTestTag("btn_new_note")
+                val sourceRow = hasText(source.title)
+                val sourceEditor = hasTestTag("note_title") and hasText(sourceTitle)
+                val targetEditor = hasTestTag("note_title") and hasText(targetTitle)
+                val highlights = hasTestTag("root_scene_Highlights")
+                composeRule.waitUntil(10_000) { composeRule.onAllNodes(sourceRow).fetchSemanticsNodes().size == 1 }
+                composeRule.mainClock.autoAdvance = false
+                composeRule.onNode(sourceRow).performClick()
+                sample("open", sourceEditor, moving = true)
+                val clickLink = CountDownLatch(1)
+                composeRule.waitUntil(10_000) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    scenario.onActivity { activity ->
+                        findWebView(activity.window.decorView)?.evaluateJavascript(
+                            "(function(){const link=document.querySelector('.ProseMirror [data-resource-id]');" +
+                                "if(!link)return false;link.click();return true;})()",
+                        ) { if (it == "true") clickLink.countDown() }
+                    }
+                    clickLink.await(100, TimeUnit.MILLISECONDS)
+                }
+                sample("linked-note switch", targetEditor, moving = true)
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                sample("system Back", libraryAction, moving = true)
+                composeRule.onNodeWithText("Highlights").performClick()
+                sample("root tab", highlights, moving = true, vertical = true)
+                composeRule.onNodeWithText("Library").performClick()
+                composeRule.mainClock.advanceTimeBy(288)
+
+                // Flip the real Android setting while this activity and its shell remain mounted.
+                shell("settings put global animator_duration_scale 0")
+                assertEquals(0f, shell("settings get global animator_duration_scale").toFloat(), 0f)
+                composeRule.mainClock.advanceTimeBy(64)
+                composeRule.onNode(sourceRow).performClick()
+                sample("open with Android animations off", sourceEditor, moving = false)
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                sample("Back with Android animations off", libraryAction, moving = false)
+                composeRule.onNodeWithText("Highlights").performClick()
+                sample("tab with Android animations off", highlights, moving = false, vertical = true)
+            }
+            shell("settings put global animator_duration_scale 1")
+            prefs.reducedMotionOverride = true
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val highlights = hasTestTag("root_scene_Highlights")
+                composeRule.mainClock.autoAdvance = true
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText("Highlights").fetchSemanticsNodes().size == 1
+                }
+                composeRule.mainClock.autoAdvance = false
+                composeRule.onNodeWithText("Highlights").performClick()
+                sample("tab with Vaultor Reduce motion", highlights, moving = false, vertical = true)
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+            prefs.reducedMotionOverride = overrideBefore
+            if (scaleBefore == "null") shell("settings delete global animator_duration_scale")
+            else shell("settings put global animator_duration_scale ${scaleBefore.toFloat()}")
+        }
+    }
+
+    @Test
     fun saveFallbackNeverRefillsTheClearedEditorTitle() = runBlocking {
         for (hosted in listOf(false, true)) {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             try {
                 val reply = CompletableDeferred<Unit>()
                 val started = CompletableDeferred<Unit>()
+                val staleReply = CompletableDeferred<Unit>()
+                val staleStarted = CompletableDeferred<Unit>()
                 val writes = CopyOnWriteArrayList<Pair<String, String>>()
                 val coordinator = EditorSaveCoordinator(
                     workspaceId = "ws-test", isHostedWorkspace = hosted, noteId = "note",
@@ -347,6 +472,10 @@ class UiRedesignR0R4Test {
                         if (writes.size == 1) {
                             started.complete(Unit)
                             reply.await()
+                        }
+                        if (writes.size == 3) {
+                            staleStarted.complete(Unit)
+                            staleReply.await()
                         }
                         SaveOutcome.Saved(rev + 1, title.ifBlank { "Untitled note" })
                     },
@@ -363,6 +492,16 @@ class UiRedesignR0R4Test {
                 coordinator.flushAndAwait()
                 assertEquals(listOf("" to "Saved body", "" to "Second body"), writes.toList())
                 assertEquals("", coordinator.state.value.title)
+
+                coordinator.updateDraft(content = JSONObject().put("body", "Body before reply"))
+                val staleFlush = coordinator.requestImmediateFlush()
+                kotlinx.coroutines.withTimeout(5_000) { staleStarted.await() }
+                coordinator.updateDraft(title = "New title", content = JSONObject().put("body", "Body after reply"))
+                staleReply.complete(Unit)
+                kotlinx.coroutines.withTimeout(5_000) { staleFlush.join() }
+                assertEquals("New title", coordinator.state.value.title)
+                coordinator.flushAndAwait()
+                assertEquals("New title" to "Body after reply", writes.last())
 
                 coordinator.updateDraft(title = "Untitled note")
                 coordinator.flushAndAwait()
