@@ -123,6 +123,12 @@ async function tap(expression, stage, button='left') {
     el.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
     const r=el.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
     return el.contains(document.elementFromPoint(x,y))&&{x,y};})()`), stage);
+  if(button==='right'){
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point,button:'none',buttons:0});
+    assert(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(
+      Boolean((${expression})?.contains(document.elementFromPoint(${point.x},${point.y}))))))`),'Right-click target stable after pointer move');
+    console.log('Right-click hit verified '+JSON.stringify(point));
+  }
   await send('Input.dispatchMouseEvent', {type:'mousePressed', ...point, button, buttons:button==='right'?2:1, clickCount:1});
   await send('Input.dispatchMouseEvent', {type:'mouseReleased', ...point, button, buttons:0, clickCount:1});
 }
@@ -164,24 +170,49 @@ try {
     const b=c.getBoundingClientRect();
     return b.width>=8&&t.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));})()`),'Compact type dropdown cue');
   console.log('PASS 900px Library type dropdown cue visible and hit-tested');
+  const failures=[];
+  await evaluate(`window.menuTrace=[];
+    for(const type of ['pointerdown','contextmenu','pointerup'])document.addEventListener(type,event=>{
+      if(event.button!==2)return;
+      const target=event.target;
+      window.menuTrace.push({type,trusted:event.isTrusted,row:target.closest('[data-resource-id]')?.dataset.resourceId,
+        label:target.closest('button')?.getAttribute('aria-label'),tag:target.tagName});
+    },true)`);
+  const expectedRow=await evaluate(`(${row}).dataset.rowOpen`);
+  const right=()=>tap(row,'Right-click file row','right');
   const entries=[
-    {name:'three-dot',source:more,open:()=>tap(more,'Open file row Actions')},
-    {name:'right-click',source:row,open:()=>tap(row,'Right-click file row','right')},
+    {name:'right-click baseline',source:row,open:right,context:true},
+    {name:'three-dot',source:more,open:()=>tap(more,'Open file row Actions'),preview:true},
+    {name:'right-click after preview',source:row,open:right,context:true,preview:true},
   ];
   let expected;
   for(const entry of entries){
+   try {
+    await evaluate('window.menuTrace.length=0');
     await entry.open();
-    const actions=await eventually(()=>evaluate(`(()=>{const m=${menu};return m?.contains(document.activeElement)&&
-      [...m.querySelectorAll('[role=menuitem]')].map(a=>a.textContent.trim());})()`),entry.name+' menu actions');
-    assert(actions.includes('Open file'));
-    assert(actions.includes('Open external copy'));
-    assert(!actions.includes('Open note'));
+    if(entry.context){
+      const events=await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(window.menuTrace)))`);
+      console.log(entry.name+' events '+JSON.stringify(events));
+      assert(events.some(event=>event.type==='contextmenu'&&event.trusted&&event.row===expectedRow),
+        entry.name+' must deliver a trusted contextmenu event to the intended row');
+    }
+    await eventually(()=>evaluate(`Boolean((${menu})?.getClientRects().length)`),entry.name+' visible menu');
+    console.log('PASS '+entry.name+' menu visible');
+    const actions=await evaluate(`[...(${menu}).querySelectorAll('[role=menuitem]')].map(a=>a.textContent.trim())`);
+    console.log(entry.name+' labels '+JSON.stringify(actions));
+    assert(actions.includes('Open file')&&actions.includes('Open external copy')&&!actions.includes('Open note'));
     if(expected)assert.deepEqual(actions,expected);
     expected=actions;
-    console.log('PASS '+entry.name+' actions: '+JSON.stringify(actions));
+    try {
+      await eventually(()=>evaluate(`(${menu})?.contains(document.activeElement)`),entry.name+' focus inside menu');
+      console.log('PASS '+entry.name+' initial focus');
+    } finally {
+      console.log(entry.name+' active '+JSON.stringify(await evaluate("document.activeElement?.outerHTML.slice(0,220)")));
+    }
     await key('Escape',27);
     await eventually(()=>evaluate(`!(${menu})&&${active(entry.source)}`),entry.name+' Escape restores trigger');
     console.log('PASS '+entry.name+' Escape focus return');
+    if(!entry.preview)continue;
     await entry.open();
     await tap(control('Open file'),'Choose Open file through '+entry.name);
     await eventually(()=>evaluate(`(()=>{const close=${closePreview};return Boolean(close?.getClientRects().length&&
@@ -189,8 +220,17 @@ try {
       'Vaultor shows the imported file preview via '+entry.name);
     console.log('PASS '+entry.name+' action opened the imported file inside Vaultor');
     await tap(closePreview,'Close Vaultor file preview');
-    await eventually(()=>evaluate(`!(${closePreview})`),'Preview closed');
+    await eventually(()=>evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(
+      !(${closePreview})&&${active(entry.source)}&&Boolean((${row})?.getClientRects().length))))`),
+      entry.name+' preview closed and Library trigger focused after render');
+    console.log('PASS '+entry.name+' preview returned focus');
+   } catch(error){
+    failures.push({stage:entry.name,error:String(error)});
+    console.error(JSON.stringify(failures.at(-1)));
+    if(await evaluate(`Boolean(${menu})`))await key('Escape',27);
+   }
   }
+  assert.deepEqual(failures,[]);
   console.log(JSON.stringify({sourceCommit,installerSha256,matchingActions:expected,threeDot:true,rightClick:true,
     inAppPreviewBoth:true,escapeRestoredBoth:true,compactDropdownVisible:true}));
 } finally {

@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   fixture:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-library-menus-qualification' && github.event.before == 'b3b33ebc3e59857f88d5fc5ef7d11425fa76dc58' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-library-menus-qualification' && github.event.before == '1685d0f52172d52b3b1c4018c052db6721916433' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 50
     steps:
