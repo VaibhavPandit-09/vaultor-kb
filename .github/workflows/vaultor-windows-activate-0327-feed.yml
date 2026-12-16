@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'd6752f1e2852a1a06bd6f042971e6989e8dd2149' &&
+      github.event.before == 'dfce013a20a222d5b62392785b5fd1537a198995' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -27,7 +27,7 @@ jobs:
       - name: Verify public assets before enabling stock update discovery
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, urllib.error, urllib.request
+          import hashlib, json, os, pathlib, re, urllib.error, urllib.request
 
           repo = 'VaibhavPandit-09/vaultor-kb'
           source = 'e47bf66dab085f3b5e2fb9ab9a9ac6ab95b3bcf4'
@@ -48,9 +48,30 @@ jobs:
           require(not any(os.environ.get(name) for name in
               ('GH_TOKEN','GITHUB_TOKEN','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy')),
               'Public verification requires an ordinary hosted connection without job credentials or proxy override')
+          def log_identity_status(response):
+              fields = {'status': response.code}
+              patterns = {
+                  'x-ratelimit-limit': r'[0-9]{1,20}',
+                  'x-ratelimit-remaining': r'[0-9]{1,20}',
+                  'x-ratelimit-used': r'[0-9]{1,20}',
+                  'x-ratelimit-reset': r'[0-9]{1,20}',
+                  'x-ratelimit-resource': r'[a-z_]{1,32}',
+                  'retry-after': r'(?:[0-9]{1,20}|[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9:]{8} GMT)',
+                  'x-github-request-id': r'[0-9A-Fa-f:]{1,100}',
+              }
+              for key, pattern in patterns.items():
+                  value = response.headers.get(key, '')
+                  if re.fullmatch(pattern, value):
+                      fields[key] = value
+              print(json.dumps(fields), flush=True)
+
           try:
-              get('https://api.github.com/user')
+              with urllib.request.urlopen(urllib.request.Request(
+                      'https://api.github.com/user',
+                      headers={'User-Agent':'Vaultor-public-update-verification'}), timeout=30) as response:
+                  log_identity_status(response)
           except urllib.error.HTTPError as error:
+              log_identity_status(error)
               require(error.code == 401, 'Anonymous identity check did not receive HTTP 401')
           else:
               raise SystemExit('GitHub request unexpectedly authenticated')
