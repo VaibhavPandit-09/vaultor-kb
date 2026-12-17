@@ -89,7 +89,7 @@ jobs:
           yes | sdkmanager --licenses > qualification/sdk-licenses.txt
           set -o pipefail
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android --target aarch64-linux-android
       - name: Build editor and x86_64 JNI
         run: |
           npm ci --prefix mobile --no-audit --no-fund
@@ -99,6 +99,23 @@ jobs:
           export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
           cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release 2>&1 | tee qualification/jni-build.txt
           install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
+      - name: Build and check unsigned ARM64 release candidate
+        run: |
+          ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android35-clang"
+          export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+          export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
+          cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target aarch64-linux-android --release
+          install -D next/vaultor-android-jni/target/aarch64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/arm64-v8a/libvaultor_android.so
+          feed=https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json
+          mobile/android/gradlew -p android-next --no-daemon -PabiFilters=arm64-v8a -PvaultorAndroidRelease=true \
+            "-PvaultorTestUpdateManifest=$feed" :app:assembleRelease
+          mkdir -m 700 "$RUNNER_TEMP/appearance-candidate"
+          install -m 600 android-next/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/appearance-candidate/unsigned.apk"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/appearance-candidate/source-sha.txt"
+          sha256sum "$RUNNER_TEMP/appearance-candidate/unsigned.apk" | cut -d ' ' -f 1 > "$RUNNER_TEMP/appearance-candidate/unsigned-sha256.txt"
+          bash android-next/scripts/check-public-android-candidate.sh "$RUNNER_TEMP/appearance-candidate" "$GITHUB_SHA" \
+            "$(cat "$RUNNER_TEMP/appearance-candidate/unsigned-sha256.txt")"
       - name: Compile application and instrumentation
         run: |
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee qualification/gradle-build.txt
@@ -128,17 +145,46 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          class='com.vaultor.next.UiRedesignR0R4Test#appAccentPersistsAcrossThemesAndActivityRelaunch,com.vaultor.next.UiRedesignR0R4Test#appAccentPresetsMeetTextContrastWithoutChangingBaseTheme'
+          adb shell getprop ro.product.cpu.abilist | grep -F arm64-v8a
+          adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
+          scratch=$(mktemp -d)
+          trap 'kill "$emulator_pid" 2>/dev/null || true; rm -rf "$scratch" "$RUNNER_TEMP/appearance-candidate"' EXIT
+          curl --disable --fail --silent --location --max-time 150 \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.2/vaultor-android-next.apk \
+            -o "$scratch/stock.apk"
+          printf 'b903c7ed434cf2d228eba45a71e3d506b8a7d270bb5f3fa4339f1e459b2f2ed6  %s\n' "$scratch/stock.apk" | sha256sum -c
+          tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$scratch/stock.apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d'
+          export APPEARANCE_TEST_PASSWORD
+          APPEARANCE_TEST_PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -keystore "$scratch/test.p12" -storetype PKCS12 -storepass:env APPEARANCE_TEST_PASSWORD \
+            -alias test -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Disposable Appearance Qualification'
+          "$tools/apksigner" sign --ks "$scratch/test.p12" --ks-pass env:APPEARANCE_TEST_PASSWORD --out "$scratch/code44.apk" "$scratch/stock.apk"
+          "$tools/apksigner" sign --ks "$scratch/test.p12" --ks-pass env:APPEARANCE_TEST_PASSWORD --out "$scratch/code46.apk" "$RUNNER_TEMP/appearance-candidate/unsigned.apk"
+          unset APPEARANCE_TEST_PASSWORD
+          python3 .github/qualification/android-appearance-upgrade.py "$scratch/code44.apk" "$scratch/code46.apk"
+          adb uninstall com.vaultor.app.next
+          test_class=com.vaultor.next.UiRedesignR0R4Test
+          class="$test_class#appAccentPersistsAcrossThemesAndActivityRelaunch,$test_class#appAccentPresetsMeetTextContrastWithoutChangingBaseTheme"
+          class+=",$test_class#themeArrivalRendersAndSnapsUnderBothMotionSettings,$test_class#semanticHapticRespectsAppSystemAndViewGates"
+          class+=",$test_class#editorAndTabScenesMoveAndSnapThroughTheInstalledApp"
           mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 \
             "-Pandroid.testInstrumentationRunnerArguments.class=$class" :app:connectedDebugAndroidTest
+          adb logcat -d -s 'VaultorMotionQA:I' '*:S'
           python3 - <<'PYTHON'
           from pathlib import Path
           from xml.etree import ElementTree
           reports = Path("android-next/app/build/outputs/androidTest-results").rglob("TEST-*.xml")
           cases = [case for report in reports for case in ElementTree.parse(report).iter("testcase")]
-          expected = {"appAccentPersistsAcrossThemesAndActivityRelaunch", "appAccentPresetsMeetTextContrastWithoutChangingBaseTheme"}
+          expected = {
+              "appAccentPersistsAcrossThemesAndActivityRelaunch",
+              "appAccentPresetsMeetTextContrastWithoutChangingBaseTheme",
+              "themeArrivalRendersAndSnapsUnderBothMotionSettings",
+              "semanticHapticRespectsAppSystemAndViewGates",
+              "editorAndTabScenesMoveAndSnapThroughTheInstalledApp",
+          }
           assert len(cases) == len(expected)
           assert {case.get("name") for case in cases} == expected
           assert not any(case.find(result) is not None for case in cases for result in ("skipped", "error", "failure"))
-          print("PASS Android accent appearance, older profiles, activity relaunch, editor preferences, and contrast")
+          print("PASS Android Appearance and navigation qualification")
           PYTHON

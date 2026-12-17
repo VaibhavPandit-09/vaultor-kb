@@ -1,5 +1,7 @@
 package com.vaultor.next.ui.theme
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -10,8 +12,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.vaultor.next.ui.components.VaultorMotionConfig
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -260,13 +266,41 @@ object VaultorTokens {
     val twoPaneBreakpoint = 840.dp
 }
 
+// Keep foregrounds and semantic colors on the destination palette throughout the transition.
+internal fun arrivalSurfaces(colors: VaultorSemanticColors, progress: Float): VaultorSemanticColors {
+    val amount = (1f - progress) * if (colors.isDark) 0.05f else 0.18f
+    if (amount == 0f) return colors
+    fun brighten(color: Color): Color = Color(
+        red = color.red + (1f - color.red) * amount,
+        green = color.green + (1f - color.green) * amount,
+        blue = color.blue + (1f - color.blue) * amount,
+    )
+    return colors.copy(
+        canvas = brighten(colors.canvas),
+        contentSurface = brighten(colors.contentSurface),
+        subtleSurface = brighten(colors.subtleSurface),
+        overlaySurface = brighten(colors.overlaySurface),
+    )
+}
+
 @Composable
 fun VaultorTheme(
     mode: ThemeMode,
     accent: AppAccent = AppAccent.Blue,
+    motion: VaultorMotionConfig,
     content: @Composable () -> Unit,
 ) {
-    val semantic = semanticColors(mode, accent)
+    val previousMode = remember { mutableStateOf(mode) }
+    val arrival = remember(mode) {
+        Animatable(if (mode == previousMode.value || motion.reducedMotion) 1f else 0f)
+    }
+    LaunchedEffect(arrival, motion.reducedMotion) {
+        previousMode.value = mode
+        if (motion.reducedMotion) arrival.snapTo(1f)
+        else if (arrival.value < 1f) arrival.animateTo(1f, tween(180, easing = motion.standardEasing))
+    }
+    val target = semanticColors(mode, accent)
+    val semantic = if (motion.reducedMotion) target else arrivalSurfaces(target, arrival.value)
     val colors = when (mode) {
         ThemeMode.Light -> buildLightColorScheme(semantic)
         ThemeMode.Dark, ThemeMode.OLED -> buildDarkColorScheme(semantic)

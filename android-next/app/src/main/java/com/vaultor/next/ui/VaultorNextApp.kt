@@ -110,7 +110,7 @@ import com.vaultor.next.ui.components.StatusTone
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSheet
 import com.vaultor.next.ui.components.sceneArrival
-import com.vaultor.next.ui.components.rememberVaultorMotionConfig
+import com.vaultor.next.ui.components.VaultorMotionConfig
 import com.vaultor.next.ui.screens.ActivityScreen
 import com.vaultor.next.ui.screens.BackupExportScreen
 import com.vaultor.next.ui.screens.ColorMeaningsScreen
@@ -175,6 +175,9 @@ fun VaultorNextApp(
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
     appAccent: AppAccent,
+    motionConfig: VaultorMotionConfig,
+    reducedMotionOverride: Boolean,
+    onReducedMotionToggle: (Boolean) -> Unit,
     onAppAccentChange: (AppAccent) -> Unit,
     legacyExportStatus: String? = null,
     onExportLegacyBackup: () -> Unit = {},
@@ -213,8 +216,6 @@ fun VaultorNextApp(
     val activityStore = remember { ActivityLogStore(context) }
     val linkedStore = remember { LinkedMarkdownStore(context) }
 
-    var reducedMotionOverride by remember { mutableStateOf(prefs.reducedMotionOverride) }
-    val motionConfig = rememberVaultorMotionConfig(reducedMotionOverride)
     var hapticsEnabled by remember { mutableStateOf(prefs.hapticsEnabled) }
     var writingLiveEnabled by remember { mutableStateOf(prefs.writingLiveEnabled) }
     var writingMode by remember { mutableStateOf(prefs.writingMode) }
@@ -1325,10 +1326,7 @@ fun VaultorNextApp(
                                                     haptics.appHapticsEnabled = enabled
                                                 },
                                                 reducedMotionOverride = reducedMotionOverride,
-                                                onReducedMotionToggle = { enabled ->
-                                                    reducedMotionOverride = enabled
-                                                    prefs.reducedMotionOverride = enabled
-                                                },
+                                                onReducedMotionToggle = onReducedMotionToggle,
                                                 writingLiveEnabled = writingLiveEnabled,
                                                 writingModeLabel = when (writingMode) {
                                                     "spellingOnly" -> "Spelling"
