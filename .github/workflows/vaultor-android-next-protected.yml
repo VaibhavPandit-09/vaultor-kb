@@ -50,28 +50,29 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF_TYPE" = branch
           test "$GITHUB_REF" = refs/heads/release/android-next
-          expected_source='2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805'
-          expected_digest='b91515d943a26bbed48ae13055cc611f195943670de6b24f68cf1d58fe288988'
-          approved_draft='484789171'
-          approved_notes='89ca1dcd33da9fc0d5731715ab4fe4c2a196b3bbde987d058520bac16cca67fe'
+          expected_source='5b1c0caed7d4c8c5e169ff9e3f94e683d2513e81'
+          expected_digest='17d8a17bdf7c555d03a3bb3b7ac3263e9179e1fe2eaea2434e8fa644925d13ee'
+          approved_draft='485916939'
+          approved_notes='8d5e1444e2fb0fb327c9722f71b622ab99ec91b7343270716e0d7fe7125e070c'
           [[ "$approved_draft" =~ ^[1-9][0-9]*$ && "$approved_notes" =~ ^[a-f0-9]{64}$ ]]
-          run_id='49486986013'
-          job_id='152344029322'
+          run_id='49986350352'
+          job_id='154079227555'
           [[ "$expected_source" =~ ^[a-f0-9]{40}$ && "$expected_digest" =~ ^[a-f0-9]{64}$ ]]
           test "$INPUT_SOURCE" = "$expected_source"
           test "$INPUT_DIGEST" = "$expected_digest"
           api="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$api/actions/workflows/452317233" --jq .state)" = disabled_manually
           gh api "$api/actions/runs/$run_id" |
-            jq -e --arg source "1173ad05fe60b9d2385776663b16b16c4681bce6" '
-              .event == "push" and .head_branch == "codex/android-arm64-release-qa"
-              and .head_sha == $source and .path == ".github/workflows/android-arm64-release-qa.yml"
+            jq -e --arg source "5b1c0caed7d4c8c5e169ff9e3f94e683d2513e81" '
+              .event == "push" and .head_branch == "codex/android-accent-presets"
+              and .head_sha == $source and .path == ".github/workflows/android-accent-presets.yml"
               and .status == "completed" and .conclusion == "success"
             ' >/dev/null
           gh api "$api/actions/jobs/$job_id" |
             jq -e --argjson run "$run_id" '
               .run_id == $run and .name == "qualify" and .conclusion == "success"
-              and any(.steps[]; .name == "Build and verify exact ARM64 candidate without signing" and .conclusion == "success")
+              and any(.steps[]; .name == "Build and check unsigned ARM64 release candidate" and .conclusion == "success")
+              and any(.steps[]; .name == "Run focused Android tests on an ephemeral emulator" and .conclusion == "success")
             ' >/dev/null
           # Avoid GitHub implicitly creating an unprotected environment on job evaluation.
           environment="$api/environments/Vaultor_Android_Release"
@@ -92,14 +93,6 @@ jobs:
           gh api "$api/actions/runs/49769461212" |
             jq -e '.head_sha == "615ec76d2a04a4916ddfe03f5f3d296d069410bd"
               and .head_branch == "codex/android-arm64-release-qa" and .conclusion == "success"' >/dev/null
-          gh api "$api/actions/runs/49797729217" |
-            jq -e '.head_sha == "2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805"
-              and .event == "push" and .head_branch == "codex/android-editor-title-motion"
-              and .path == ".github/workflows/android-editor-title-motion.yml"
-              and .status == "completed" and .conclusion == "success"' >/dev/null
-          gh api "$api/actions/jobs/153421505444" |
-            jq -e '.run_id == 49797729217 and .name == "qualify" and .conclusion == "success"
-              and any(.steps[]; .name == "Run focused Android tests on an ephemeral emulator" and .conclusion == "success")' >/dev/null
           test "$(gh api "$api/releases/latest" --jq .tag_name)" = v0.32.9
           curl_status() {
             curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
@@ -282,7 +275,7 @@ jobs:
           [[ "$APPROVED_DRAFT_ID" =~ ^[1-9][0-9]*$ && "$APPROVED_NOTES_SHA256" =~ ^[a-f0-9]{64}$ ]]
           draft=$(gh api "repos/VaibhavPandit-09/vaultor-kb/releases/$APPROVED_DRAFT_ID")
           jq -e --argjson id "$APPROVED_DRAFT_ID" --arg source "$SOURCE_SHA" '
-            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.2"
+            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.4"
             and .target_commitish==$source and (.assets|length)==0
           ' <<<"$draft" >/dev/null
           notes=$(jq -jr '.body // ""' <<<"$draft" | sha256sum)
@@ -346,182 +339,87 @@ jobs:
           WRAPPER
           bash -n "$wrapper"
           bash "$wrapper" "$SOURCE_SHA" "$RUNNER_TEMP/signing-input"
-      - name: Prepare the same disposable and signed title smoke
+      - name: Prepare the reviewed Appearance upgrade smoke
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           umask 077
-          cat > "$RUNNER_TEMP/android-title-upgrade.py" <<'JOURNEY'
-          """A stock-shaped install-over and title/body keyboard journey against disposable data."""
-          import os
+          cat > "$RUNNER_TEMP/android-appearance-upgrade.py" <<'JOURNEY'
+          """Stock build 44 to the exact same-signer Appearance build 46."""
           import re
           import subprocess
           import sys
           import time
           import xml.etree.ElementTree as ET
-          from pathlib import Path
 
           PACKAGE = "com.vaultor.app.next"
-          ACTIVITY = PACKAGE + "/com.vaultor.next.ui.MainActivity"
-          XML = "/sdcard/vaultor-title-qa.xml"
-          TITLE = "Keyboard fixture"
-          BODY = "Body survives a blank title"
-
-
-          class EmulatorExited(RuntimeError):
-              pass
-
-
-          def assert_emulator_alive():
-              pid = int(os.environ["VAULTOR_IME_EMULATOR_PID"])
-              try:
-                  os.kill(pid, 0)
-                  if Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] == "Z":
-                      raise ProcessLookupError(pid)
-              except (ProcessLookupError, FileNotFoundError) as failure:
-                  raise EmulatorExited(f"Android emulator process {pid} exited during qualification") from failure
+          ACTIVITY = f"{PACKAGE}/com.vaultor.next.ui.MainActivity"
+          XML = "/sdcard/appearance-qualification.xml"
 
 
           def adb(*args, timeout=30):
-              assert_emulator_alive()
-              result = subprocess.run(["adb", "-s", "emulator-5554", *args],
-                                      text=True, capture_output=True, timeout=timeout)
-              if result.returncode != 0:
-                  print(f"ADB {args[:3]} exited {result.returncode}: {result.stderr.strip()[:500]}",
-                        file=sys.stderr, flush=True)
-                  assert_emulator_alive()
-                  result.check_returncode()
-              return result.stdout
+              return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
 
 
-          def nodes():
-              adb("shell", "uiautomator", "dump", XML)
-              return [n for n in ET.fromstring(adb("shell", "cat", XML)).iter("node")
-                      if n.get("package") == PACKAGE]
-
-
-          def wait(label, predicate, limit=75):
-              deadline = time.monotonic() + limit
-              last = []
+          def wait(label, predicate):
+              deadline = time.monotonic() + 75
+              labels = []
               while time.monotonic() < deadline:
                   try:
-                      last = nodes()
-                      match = next((n for n in last if predicate(n)), None)
+                      adb("shell", "uiautomator", "dump", XML)
+                      nodes = [n for n in ET.fromstring(adb("shell", "cat", XML)).iter("node") if n.get("package") == PACKAGE]
+                      labels = [(n.get("text"), n.get("content-desc")) for n in nodes]
+                      match = next((n for n in nodes if predicate(n)), None)
                       if match is not None:
                           return match
                   except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                       pass
                   time.sleep(.5)
-              safe = [(n.get("class"), n.get("text"), n.get("focused")) for n in last
-                      if n.get("class") in ("android.widget.EditText", "android.webkit.WebView")]
-              raise AssertionError(f"{label}: editor nodes={safe}")
+              raise AssertionError(f"Expected {label}; disposable fixture UI: {labels}")
 
 
-          def tap(n, near_top=False):
-              x, y, r, b = map(int, re.findall(r"\d+", n.get("bounds", "")))
-              adb("shell", "input", "tap", str(x + (min(32, (r-x)//2) if near_top else (r-x)//2)),
-                  str(y + (min(34, (b-y)//2) if near_top else (b-y)//2)))
+          def tap(node):
+              left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+              adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
-          def title(n):
-              return n.get("class") == "android.widget.EditText"
-
-
-          def text_contains(value):
-              return lambda n: value in n.get("text", "") or value in n.get("content-desc", "")
-
-
-          def ime_ready(phase):
-              deadline = time.monotonic() + 35
-              while time.monotonic() < deadline:
-                  try:
-                      if adb("get-state", timeout=4).strip() != "device":
-                          time.sleep(.5)
-                          continue
-                      state = adb("shell", "dumpsys", "-t", "5", "input_method", timeout=8)
-                      if re.search(r"\bmInputShown=true\b", state) and PACKAGE in state:
-                          print(f"IME visible for {phase}", flush=True)
-                          return
-                  except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as failure:
-                      if isinstance(failure, subprocess.TimeoutExpired):
-                          print(f"ADB readiness probe timed out for {phase}", file=sys.stderr, flush=True)
-                      assert_emulator_alive()
-                  time.sleep(.5)
-              raise AssertionError(f"IME never became visible for {phase} within 35 seconds")
-
-          def focus_title(value):
-              wait("WebView ready", lambda n: n.get("class") == "android.webkit.WebView")
-              tap(wait("visible editable title", lambda n: title(n) and n.get("text") == value))
-              wait("title focus", lambda n: title(n) and n.get("focused") == "true" and n.get("text") == value)
-              ime_ready("title")
-
-
-          def clear_short_title(value):
-              adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-              adb("shell", "input", "keyevent", *["KEYCODE_DEL"] * len(value))
+          def installed(code):
+              assert re.search(rf"(?m)^\s*versionCode={code}\b", adb("shell", "dumpsys", "package", PACKAGE))
 
 
           def open_library():
               adb("shell", "am", "force-stop", PACKAGE)
               adb("shell", "am", "start", "-W", "-n", ACTIVITY, timeout=75)
-              wait("Library ready", lambda n: n.get("content-desc") == "Library options")
+              wait("Library", lambda n: n.get("content-desc") == "Library options")
 
 
-          def install(path, code, replace=False):
-              args = ["install", "--no-incremental"] + (["-r"] if replace else [])
-              assert "Success" in adb(*args, path, timeout=140)
-              assert re.search(rf"(?m)^\s*versionCode={code}\b", adb("shell", "dumpsys", "package", PACKAGE))
-              print(f"Installed code {code}", flush=True)
-
-
-          mode = sys.argv[1]
-          assert mode in ("disposable", "upgrade")
-          stock_code = 43 if mode == "upgrade" else 44
-          adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
-          adb("shell", "svc", "wifi", "disable")
-          adb("shell", "svc", "data", "disable")
-          assert adb("shell", "settings", "get", "global", "airplane_mode_on").strip() == "1"
-          assert re.search(rf"(?m)^\s*versionCode={stock_code}\b", adb("shell", "dumpsys", "package", PACKAGE))
+          assert "Success" in adb("install", "--no-incremental", sys.argv[1], timeout=140)
+          installed(44)
           open_library()
           tap(wait("New note", lambda n: n.get("content-desc") == "New note"))
-          focus_title("Note 1")
-          clear_short_title("Note 1")
-          adb("shell", "input", "text", TITLE.replace(" ", "%s"))
-          wait("typed baseline title", lambda n: title(n) and n.get("text") == TITLE)
-          wait("baseline saved", text_contains("Saved on device"))
+          wait("persisted new note", lambda n: n.get("text") == "Saved on this device")
           open_library()
-          wait("baseline note persisted", text_contains(TITLE))
-          if mode == "upgrade":
-              adb("shell", "am", "force-stop", PACKAGE)
-              install(sys.argv[2], 44, replace=True)
-              open_library()
-              print("PASS stock code 43 upgraded in place to exact signed ARM64 code 44", flush=True)
-          tap(wait("upgraded note retained", text_contains(TITLE)))
-          focus_title(TITLE)
-          clear_short_title(TITLE)
-          wait("blank title before autosave", lambda n: title(n) and n.get("focused") == "true" and not n.get("text", "").strip())
-          wait("cleared title autosaved", text_contains("Saved on device"))
-          time.sleep(2)
-          wait("blank title remains focused past autosave", lambda n: title(n) and n.get("focused") == "true" and not n.get("text", "").strip())
-          ime_ready("cleared title after autosave")
-          print("PASS focused title remained blank through autosave", flush=True)
+          wait("stock note in Library", lambda n: n.get("text") == "Note 1")
+          adb("shell", "am", "force-stop", PACKAGE)
+          assert "Success" in adb("install", "--no-incremental", "-r", sys.argv[2], timeout=140)
+          installed(46)
+          open_library()
+          wait("preserved stock note in Library", lambda n: n.get("text") == "Note 1")
+          tap(wait("Settings", lambda n: n.get("text") == "Settings"))
+          wait("Blue selected", lambda n: "Blue selected" in (n.get("content-desc") or ""))
+          print("PASS build 44 → 46 upgrade kept the note and defaulted Appearance to Blue")
 
-          body = wait("editor body available", lambda n: n.get("class") == "android.webkit.WebView")
-          tap(body, near_top=True)
-          wait("title released focus", lambda n: title(n) and n.get("focused") != "true")
-          ime_ready("body")
-          adb("shell", "input", "text", BODY.replace(" ", "%s"))
-          wait("body marker visible", text_contains(BODY))
-          wait("body autosave status", text_contains("Saved on device"))
-          time.sleep(2)
+          tap(wait("Teal option", lambda n: n.get("text") == "Teal"))
+          wait("Teal selected", lambda n: "Teal selected" in (n.get("content-desc") or ""))
+          for theme in ("Light", "Dark", "OLED"):
+              tap(wait(theme + " theme option", lambda n: n.get("text") == theme))
+              wait("Teal retained with " + theme, lambda n: "Teal selected" in (n.get("content-desc") or ""))
+          # Return to Library before relaunch. Assert persisted stock note and accent separately.
+          tap(wait("Library tab", lambda n: n.get("text") == "Library"))
           open_library()
-          tap(wait("Library fallback title", text_contains("Untitled note")))
-          wait("body reopened from storage", text_contains(BODY))
-          wait("reopened fallback title", lambda n: title(n) and n.get("text") == "Untitled note")
-          print("PASS reopened note retained edited body and Untitled note display fallback", flush=True)
-          tap(wait("Editor Back", lambda n: n.get("content-desc") == "Back"))
-          wait("Back returned to Library", lambda n: n.get("content-desc") == "Library options")
-          tap(wait("Highlights tab", lambda n: n.get("text") == "Highlights"))
-          wait("Highlights opened", text_contains("Color meanings"))
+          wait("preserved note after restart", lambda n: n.get("text") == "Note 1")
+          tap(wait("Settings after restart", lambda n: n.get("text") == "Settings"))
+          wait("Teal persisted across restart", lambda n: "Teal selected" in (n.get("content-desc") or ""))
+          print("PASS all three theme options remained available, with Teal persisted after restart")
           JOURNEY
       - name: Qualify and retain the exact unsigned APK
         id: qualify-apk
@@ -530,7 +428,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
-          test "$SOURCE_SHA" = 2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805
+          test "$SOURCE_SHA" = 5b1c0caed7d4c8c5e169ff9e3f94e683d2513e81
           umask 077
           out="$RUNNER_TEMP/signing-input"
           apk="$out/unsigned.apk"
@@ -576,7 +474,6 @@ jobs:
           trap cleanup EXIT
           emulator -avd android-release-smoke -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
           emulator_pid=$!
-          export VAULTOR_IME_EMULATOR_PID="$emulator_pid"
           export ANDROID_SERIAL=emulator-5554
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
@@ -585,25 +482,24 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          baseline="$scratch/stock-0.2.2.apk"
+          curl --disable --proto '=https' --proto-redir '=https' --fail --silent --location --max-time 120 \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.2/vaultor-android-next.apk \
+            -o "$baseline"
+          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = b903c7ed434cf2d228eba45a71e3d506b8a7d270bb5f3fa4339f1e459b2f2ed6
+          "$sdk/apksigner" verify --print-certs "$baseline" | grep -Fx 'Signer #1 certificate SHA-256 digest: 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d'
           export DISPOSABLE_STORE_PASSWORD
           DISPOSABLE_STORE_PASSWORD=$(openssl rand -hex 24)
           keytool -genkeypair -alias disposable -keyalg RSA -keysize 2048 -validity 1 \
             -dname 'CN=Vaultor Disposable ARM64 Qualification' -storetype PKCS12 \
             -keystore "$scratch/key.p12" -storepass:env DISPOSABLE_STORE_PASSWORD
-          "$sdk/apksigner" sign --ks "$scratch/key.p12" --ks-pass env:DISPOSABLE_STORE_PASSWORD \
-            --v4-signing-enabled false --out "$scratch/test.apk" "$apk"
+          for pair in "code44:$baseline" "code46:$apk"; do
+            "$sdk/apksigner" sign --ks "$scratch/key.p12" --ks-pass env:DISPOSABLE_STORE_PASSWORD \
+              --v4-signing-enabled false --out "$scratch/${pair%%:*}.apk" "${pair#*:}"
+          done
           unset DISPOSABLE_STORE_PASSWORD
           rm -f -- "$scratch/key.p12"
-          "$sdk/apksigner" verify "$scratch/test.apk"
-          adb install --no-incremental "$scratch/test.apk"
-          adb shell am start -W -n com.vaultor.app.next/com.vaultor.next.ui.MainActivity
-          timeout 80 bash -c '
-            until adb shell uiautomator dump /sdcard/vaultor-release-ui.xml >/dev/null &&
-              adb shell cat /sdcard/vaultor-release-ui.xml | grep -F "content-desc=\"Library options\"" >/dev/null; do
-              sleep 2
-            done
-          '
-          python3 "$RUNNER_TEMP/android-title-upgrade.py" disposable
+          python3 "$RUNNER_TEMP/android-appearance-upgrade.py" "$scratch/code44.apk" "$scratch/code46.apk"
           adb uninstall com.vaultor.app.next
           bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
           printf 'qualified_unsigned_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
@@ -647,7 +543,7 @@ jobs:
           test "$actual" = "$VAULTOR_ANDROID_SIGNER_SHA256"
           "$sdk/zipalign" -c -P 16 4 "$signer/candidate.apk"
           package=$("$sdk/aapt" dump badging "$signer/candidate.apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='44' versionName='0[.]2[.]2'( |$)" <<< "$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='46' versionName='0[.]2[.]4'( |$)" <<< "$package"
           grep -Fx "sdkVersion:'36'" <<< "$package"
           grep -Fx "native-code: 'arm64-v8a'" <<< "$package"
           if grep -Fq application-debuggable <<< "$package"; then exit 1; fi
@@ -658,7 +554,7 @@ jobs:
 
           printf 'Verified Android signer=%s source=%s unsigned_sha256=%s signed_sha256=%s\n' \
             "$actual" "$VAULTOR_ANDROID_PINNED_SOURCE_SHA" "$VAULTOR_ANDROID_UNSIGNED_SHA256" "${signed%% *}"
-      - name: Upgrade stock code43 to the exact production-signed code44
+      - name: Upgrade stock code44 to the exact production-signed code46
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           out="$RUNNER_TEMP/signing-input"
@@ -667,7 +563,6 @@ jobs:
           scratch=$(mktemp -d "$RUNNER_TEMP/android-signed-smoke.XXXXXXXX")
           emulator -avd android-release-smoke -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$scratch/emulator.log" 2>&1 &
           emulator_pid=$!
-          export VAULTOR_IME_EMULATOR_PID="$emulator_pid"
           cleanup() {
             status=$?
             if (( status != 0 )) && [[ -n "$emulator_pid" ]]; then
@@ -691,19 +586,18 @@ jobs:
           adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          baseline="$scratch/stock-0.2.1.apk"
+          baseline="$scratch/stock-0.2.2.apk"
           curl --disable --fail --silent --location --max-time 120 \
-            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.1/vaultor-android-next.apk \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.2/vaultor-android-next.apk \
             -o "$baseline" 2>/dev/null
-          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = 8c0fbec60f4794e36effe98ba428db556f657dd9434f07ea36d33c1f463dd6a0
+          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = b903c7ed434cf2d228eba45a71e3d506b8a7d270bb5f3fa4339f1e459b2f2ed6
           sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           certificate() {
             "$sdk/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p'
           }
           test "$(certificate "$baseline")" = 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d
           test "$(certificate "$baseline")" = "$(certificate "$apk")"
-          adb install --no-incremental "$baseline"
-          python3 "$RUNNER_TEMP/android-title-upgrade.py" upgrade "$apk"
+          python3 "$RUNNER_TEMP/android-appearance-upgrade.py" "$baseline" "$apk"
           adb uninstall com.vaultor.app.next
       - name: Stage exact verified bytes as a held Android draft
         id: stage
@@ -721,7 +615,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF_TYPE" = branch
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$SOURCE_SHA" = 2e1c7e3c1ed343ac7fd85ca1ce20d3691d3f6805
+          test "$SOURCE_SHA" = 5b1c0caed7d4c8c5e169ff9e3f94e683d2513e81
           [[ "$EXPECTED_SIGNER" =~ ^[a-f0-9]{64}$ ]]
           out="$RUNNER_TEMP/signing-input"
           apk="$out/verified.apk"
@@ -737,13 +631,13 @@ jobs:
           test "$actual" = "$EXPECTED_SIGNER"
           "$sdk/zipalign" -c -P 16 4 "$apk"
           package=$("$sdk/aapt" dump badging "$apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='44' versionName='0[.]2[.]2'( |$)" <<<"$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='46' versionName='0[.]2[.]4'( |$)" <<<"$package"
           grep -Fx "sdkVersion:'36'" <<<"$package"
           grep -Fx "native-code: 'arm64-v8a'" <<<"$package"
           if grep -Fq application-debuggable <<<"$package"; then exit 1; fi
 
           api='repos/VaibhavPandit-09/vaultor-kb'
-          tag='android-next-v0.2.2'
+          tag='android-next-v0.2.4'
           name='vaultor-android-next.apk'
           latest=$(gh api "$api/releases/latest" --jq .id)
           [[ "$latest" =~ ^[1-9][0-9]*$ ]]
@@ -780,7 +674,7 @@ jobs:
             "$release_id" "$asset_id" "$expected"
       - name: Remove candidate build output
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/signing-input" "$RUNNER_TEMP/android-title-upgrade.py"
+        run: rm -rf -- "$RUNNER_TEMP/signing-input" "$RUNNER_TEMP/android-appearance-upgrade.py"
 
   verify-held-access:
     needs: protected-sign
