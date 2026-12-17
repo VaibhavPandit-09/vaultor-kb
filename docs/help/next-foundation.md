@@ -300,6 +300,6 @@ In a managed note, choose **Writing** in the desktop toolbar or press **Ctrl+Alt
 
 ### GitHub Synced Library on Android
 
-In a configured build, open Library options in a local workspace and choose **GitHub Synced Library**. Connect GitHub, load repositories and choose a writable destination. Check visibility before you publish. Anyone can read changes synced to a public repository.
+In a configured build, open Library options in a local workspace and choose **GitHub Synced Library**. Choose **Connect GitHub**. Press and hold the displayed code to select it. Enter it only on GitHub’s verification page. After approval, load repositories and choose a writable destination. Check visibility before you publish. Anyone can read changes synced to a public repository.
 
 Choose a branch and folder, then use **Pull branch** to cache Markdown. Search works offline. **Save Markdown** keeps your edits on this device. **Sync note** publishes the selected note. Reopen the same repository, branch and folder to find pending work. If access changes, reload repositories and select a valid grant again. When two versions differ, compare them before keeping your local version or accepting the repository version. Keeping your local version still requires Sync.

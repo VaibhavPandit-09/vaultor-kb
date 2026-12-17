@@ -1736,3 +1736,7 @@ Android retains a cleared title in the active field through save replies while c
 ### Android 0.2.3 development candidate
 
 Android 0.2.2 gains the Synced Library local-workspace entry, repository-scoped native grants and offline Markdown editor from 8caab66b. The canonical unsigned ARM64 builder accepts only the two public App variables for GitHub configuration. See [Android delivery requirements](android/ANDROID.md#android-023-candidate).
+
+### Android GitHub sign-in readability
+
+GitHubSetupScreen supplies semantic canvas and primary text colors for Synced Library. The approval code uses a separate subtle surface and selectable monospace text. Selection resets when the authorization request changes. No automatic clipboard writes or authorization state persistence were added.

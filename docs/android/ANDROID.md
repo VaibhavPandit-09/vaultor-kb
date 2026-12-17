@@ -95,3 +95,7 @@ The candidate extends the shipped android-next-v0.2.2 source. Keep com.vaultor.a
 The existing unsigned builder requires VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID and VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID from the approved public deployment. Pass these two non-secret variables explicitly in the unsigned build step of the separately reviewed qualification and protected workflows. Pin the same values for both builds. Do not pass a client secret, private installation pins or a signing credential to compilation. The App needs device authorization, expiring user grants, selected repositories, Contents write and Metadata read. Absent configuration fails the public candidate build.
 
 Keep the existing isolated builder, independent digest approval, pinned signer, version-specific draft and signed upgrade checks. A disposable install-over cannot authorize production signing. Requalify with actual public IDs and the approved signing lane before distribution. Keep the Android manifest switch last.
+
+### Synced Library sign-in verification
+
+The pending GitHub approval screen uses primary text on a subtle surface. Check the installed screen with a synthetic responder in Light, Dark and OLED. Repeat against any integrated accent palette. Never record real authorization screens, codes or credentials.
