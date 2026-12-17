@@ -162,7 +162,8 @@ jobs:
           "$tools/apksigner" sign --ks "$scratch/test.p12" --ks-pass env:APPEARANCE_TEST_PASSWORD --out "$scratch/code44.apk" "$scratch/stock.apk"
           "$tools/apksigner" sign --ks "$scratch/test.p12" --ks-pass env:APPEARANCE_TEST_PASSWORD --out "$scratch/code46.apk" "$RUNNER_TEMP/appearance-candidate/unsigned.apk"
           unset APPEARANCE_TEST_PASSWORD
-          python3 .github/qualification/android-appearance-upgrade.py "$scratch/code44.apk" "$scratch/code46.apk"
+          upgrade_status=0
+          python3 .github/qualification/android-appearance-upgrade.py "$scratch/code44.apk" "$scratch/code46.apk" || upgrade_status=$?
           adb uninstall com.vaultor.app.next
           test_class=com.vaultor.next.UiRedesignR0R4Test
           class="$test_class#appAccentPersistsAcrossThemesAndActivityRelaunch,$test_class#appAccentPresetsMeetTextContrastWithoutChangingBaseTheme"
@@ -188,3 +189,4 @@ jobs:
           assert not any(case.find(result) is not None for case in cases for result in ("skipped", "error", "failure"))
           print("PASS Android Appearance and navigation qualification")
           PYTHON
+          test "$upgrade_status" -eq 0

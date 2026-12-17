@@ -16,17 +16,19 @@ def adb(*args, timeout=30):
 
 def wait(label, predicate):
     deadline = time.monotonic() + 75
+    labels = []
     while time.monotonic() < deadline:
         try:
             adb("shell", "uiautomator", "dump", XML)
-            nodes = ET.fromstring(adb("shell", "cat", XML)).iter("node")
-            match = next((n for n in nodes if n.get("package") == PACKAGE and predicate(n)), None)
+            nodes = [n for n in ET.fromstring(adb("shell", "cat", XML)).iter("node") if n.get("package") == PACKAGE]
+            labels = [(n.get("text"), n.get("content-desc")) for n in nodes]
+            match = next((n for n in nodes if predicate(n)), None)
             if match is not None:
                 return match
         except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             pass
         time.sleep(.5)
-    raise AssertionError(f"Expected {label}")
+    raise AssertionError(f"Expected {label}; disposable fixture UI: {labels}")
 
 
 def tap(node):
@@ -57,6 +59,5 @@ installed(46)
 open_library()
 wait("preserved stock note in Library", lambda n: n.get("text") == "Note 1")
 tap(wait("Settings", lambda n: n.get("text") == "Settings"))
-wait("Blue selected", lambda n: n.get("text") == "Blue" and
-     (n.get("selected") == "true" or n.get("checked") == "true"))
+wait("Blue selected", lambda n: "Blue selected" in (n.get("content-desc") or ""))
 print("PASS build 44 → 46 upgrade kept the note and defaulted Appearance to Blue")

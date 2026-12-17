@@ -164,12 +164,21 @@ fun SettingsAndToolsScreen(
                         Text("App accent", style = MaterialTheme.typography.titleSmall, color = c.primaryText)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AppAccent.entries.forEach { choice ->
+                                val selected = appAccent == choice
                                 FilterChip(
-                                    selected = appAccent == choice,
+                                    selected = selected,
                                     onClick = { onAppAccentChange(choice) },
                                     label = { Text(choice.label) },
                                     leadingIcon = {
-                                        Box(Modifier.size(12.dp).background(semanticColors(theme, choice).accent, CircleShape))
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = "${choice.label} selected",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        } else {
+                                            Box(Modifier.size(12.dp).background(semanticColors(theme, choice).accent, CircleShape))
+                                        }
                                     },
                                     modifier = Modifier.testTag("app_accent_${choice.wire}"),
                                 )
