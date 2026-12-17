@@ -92,7 +92,25 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
       - name: Build editor and x86_64 JNI
         run: |
-          mobile/android/gradlew -p android-next --no-daemon :app:help
+          mkdir -p "$HOME/.gradle/init.d"
+                    cat > "$HOME/.gradle/init.d/vaultor-google-plugin-routing.gradle" <<'GRADLE'
+                    gradle.beforeSettings { settings ->
+                        settings.pluginManagement.repositories {
+                            exclusiveContent {
+                                forRepository { google() }
+                                filter {
+                                    includeGroupByRegex('com[.]android([.].*)?')
+                                    includeGroupByRegex('androidx([.].*)?')
+                                }
+                            }
+                            exclusiveContent {
+                                forRepository { mavenCentral() }
+                                filter { includeGroupByRegex('org[.]jetbrains[.]kotlin([.].*)?') }
+                            }
+                        }
+                    }
+                    GRADLE
+          mobile/android/gradlew -p android-next --no-daemon --info :app:help
           npm ci --prefix mobile --no-audit --no-fund
           ndk_bin="$ANDROID_SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android35-clang"
