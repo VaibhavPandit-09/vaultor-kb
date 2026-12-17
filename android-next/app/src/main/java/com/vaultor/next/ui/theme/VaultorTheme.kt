@@ -29,6 +29,16 @@ enum class ThemeMode(val label: String, val jsName: String, val isDark: Boolean)
     }
 }
 
+enum class AppAccent(val wire: String, val label: String) {
+    Blue("blue", "Blue"),
+    Teal("teal", "Teal"),
+    Violet("violet", "Violet");
+
+    companion object {
+        fun fromWire(value: String?): AppAccent = entries.firstOrNull { it.wire == value } ?: Blue
+    }
+}
+
 @Immutable
 data class VaultorSemanticColors(
     val canvas: Color,
@@ -117,6 +127,27 @@ private val OledSemantic = VaultorSemanticColors(
     isDark = true,
     isOled = true,
 )
+
+internal fun semanticColors(mode: ThemeMode, accent: AppAccent): VaultorSemanticColors {
+    val base = when (mode) {
+        ThemeMode.Light -> LightSemantic
+        ThemeMode.Dark -> DarkSemantic
+        ThemeMode.OLED -> OledSemantic
+    }
+    return when (accent) {
+        AppAccent.Blue -> base
+        AppAccent.Teal -> if (mode.isDark) {
+            base.copy(accent = Color(0xFF5EEAD4), accentContainer = Color(0xFF123A35), onAccentContainer = Color(0xFF99F6E4))
+        } else {
+            base.copy(accent = Color(0xFF0F766E), accentContainer = Color(0xFFCCFBF1), onAccentContainer = Color(0xFF115E59))
+        }
+        AppAccent.Violet -> if (mode.isDark) {
+            base.copy(accent = Color(0xFFC4B5FD), accentContainer = Color(0xFF312659), onAccentContainer = Color(0xFFEDE9FE))
+        } else {
+            base.copy(accent = Color(0xFF6D28D9), accentContainer = Color(0xFFEDE9FE), onAccentContainer = Color(0xFF5B21B6))
+        }
+    }
+}
 
 private fun buildLightColorScheme(s: VaultorSemanticColors): ColorScheme = lightColorScheme(
     primary = s.accent,
@@ -232,13 +263,10 @@ object VaultorTokens {
 @Composable
 fun VaultorTheme(
     mode: ThemeMode,
+    accent: AppAccent = AppAccent.Blue,
     content: @Composable () -> Unit,
 ) {
-    val semantic = when (mode) {
-        ThemeMode.Light -> LightSemantic
-        ThemeMode.Dark -> DarkSemantic
-        ThemeMode.OLED -> OledSemantic
-    }
+    val semantic = semanticColors(mode, accent)
     val colors = when (mode) {
         ThemeMode.Light -> buildLightColorScheme(semantic)
         ThemeMode.Dark, ThemeMode.OLED -> buildDarkColorScheme(semantic)

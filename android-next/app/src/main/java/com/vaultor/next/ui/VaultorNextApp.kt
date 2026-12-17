@@ -129,6 +129,7 @@ import com.vaultor.next.ui.screens.VaultorHostScreen
 import com.vaultor.next.ui.screens.WorkspacesScreen
 import com.vaultor.next.ui.screens.WritingSettingsScreen
 import com.vaultor.next.ui.theme.LocalVaultorColors
+import com.vaultor.next.ui.theme.AppAccent
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import kotlinx.coroutines.CancellationException
@@ -173,6 +174,8 @@ fun VaultorNextApp(
     haptics: VaultorNextHaptics,
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    appAccent: AppAccent,
+    onAppAccentChange: (AppAccent) -> Unit,
     legacyExportStatus: String? = null,
     onExportLegacyBackup: () -> Unit = {},
     notificationPermissionGranted: Boolean = true,
@@ -1313,6 +1316,8 @@ fun VaultorNextApp(
                                             AppTab.More -> SettingsAndToolsScreen(
                                                 theme = theme,
                                                 onThemeChange = onThemeChange,
+                                                appAccent = appAccent,
+                                                onAppAccentChange = onAppAccentChange,
                                                 hapticsEnabled = hapticsEnabled,
                                                 onHapticsToggle = { enabled ->
                                                     hapticsEnabled = enabled

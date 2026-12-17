@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Workspaces
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -61,17 +64,22 @@ import com.vaultor.next.ui.components.VaultorSettingsRow
 import com.vaultor.next.ui.components.VaultorSettingsSection
 import com.vaultor.next.ui.components.rememberVaultorMotionConfig
 import com.vaultor.next.ui.theme.LocalVaultorColors
+import com.vaultor.next.ui.theme.AppAccent
 import com.vaultor.next.ui.theme.ThemeMode
+import com.vaultor.next.ui.theme.semanticColors
 
 /**
  * Grouped Settings & tools root destination (SCR-18 / UI-R4).
  * Replaces the flat unsorted list of mismatched controls in More with grouped native sections,
  * preview theme swatches, single authoritative links to Hosting/Connections/Sync, and parity routes.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsAndToolsScreen(
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    appAccent: AppAccent,
+    onAppAccentChange: (AppAccent) -> Unit,
     hapticsEnabled: Boolean,
     onHapticsToggle: (Boolean) -> Unit,
     reducedMotionOverride: Boolean,
@@ -149,6 +157,23 @@ fun SettingsAndToolsScreen(
                                 onClick = { onThemeChange(ThemeMode.OLED) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_oled"),
                             )
+                        }
+                    }
+
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text("App accent", style = MaterialTheme.typography.titleSmall, color = c.primaryText)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppAccent.entries.forEach { choice ->
+                                FilterChip(
+                                    selected = appAccent == choice,
+                                    onClick = { onAppAccentChange(choice) },
+                                    label = { Text(choice.label) },
+                                    leadingIcon = {
+                                        Box(Modifier.size(12.dp).background(semanticColors(theme, choice).accent, CircleShape))
+                                    },
+                                    modifier = Modifier.testTag("app_accent_${choice.wire}"),
+                                )
+                            }
                         }
                     }
 

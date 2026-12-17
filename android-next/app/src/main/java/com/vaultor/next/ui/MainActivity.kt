@@ -194,7 +194,8 @@ class MainActivity : ComponentActivity() {
                 prefs.themeMode = theme
                 applyWindowAppearance(theme)
             }
-            VaultorTheme(mode = theme) {
+            var appAccent by remember { mutableStateOf(prefs.appAccent) }
+            VaultorTheme(mode = theme, accent = appAccent) {
                 VaultorNextApp(
                     appScope = lifecycleScope,
                     prefs = prefs,
@@ -206,6 +207,11 @@ class MainActivity : ComponentActivity() {
                     haptics = haptics,
                     theme = theme,
                     onThemeChange = { theme = it },
+                    appAccent = appAccent,
+                    onAppAccentChange = {
+                        prefs.appAccent = it
+                        appAccent = it
+                    },
                     legacyExportStatus = legacyExportStatus,
                     onExportLegacyBackup = {
                         legacyBackupLauncher.launch("vaultor-legacy-backup.zip")

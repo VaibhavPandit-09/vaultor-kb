@@ -24,6 +24,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -45,6 +48,8 @@ import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.offline.OfflineSyncStore
 import com.vaultor.next.storage.WorkspaceArchiveManager
 import com.vaultor.next.ui.MainActivity
+import com.vaultor.next.ui.theme.AppAccent
+import com.vaultor.next.ui.theme.semanticColors
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import com.vaultor.next.writing.SuggestionKind
@@ -83,6 +88,88 @@ class UiRedesignR0R4Test {
 
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun appAccentPersistsAcrossThemesAndActivityRelaunch() {
+        val prefs = VaultorPreferences(context)
+        val raw = context.getSharedPreferences("vaultor_next_ui_prefs", Context.MODE_PRIVATE)
+        val priorAccent = raw.getString("app_accent", null)
+        val priorTheme = prefs.themeMode
+        val priorText = prefs.lastTextColor
+        val priorHighlight = prefs.lastHighlightColor
+
+        fun openAppearance() {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Settings").performClick()
+        }
+
+        try {
+            raw.edit().remove("app_accent").apply()
+            assertEquals(AppAccent.Blue, prefs.appAccent)
+            raw.edit().putString("app_accent", "unknown-preset").apply()
+            assertEquals(AppAccent.Blue, prefs.appAccent)
+            prefs.themeMode = ThemeMode.Light
+            prefs.lastTextColor = "blue"
+            prefs.lastHighlightColor = "yellow"
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openAppearance()
+                composeRule.onNodeWithTag("app_accent_blue").assertIsSelected()
+                composeRule.onNodeWithTag("app_accent_teal").performClick()
+                for (mode in ThemeMode.entries) {
+                    composeRule.onNodeWithTag("theme_swatch_${mode.jsName}").performClick()
+                    composeRule.onNodeWithTag("app_accent_teal").assertIsSelected()
+                    assertEquals(mode, prefs.themeMode)
+                    assertEquals(AppAccent.Teal, prefs.appAccent)
+                }
+                composeRule.onNodeWithTag("app_accent_violet").performClick()
+                composeRule.onNodeWithTag("app_accent_violet").assertIsSelected()
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openAppearance()
+                composeRule.onNodeWithTag("app_accent_violet").assertIsSelected()
+                composeRule.onNodeWithTag("theme_swatch_oled").assertIsSelected()
+                assertEquals("blue", prefs.lastTextColor)
+                assertEquals("yellow", prefs.lastHighlightColor)
+            }
+        } finally {
+            raw.edit().putString("app_accent", priorAccent).apply()
+            prefs.themeMode = priorTheme
+            prefs.lastTextColor = priorText
+            prefs.lastHighlightColor = priorHighlight
+        }
+    }
+
+    @Test
+    fun appAccentPresetsMeetTextContrastWithoutChangingBaseTheme() {
+        fun contrast(first: Color, second: Color): Float {
+            val light = maxOf(first.luminance(), second.luminance())
+            val dark = minOf(first.luminance(), second.luminance())
+            return (light + 0.05f) / (dark + 0.05f)
+        }
+        for (mode in ThemeMode.entries) {
+            val baseline = semanticColors(mode, AppAccent.Blue)
+            for (accent in AppAccent.entries) {
+                val colors = semanticColors(mode, accent)
+                val onPrimary = when (mode) {
+                    ThemeMode.Light -> Color.White
+                    ThemeMode.Dark -> Color(0xFF0B1120)
+                    ThemeMode.OLED -> Color.Black
+                }
+                val backgrounds = listOf(colors.canvas, colors.contentSurface, colors.subtleSurface, colors.overlaySurface, onPrimary)
+                backgrounds.forEach {
+                    assertTrue("$mode $accent accent contrast on $it", contrast(colors.accent, it) >= 4.5f)
+                }
+                assertTrue("$mode $accent container text contrast", contrast(colors.onAccentContainer, colors.accentContainer) >= 4.5f)
+                assertEquals(baseline, colors.copy(
+                    accent = baseline.accent,
+                    accentContainer = baseline.accentContainer,
+                    onAccentContainer = baseline.onAccentContainer,
+                ))
+            }
+        }
+    }
 
     @Test
     fun r0_01_theme_persistence_and_oled_true_black_pixels() {
