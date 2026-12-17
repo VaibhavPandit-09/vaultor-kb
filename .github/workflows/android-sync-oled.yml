@@ -1,9 +1,9 @@
 # Review draft only. Intended for a separate product QA branch, never a release branch.
-name: Android Synced Library approval contrast
+name: Android Synced Library temporary accent coverage
 
 on:
   push:
-    branches: [codex/android-sync-oled-integration]
+    branches: [codex/android-sync-accent-screen-qa]
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
   qualify:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
-      github.ref == 'refs/heads/codex/android-sync-oled-integration'
+      github.ref == 'refs/heads/codex/android-sync-accent-screen-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -155,4 +155,9 @@ jobs:
           adb shell am instrument -w -e class com.vaultor.next.SyncApprovalContrastTest com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee qualification/contrast.txt
           adb logcat -d -s 'SyncContrast:I' '*:S' | tee qualification/pixels.txt
           grep -F 'OK (1 test)' qualification/contrast.txt
-          for theme in Light Dark OLED; do grep -F "PASS $theme ratio=" qualification/pixels.txt; done
+          for theme in Light Dark OLED; do
+            for accent in Blue Violet Teal; do
+              grep -F "PASS $theme $accent ratio=" qualification/pixels.txt
+              grep -F "Selectable $theme $accent" qualification/pixels.txt
+            done
+          done

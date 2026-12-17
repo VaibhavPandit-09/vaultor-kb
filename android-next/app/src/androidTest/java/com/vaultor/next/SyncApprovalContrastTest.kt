@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vaultor.next.ui.MainActivity
+import com.vaultor.next.ui.theme.AppAccent
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import org.junit.Rule
@@ -33,8 +34,10 @@ class SyncApprovalContrastTest {
         check(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
         val prefs = VaultorPreferences(InstrumentationRegistry.getInstrumentation().targetContext)
         val prior = prefs.themeMode
+        val oldAccent = prefs.appAccent
         try {
-            for (mode in ThemeMode.values()) {
+            for (accent in AppAccent.values()) for (mode in ThemeMode.values()) {
+                prefs.appAccent = accent
                 prefs.themeMode = mode
                 ActivityScenario.launch(MainActivity::class.java).use {
                     ui.waitUntil(30_000) {
@@ -55,16 +58,17 @@ class SyncApprovalContrastTest {
                     check(if (mode.isDark) background < 0.05f else background > 0.75f)
                     val ratio = (maxOf(ink, background) + .05f) / (minOf(ink, background) + .05f)
                     check(ratio >= 7f) { "Insufficient contrast in $mode" }
-                    Log.i("SyncContrast", "PASS $mode ratio=$ratio background=$background")
+                    Log.i("SyncContrast", "PASS $mode $accent ratio=$ratio background=$background")
                     code.performTouchInput { longClick(percentOffset(0.3f, 0.5f)) }
                     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
                     check(device.wait(Until.hasObject(By.textContains("Copy")), 5000)) { "Missing selection action for $mode" }
-                    Log.i("SyncContrast", "Selectable $mode")
+                    Log.i("SyncContrast", "Selectable $mode $accent")
                     show("Cancel authorization").performClick()
                     show("Connect GitHub")
                 }
             }
         } finally {
+            prefs.appAccent = oldAccent
             prefs.themeMode = prior
         }
     }

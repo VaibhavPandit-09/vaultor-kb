@@ -17,6 +17,12 @@ class VaultorPreferences(context: Context) {
             prefs.edit().putString(KEY_THEME, value.jsName).apply()
         }
 
+    var appAccent: AppAccent
+        get() = AppAccent.fromWire(prefs.getString("app_accent", null))
+        set(value) {
+            prefs.edit().putString("app_accent", value.wire).apply()
+        }
+
     var hapticsEnabled: Boolean
         get() = prefs.getBoolean(KEY_HAPTICS, true)
         set(value) {

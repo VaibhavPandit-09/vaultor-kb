@@ -777,6 +777,7 @@ fun HelpAboutScreen(
     val topics = remember {
         listOf(
             "Local vs Hosted Workspaces" to "Local workspaces store notes privately on this device with instant offline autosave and crash-safe drafts. Hosted workspaces use a verified connection. In Settings → Connections, paste the code copied from the host or enter its HTTPS address and verify its CA fingerprint. Compare the six-digit approval code on both devices.",
+            "Appearance" to "Choose Blue, Teal, or Violet in Settings → Appearance. The app accent is independent of the Light, Dark, or OLED theme and note formatting. Reduce motion turns off the theme transition.",
             "Finding notes" to "Search Library by title or body. When a passage is available, the result shows an excerpt with matching words emphasized.",
             "Editing, Formats & Slash Commands" to "Tap anywhere in a note to start writing. Use the docked toolbar above your keyboard for formatting, 8 canonical highlight/text colors, checklists, tables, resource links (type / or use Insert), and photos.",
             "Highlights & Color Meanings" to "Every highlighted passage is indexed in the Highlights tab, grouped by note or color. Use Color meanings in the Highlights menu to give each preset swatch a workspace label such as Important or Definition.",
