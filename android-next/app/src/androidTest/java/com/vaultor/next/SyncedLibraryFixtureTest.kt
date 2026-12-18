@@ -1,6 +1,9 @@
 package com.vaultor.next
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.os.ParcelFileDescriptor
 import android.view.WindowInsets
 import android.view.View
 import android.view.ViewGroup
@@ -178,10 +181,27 @@ class SyncedLibraryFixtureTest {
                     InstrumentationRegistry.getInstrumentation().sendStringSync(" local fixture ")
                     waitForEditor(scenario, "local fixture")
                     waitFor("Changes waiting to sync")
-                    compose.onNodeWithContentDescription("Back").performClick()
-                    library.performScrollToNode(hasText("field-notes.md"))
+                    stage = "cached reopen after activity restart with emulator networking off"
+                    shell("cmd connectivity airplane-mode enable")
+                    shell("svc wifi disable")
+                    waitForNetwork(available = false)
+                    prefs.themeMode = ThemeMode.Light
+                    scenario.recreate()
+                    waitFor("Synced Library")
+                    click("Synced Library")
+                    val reopenedLibrary = compose.onNode(hasScrollToIndexAction())
+                    reopenedLibrary.performScrollToNode(hasText("Journal"))
+                    click("Journal")
+                    reopenedLibrary.performScrollToNode(hasText("Nested"))
+                    click("Nested")
+                    reopenedLibrary.performScrollToNode(hasText("field-notes.md"))
                     click("field-notes.md")
                     waitForEditor(scenario, "local fixture")
+                    waitFor("Changes waiting to sync")
+                    capture("synced-editor-light-offline")
+                    shell("cmd connectivity airplane-mode disable")
+                    shell("svc wifi enable")
+                    waitForNetwork(available = true)
                     stage = "explicit sync from the reopened note"
                     click("Sync now")
                     compose.waitUntil(12_000) {
@@ -194,8 +214,21 @@ class SyncedLibraryFixtureTest {
                 }
             }
         } finally {
+            shell("cmd connectivity airplane-mode disable")
+            shell("svc wifi enable")
             prefs.themeMode = priorTheme
         }
+    }
+
+    private fun shell(command: String) {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+    }
+
+    private fun waitForNetwork(available: Boolean) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        compose.waitUntil(20_000) { (manager.activeNetwork != null) == available }
     }
 
     private fun findWebView(view: View): WebView? {
