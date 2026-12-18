@@ -63,11 +63,14 @@
    if (!section) return null;
    return {
      paragraphs: [...section.querySelectorAll('p')].map(paragraph => paragraph.textContent),
-     containsMarkup: Boolean(section.querySelector('strong, a')),
+-    containsMarkup: Boolean(section.querySelector('strong, a')),
++    containsMarkup: Boolean(section.querySelector(('${w6Mode ? '.next-update-notes ' : ''}') + 'strong')) || Boolean(section.querySelector(('${w6Mode ? '.next-update-notes ' : ''}') + 'a')),
 +    canDownload: [...document.querySelectorAll('button')].some(button=>
 +      !button.disabled && button.getAttribute('aria-disabled') !== 'true' && button.textContent.trim() === 'Download update'),
-     canInstall: [...section.querySelectorAll('button')].some(button =>
-       !button.disabled && button.textContent.trim() === 'Update and restart'),
+-    canInstall: [...section.querySelectorAll('button')].some(button =>
+-      !button.disabled && button.textContent.trim() === 'Update and restart'),
++    canInstall: [...(${Boolean(w6Mode)} ? document.querySelector('section[aria-label="Windows updates"]') : section).querySelectorAll('button')].some(button =>
++      !button.disabled && button.getAttribute('aria-disabled') !== 'true' && button.textContent.trim() === 'Update and restart'),
    };
  })()`);
 +if (w6Mode) {
