@@ -110,6 +110,14 @@ enum Network {
 }
 
 impl Http for Network {
+    fn create_private_repository(&mut self, body: &[u8], access: &str) -> Result<Reply, Error> {
+        match self {
+            Self::GitHub(http) => http.create_private_repository(body, access),
+            #[cfg(feature = "synced-library-qualification")]
+            Self::Simulated { oauth, .. } => oauth.create_private_repository(body, access),
+        }
+    }
+
     fn request(&mut self, op: Operation, form: &[(&str, &str)], access: Option<&str>) -> Result<Reply, Error> {
         match self {
             Self::GitHub(http) => http.request(op, form, access),
@@ -169,6 +177,7 @@ pub enum Request {
     CancelAuthorization { id: Uuid },
     Disconnect,
     ListRepositories,
+    CreatePrivateRepository { name: String },
     SelectRepository { choice: Uuid },
     ListBranches,
     PrepareEmptyLibrary { repository: String },
@@ -202,6 +211,7 @@ pub struct Response {
     installation_url: Option<String>,
     selected_repository: Option<RepositoryLabel>,
     repositories: Option<Vec<RepositoryChoice>>,
+    can_create_repository: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -281,6 +291,7 @@ impl Session {
         let mut reload = false;
         let mut feedback = None;
         let mut repositories = None;
+        let mut can_create_repository = None;
         match request {
             Request::Status => {}
             Request::Connect => {
@@ -319,12 +330,24 @@ impl Session {
                     return Err("Simulated revocation is unavailable.".into());
                 }
             }
-            Request::ListRepositories => {
-                self.choices.clear();
+            Request::ListRepositories | Request::CreatePrivateRepository { .. } => {
                 let app_id = self.app.as_ref().ok_or_else(|| message(Error::GrantUnavailable))?.app_id;
                 let handle = handle.ok_or_else(|| message(Error::StaleHandle))?;
-                let found = self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
-                    |http, token, account| grants::discover(http, token, app_id, account, None)).map_err(message)?;
+                let enabled = grants::creation_enabled();
+                let create = match request {
+                    Request::CreatePrivateRepository { name } => Some(name),
+                    _ => None,
+                };
+                if let Some(name) = create {
+                    self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                        |http, token, account| grants::create_private(http, token, app_id, account, &name, enabled))
+                        .map_err(creation_error)?;
+                    feedback = Some("Private repository created. Choose it below when it appears. If needed, grant access on GitHub and check again.");
+                }
+                self.choices.clear();
+                let (found, can_create) = self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                    |http, token, account| grants::discover_catalog(http, token, app_id, account, None)).map_err(message)?;
+                can_create_repository = Some(enabled && can_create);
                 self.choices = found.into_iter().map(|grant| (Uuid::new_v4(), grant)).collect();
                 repositories = Some(self.choices.iter().map(|(choice, grant)| RepositoryChoice {
                     choice: *choice, label: grant.into(),
@@ -437,6 +460,7 @@ impl Session {
                 .and_then(|_| configured_installation_url()),
             selected_repository: self.selected.as_ref().map(RepositoryLabel::from),
             repositories,
+            can_create_repository,
         })
     }
 
@@ -512,6 +536,14 @@ fn provider_error(error: GithubError) -> String {
         GithubError::MissingFolder => "That folder is no longer available online.",
         GithubError::Limit | GithubError::UnsafePath | GithubError::UnsupportedObject => "Some online files could not be read safely. Your local files are still available.",
         _ => "GitHub access is unavailable. Your local edits remain on this device.",
+    }.into()
+}
+
+fn creation_error(error: Error) -> String {
+    match error {
+        Error::Denied => "GitHub did not allow creation. Check your connection or create the private repository in your browser.",
+        Error::InvalidReply => "GitHub rejected that repository name. Check whether it is already in use.",
+        _ => "Vaultor could not confirm creation. Check your GitHub repositories before trying again.",
     }.into()
 }
 

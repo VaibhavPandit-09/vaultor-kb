@@ -1,0 +1,5 @@
+Vaultor Next 0.33.3 for Windows
+
+Synced Library setup now copies the approval code when you open GitHub. The repository picker shows your selection, and the destination preview uses the default location unless you change it. Open library loads your files for offline use.
+
+To update from 0.33.2, open Settings → Application and Storage → Check for updates.

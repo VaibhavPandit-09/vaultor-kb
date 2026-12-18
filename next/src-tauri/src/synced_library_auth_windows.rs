@@ -39,6 +39,27 @@ impl WindowsHttp {
 }
 
 impl Http for WindowsHttp {
+    fn create_private_repository(&mut self, body: &[u8], access: &str) -> Result<Reply, Error> {
+        let text = Zeroizing::new(format!("Bearer {access}"));
+        let mut value = header::HeaderValue::from_str(&text).map_err(|_| Error::Denied)?;
+        value.set_sensitive(true);
+        let response = self.0.post("https://api.github.com/user/repos")
+            .header(header::ACCEPT, "application/vnd.github+json")
+            .header(header::AUTHORIZATION, value)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-github-api-version", "2026-03-10")
+            .body(body.to_vec()).send().map_err(|_| Error::Unavailable)?;
+        let status = response.status().as_u16();
+        let mut result = Zeroizing::new(Vec::new());
+        if status == 201 {
+            response.take(MAX_REPLY as u64 + 1).read_to_end(&mut result).map_err(|_| Error::Unavailable)?;
+            if result.len() > MAX_REPLY {
+                return Err(Error::Unavailable);
+            }
+        }
+        Ok(Reply { status, body: result })
+    }
+
     fn request(
         &mut self,
         op: Operation,
