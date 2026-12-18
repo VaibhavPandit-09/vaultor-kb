@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.event.created && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.event.before == 'd9b16c6726b6134e85704c450ca765dc4786d421' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -39,7 +39,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           pin=80fd1f4fa95fdf1561fa5e4e26f1d95c7384ce90
-          test "$(git rev-parse HEAD^)" = "$pin"
+          git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/android-synced-library-onboarding-qa.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p qualification
@@ -88,6 +88,29 @@ jobs:
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$NDK_VERSION" | tee qualification/sdk-install.txt
           rustup toolchain install "$RUST_VERSION" --profile minimal --target x86_64-linux-android
 
+      - name: Verify pinned plugin repositories on the disposable runner
+        run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/vaultor-onboarding-gradle"
+          printf 'GRADLE_USER_HOME=%s\n' "$GRADLE_USER_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/vaultor-google-plugin-routing.gradle" <<'GRADLE'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  exclusiveContent {
+                      forRepository { google() }
+                      filter {
+                          includeGroupByRegex('com[.]android([.].*)?')
+                          includeGroupByRegex('androidx([.].*)?')
+                      }
+                  }
+                  exclusiveContent {
+                      forRepository { mavenCentral() }
+                      filter { includeGroupByRegex('org[.]jetbrains[.]kotlin([.].*)?') }
+                  }
+              }
+          }
+          GRADLE
+          mobile/android/gradlew -p android-next --no-daemon --info :app:help
       - name: Build the debug Synced Library fixture
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
