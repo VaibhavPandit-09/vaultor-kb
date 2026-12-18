@@ -4,6 +4,131 @@ use crate::synced_cloud_folders::FolderError;
 use serde_json::Value;
 use url::Url;
 
+const DRIVE_FILE: &str = "https://www.googleapis.com/auth/drive.file";
+const PICKER_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const MAX_SELECTION: usize = 32;
+
+pub struct DesktopPicker {
+    callback: Url,
+    state: String,
+}
+
+pub struct PickerSelection {
+    // Keep the authorization code in the native exchange path.
+    pub code: String,
+    pub file_ids: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PickerError {
+    InvalidSetup,
+    InvalidResponse,
+    Cancelled,
+}
+
+impl DesktopPicker {
+    /// The caller binds the loopback socket and generates a fresh random state and
+    /// the S256 challenge for a verifier retained only by the native OAuth owner.
+    pub fn start(
+        client_id: &str,
+        callback: Url,
+        state: String,
+        challenge: &str,
+    ) -> Result<(Self, Url), PickerError> {
+        if !client_id.ends_with(".apps.googleusercontent.com")
+            || client_id.len() > 255
+            || !client_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+            || callback.scheme() != "http"
+            || callback.host_str() != Some("127.0.0.1")
+            || !callback.port().is_some_and(|port| port != 0)
+            || callback.path() != "/vaultor/drive"
+            || !callback.username().is_empty()
+            || callback.password().is_some()
+            || callback.query().is_some()
+            || callback.fragment().is_some()
+            || !(32..=128).contains(&state.len())
+            || !state.bytes().all(base64_url_character)
+            || challenge.len() != 43
+            || !challenge.bytes().all(base64_url_character)
+        {
+            return Err(PickerError::InvalidSetup);
+        }
+        let mut url = Url::parse(PICKER_URL).map_err(|_| PickerError::InvalidSetup)?;
+        url.query_pairs_mut()
+            .append_pair("client_id", client_id)
+            .append_pair("redirect_uri", callback.as_str())
+            .append_pair("scope", DRIVE_FILE)
+            .append_pair("response_type", "code")
+            .append_pair("access_type", "offline")
+            .append_pair("prompt", "consent")
+            .append_pair("trigger_onepick", "true")
+            .append_pair("allow_multiple", "true")
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("code_challenge", challenge)
+            .append_pair("state", &state);
+        Ok((Self { callback, state }, url))
+    }
+
+    // Consume the attempt. A retry starts with its own state and verifier.
+    pub fn finish(self, response: &Url) -> Result<PickerSelection, PickerError> {
+        let mut callback = response.clone();
+        callback.set_query(None);
+        if callback != self.callback || response.as_str().len() > 16384 {
+            return Err(PickerError::InvalidResponse);
+        }
+        let mut parameters = std::collections::HashMap::new();
+        for (name, value) in response.query_pairs() {
+            if parameters.insert(name, value).is_some() {
+                return Err(PickerError::InvalidResponse);
+            }
+        }
+        let get = |name| parameters.get(name).map(|value| value.as_ref());
+        if get("state") != Some(self.state.as_str()) {
+            return Err(PickerError::InvalidResponse);
+        }
+        if let Some(error) = get("error") {
+            return Err(if error == "access_denied" && get("code").is_none() {
+                PickerError::Cancelled
+            } else {
+                PickerError::InvalidResponse
+            });
+        }
+        if get("scope") != Some(DRIVE_FILE) {
+            return Err(PickerError::InvalidResponse);
+        }
+        let code = get("code")
+            .filter(|code| {
+                !code.is_empty() && code.len() <= 4096 && !code.chars().any(char::is_control)
+            })
+            .ok_or(PickerError::InvalidResponse)?;
+        let mut file_ids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in get("picked_file_ids")
+            .ok_or(PickerError::InvalidResponse)?
+            .split(',')
+        {
+            if !valid_file_id(id) || !seen.insert(id) || file_ids.len() == MAX_SELECTION {
+                return Err(PickerError::InvalidResponse);
+            }
+            file_ids.push(id.to_owned());
+        }
+        Ok(PickerSelection {
+            code: code.to_owned(),
+            file_ids,
+        })
+    }
+}
+
+fn base64_url_character(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+}
+
+fn valid_file_id(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 255 && value.bytes().all(base64_url_character)
+}
+
 pub trait DriveGet {
     /// Native transport attaches the current drive.file grant only to this API origin.
     /// Redirects must be disabled and the response read must respect the limit.
@@ -23,12 +148,7 @@ pub fn read_selection(
     file_id: &str,
     limit: usize,
 ) -> Result<SelectedMarkdown, FolderError> {
-    if file_id.is_empty()
-        || file_id.len() > 255
-        || !file_id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-    {
+    if !valid_file_id(file_id) {
         return Err(FolderError::InvalidLocation);
     }
     let file = Url::parse(&format!(
@@ -105,6 +225,79 @@ fn read_metadata(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const CALLBACK: &str = "http://127.0.0.1:58937/vaultor/drive";
+    const STATE: &str = "bPik1gC32_XdZe3oo3xpiVu7m8x05k7Fku00YHHMtsA";
+    const CHALLENGE: &str = "WXnQAY2-TQdxCp-mXfZhzx1t5x0glV-XSrjXwhtpL_w";
+
+    fn picker() -> (DesktopPicker, Url) {
+        DesktopPicker::start(
+            "fixture.apps.googleusercontent.com",
+            Url::parse(CALLBACK).unwrap(),
+            STATE.to_owned(),
+            CHALLENGE,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn desktop_picker_requests_explicit_files_and_accepts_only_the_scoped_callback() {
+        let (picker, browser) = picker();
+        let parameters: std::collections::HashMap<_, _> = browser.query_pairs().collect();
+        assert_eq!(browser.host_str(), Some("accounts.google.com"));
+        assert_eq!(parameters.get("scope").unwrap(), DRIVE_FILE);
+        assert_eq!(parameters.get("trigger_onepick").unwrap(), "true");
+        assert_eq!(parameters.get("code_challenge_method").unwrap(), "S256");
+        assert!(!parameters.contains_key("allow_folder_selection"));
+        let mut response = Url::parse(CALLBACK).unwrap();
+        response
+            .query_pairs_mut()
+            .append_pair("state", STATE)
+            .append_pair("scope", DRIVE_FILE)
+            .append_pair("code", "fake-disposable-code")
+            .append_pair("picked_file_ids", "selected,nested");
+        let selection = picker.finish(&response).unwrap();
+        assert_eq!(selection.code, "fake-disposable-code");
+        assert_eq!(selection.file_ids, ["selected", "nested"]);
+    }
+
+    #[test]
+    fn desktop_picker_disambiguates_denial_and_rejects_replayed_or_broad_responses() {
+        for (port, state, error, extra) in [
+            (58937, STATE, PickerError::Cancelled, ""),
+            (58937, "wrong-state", PickerError::InvalidResponse, ""),
+            (58938, STATE, PickerError::InvalidResponse, ""),
+            (
+                58937,
+                STATE,
+                PickerError::InvalidResponse,
+                "&code=unexpected",
+            ),
+            (
+                58937,
+                STATE,
+                PickerError::InvalidResponse,
+                "&state=duplicate",
+            ),
+        ] {
+            let response = Url::parse(&format!(
+                "http://127.0.0.1:{port}/vaultor/drive?state={state}&error=access_denied{extra}"
+            ))
+            .unwrap();
+            assert_eq!(picker().0.finish(&response).err(), Some(error));
+        }
+        let mut broad = Url::parse(CALLBACK).unwrap();
+        broad
+            .query_pairs_mut()
+            .append_pair("state", STATE)
+            .append_pair("scope", "https://www.googleapis.com/auth/drive")
+            .append_pair("code", "fake-disposable-code")
+            .append_pair("picked_file_ids", "selected");
+        assert_eq!(
+            picker().0.finish(&broad).err(),
+            Some(PickerError::InvalidResponse)
+        );
+    }
 
     struct Wire {
         authorized: bool,
