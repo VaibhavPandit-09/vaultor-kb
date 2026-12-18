@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-16. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-18. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1736,3 +1736,8 @@ Android retains a cleared title in the active field through save replies while c
 ### Android 0.2.3 development candidate
 
 Android 0.2.2 gains the Synced Library local-workspace entry, repository-scoped native grants and offline Markdown editor from 8caab66b. The canonical unsigned ARM64 builder accepts only the two public App variables for GitHub configuration. See [Android delivery requirements](android/ANDROID.md#android-023-candidate).
+
+
+### 2026-12-18 — Synced Library Android onboarding integration
+
+The Library menu opens the common folders-and-files experience. The Android GitHub connection panel offers browser-owned device approval, repository creation and selected access. The reviewed App slug constrains the installation URL. Returning to the app uses the existing verified grant discovery. The Android debug fixture now includes a Library-entry instrumentation case for create, grant and resume. Packaged execution is pending on Android CI.

@@ -339,9 +339,9 @@ impl Browser {
                     .local_status(&opened.path)
                     .map_err(|_| CACHE_ERROR)?;
                 let conflict = status.conflict.map(|reason| match reason {
-                    Conflict::RemoteChanged => "Remote note changed",
-                    Conflict::RemoteDeleted => "Remote note removed",
-                    Conflict::RemoteCreated => "Remote note was created",
+                    Conflict::RemoteChanged => "The online file changed",
+                    Conflict::RemoteDeleted => "The online file was deleted",
+                    Conflict::RemoteCreated => "A file now exists online at this location",
                 });
                 let remote_markdown = if conflict.is_some() {
                     library

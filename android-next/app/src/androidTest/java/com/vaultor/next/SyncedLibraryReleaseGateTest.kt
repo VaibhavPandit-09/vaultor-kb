@@ -59,7 +59,7 @@ class SyncedLibraryReleaseGateTest {
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Linked Markdown files").fetchSemanticsNodes().size == 1
             }
-            assertTrue(compose.onAllNodesWithText("GitHub Synced Library").fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodesWithText("Synced Library").fetchSemanticsNodes().isEmpty())
             assertTrue(compose.onAllNodesWithText("Synced Library fixture").fetchSemanticsNodes().isEmpty())
         }
     }

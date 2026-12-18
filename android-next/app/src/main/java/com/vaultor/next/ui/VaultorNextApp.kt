@@ -1074,7 +1074,7 @@ fun VaultorNextApp(
                                                     }
                                                     if (workspaceReady && !activeWorkspace.isHosted && (syncedLive || syncedFixture)) {
                                                         DropdownMenuItem(
-                                                            text = { Text("GitHub Synced Library") },
+                                                            text = { Text("Synced Library") },
                                                             onClick = {
                                                                 libOverflowOpen = false
                                                                 val workspaceId = activeWorkspace.id

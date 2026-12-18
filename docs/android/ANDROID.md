@@ -95,3 +95,12 @@ The candidate extends the shipped android-next-v0.2.2 source. Keep com.vaultor.a
 The existing unsigned builder requires VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID and VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID from the approved public deployment. Pass these two non-secret variables explicitly in the unsigned build step of the separately reviewed qualification and protected workflows. Pin the same values for both builds. Do not pass a client secret, private installation pins or a signing credential to compilation. The App needs device authorization, expiring user grants, selected repositories, Contents write and Metadata read. Absent configuration fails the public candidate build.
 
 Keep the existing isolated builder, independent digest approval, pinned signer, version-specific draft and signed upgrade checks. A disposable install-over cannot authorize production signing. Requalify with actual public IDs and the approved signing lane before distribution. Keep the Android manifest switch last.
+
+
+## Synced Library
+
+Open **Synced Library** from Library and choose **Connect GitHub**. Approve the device request on GitHub and return to Vaultor. Use an existing repository, or choose **Create private repository**. On GitHub choose **Private** and add a README so you have a file to start with. **Grant repository access** opens Vaultor’s installation page. Select only the intended repository, or change an existing installation with **Manage existing access**. Return and load or refresh the list, select the repository and choose its default location.
+
+Choose **Refresh files** to download a copy for offline use. Browse folders or use **Search files offline**. Saving keeps edits on your device. **Sync now** sends changes in the open file. Reconnecting and refreshing files preserve local edits without sending them. If a file changed online, review both versions before selecting what to keep. Use **Connection settings** to change the repository or the folder to sync.
+
+Production setup uses the reviewed Vaultor-owned App Client ID, numeric App ID and installation slug. The installer provides them and the person signing in approves only the intended repository on GitHub.

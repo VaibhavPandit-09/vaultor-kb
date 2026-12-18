@@ -51,6 +51,34 @@ class SyncedLibraryFixtureTest {
         }
     }
 
+    @Test
+    fun firstRunGuidesRepositoryAccessAndResumesFromLibrary() {
+        assumeTrue(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithContentDescription("Library options").performClick()
+            waitFor("Synced Library")
+            compose.onNodeWithText("Synced Library").performClick()
+            click("Connect GitHub")
+            waitFor("GitHub connected")
+            click("Create private repository")
+            waitFor("Return to Vaultor and load or refresh repositories.")
+            click("Grant repository access")
+            waitFor("Return to Vaultor and load or refresh repositories.")
+            click("Load repositories")
+            click("fixture-owner/private-notes · Private")
+            click("Load locations")
+            click("main (default)")
+            click("Refresh files")
+            waitFor("Files refreshed")
+            compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().also {
+                org.junit.Assert.assertTrue(it.isEmpty())
+            }
+        }
+    }
+
     private fun openFromLibrary() {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1

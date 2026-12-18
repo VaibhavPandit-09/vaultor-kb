@@ -192,11 +192,19 @@ fn deployment(workspace: Uuid, client: Option<&str>, app: Option<&str>) -> Optio
     })
 }
 
+#[path = "../../src-tauri/github_app_onboarding.rs"]
+mod onboarding;
+
+fn configured_installation_url() -> Option<String> {
+    onboarding::installation_url(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG")?)
+}
+
 // Fixed-installation QA pins are not a production deployment.
 fn configured_app(workspace: Uuid) -> Option<AppIdentity> {
     if cfg!(feature = "synced-library-fixture") {
         return None;
     }
+    configured_installation_url()?;
     deployment(
         workspace,
         option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"),
@@ -331,6 +339,8 @@ struct Response {
     #[serde(rename = "selectedRepository")]
     selected_repository: Option<Label>,
     repositories: Option<Vec<Choice>>,
+    #[serde(rename = "installationUrl")]
+    installation_url: Option<String>,
     authorization: View,
     folder: Option<String>,
     branch: Option<String>,
@@ -393,7 +403,7 @@ fn message(error: Error) -> &'static str {
         Error::GrantUnavailable => {
             "Repository access changed. Reload repositories. Local edits are retained."
         }
-        Error::StaleHandle => "Connect GitHub again before loading branches.",
+        Error::StaleHandle => "Reconnect before refreshing this location.",
         Error::Storage => "Could not access the protected GitHub grant.",
         Error::Denied | Error::WrongScope => {
             "GitHub did not grant access to the configured repository."
@@ -565,7 +575,7 @@ fn run_setup<'local>(
         Request::Disconnect => session.auth.disconnect(&mut vault).map_err(message),
         Request::OpenNote { path } => session.browser.open(
             &mut cache,
-            branch.as_deref().ok_or("Choose a verified branch first.")?,
+            branch.as_deref().ok_or("Choose a location first.")?,
             path,
         ),
         Request::CloseNote => {
@@ -573,7 +583,7 @@ fn run_setup<'local>(
             Ok(())
         }
         Request::SaveNote { editor, markdown } => {
-            let selected = branch.as_deref().ok_or("Choose a verified branch first.")?;
+            let selected = branch.as_deref().ok_or("Choose a location first.")?;
             session
                 .browser
                 .save(&mut cache, selected, editor, &markdown)
@@ -591,7 +601,7 @@ fn run_setup<'local>(
         | Request::Sync { handle, .. }
         | Request::Resolve { handle, .. }
         | Request::SelectFolder { handle, .. } => {
-            let selected = branch.as_deref().ok_or("Choose a verified branch first.")?;
+            let selected = branch.as_deref().ok_or("Choose a location first.")?;
             let choice = match &request {
                 Request::SelectFolder { folder, .. } => Some(folder.clone()),
                 _ => None,
@@ -691,9 +701,9 @@ fn run_setup<'local>(
                     let result = session.browser.resolve(&mut cache, selected, editor, keep);
                     if result.is_ok() {
                         notice = Some(if keep {
-                            "Local version queued. Sync to publish."
+                            "Local version saved. Use Sync now to send it."
                         } else {
-                            "Repository version accepted"
+                            "Online version accepted"
                         });
                     }
                     result
@@ -701,13 +711,13 @@ fn run_setup<'local>(
                 Ok(Ok(status)) => {
                     session.browser.reload(&mut cache, selected)?;
                     notice = Some(match status {
-                        SyncStatus::Idle if sync_path.is_none() => "Branch pulled",
+                        SyncStatus::Idle if sync_path.is_none() => "Files refreshed",
                         SyncStatus::Idle => "No pending edit for this note",
                         SyncStatus::Confirmed => "Sync confirmed",
                         SyncStatus::RefreshRequired => {
                             "Sync needs a retry. Your edit is still saved."
                         }
-                        SyncStatus::Conflict(_) => "Sync conflict. Review both versions.",
+                        SyncStatus::Conflict(_) => "Review conflicting changes.",
                     });
                     Ok(())
                 }
@@ -715,7 +725,7 @@ fn run_setup<'local>(
                 Ok(Err(UpdateError::Sync(SyncError::Provider(ProviderError::AccessDenied)))) => {
                     invalidate = true;
                     session.auth.revoke(&mut vault).map_err(message)?;
-                    Err("GitHub access changed. Your saved edits remain on this device.")
+                    Err("Access changed. Your saved changes remain on this device.")
                 }
                 Ok(Err(UpdateError::Sync(_))) => {
                     Err("Could not complete the request. Your saved edits remain on this device.")
@@ -728,7 +738,7 @@ fn run_setup<'local>(
         }
         #[cfg(feature = "synced-library-fixture")]
         Request::FixtureCompete { editor } if disposable => {
-            let selected = branch.as_deref().ok_or("Choose a verified branch first.")?;
+            let selected = branch.as_deref().ok_or("Choose a location first.")?;
             let path_in_repo = session.browser.path(&cache, selected, editor)?;
             fixture_remote(
                 path,
@@ -770,7 +780,7 @@ fn run_setup<'local>(
                         workspace,
                     };
                     let found = Github::setup(transport(), repo.into())
-                        .map_err(|_| "Could not load branches for the verified repository.")?;
+                        .map_err(|_| "Could not load locations for this connection.")?;
                     if found.repository != grant.full_name
                         || found.visibility != if grant.public { "PUBLIC" } else { "PRIVATE" }
                     {
@@ -779,7 +789,7 @@ fn run_setup<'local>(
                     }
                     if let Some(branch) = &selected {
                         if !found.branches.contains(branch) {
-                            return Err("That branch is unavailable. Refresh the branch list.");
+                            return Err("That location is unavailable. Refresh connection settings.");
                         }
                         let scope = Repository {
                             provider: "github".into(),
@@ -788,7 +798,7 @@ fn run_setup<'local>(
                         };
                         Github::new(transport(), repo.into(), branch.clone())
                             .and_then(|mut git| git.head(&scope))
-                            .map_err(|_| "The selected branch is no longer available.")?;
+                            .map_err(|_| "The selected location is no longer available.")?;
                     }
                     Ok(found)
                 },
@@ -839,6 +849,7 @@ fn run_setup<'local>(
     }
     serde_json::to_value(Response {
         repositories,
+        installation_url: if disposable { None } else { configured_installation_url() },
         selected_repository: session.selected.as_ref().map(|s| Label::from(&s.grant)),
         authorization,
         folder: cache.folder.as_ref().map(|f| f.path().to_owned()),
