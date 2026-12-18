@@ -38,7 +38,7 @@ The fixture uses sample notes and simulated GitHub replies. It does not sign in 
 
 ### Synced Library on Windows
 
-GitHub sync in this release is configured for **@VaibhavPandit-09**. Open **Synced Library** from Library and choose **Connect GitHub**. In your browser, sign in with that account and enter the device code to approve Vaultor, then return to the app.
+Open **Synced Library** from Library and choose **Connect GitHub**. In your browser, sign in to GitHub and enter the device code. Vaultor loads your available repositories once you’re connected.
 
 Use an existing repository, or choose **Create private repository**. In GitHub choose **Private** and add a README so you have a file to start with. Use **Grant repository access** and give Vaultor access to only the intended repository. If Vaultor is already installed, **Manage existing access** opens GitHub’s installation settings. Return to Vaultor and choose **Load repositories** or **Refresh repositories**. Select your repository, load its locations, then choose the default location unless you need another one.
 

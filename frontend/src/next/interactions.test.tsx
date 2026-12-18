@@ -154,6 +154,7 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
  const installUrl='https://github.com/apps/vaultor-disposable/installations/new';
  const selected={name:'sample/private-files',public:false};
  let auth='disconnected';
+ let attempts=0;
  let approved=false;
  let granted=false;
  let chosen=false;
@@ -164,7 +165,8 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
   if(name==='synced_library_fixture_available')return false;
   if(name!=='synced_library_setup')return fallback(name,args);
   const request=args?.request as {op:string;choice?:string;branch?:string;path?:string};
-  if(request.op==='connect')auth='awaitingApproval';
+  if(request.op==='connect'){auth='awaitingApproval';attempts++;}
+  if(request.op==='cancelAuthorization')auth='cancelled';
   if(request.op==='pollAuthorization'&&approved)auth='connected';
   if(request.op==='selectRepository'){
    expect(request.choice).toBe('verified-choice');
@@ -178,29 +180,36 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
    repositories:request.op==='listRepositories'?(granted?[{choice:'verified-choice',label:selected}]:[]):null,
    note:request.op==='openNote'?{session:'note',path:request.path,markdown:'# First file',local:'cached',conflict:null}:null,
    authorization:{status:auth,connectionHandle:auth==='connected'?'grant':null,authorization:auth==='awaitingApproval'?
-    {id:'attempt',userCode:'SYNTHETIC',verificationUri:'https://github.com/login/device',pollAfterMs:150,expiresInMs:9000}:null}};
+    {id:'attempt-'+attempts,userCode:'SYNTHETIC',verificationUri:'https://github.com/login/device',pollAfterMs:150,expiresInMs:9000}:null}};
  });
  try {
   setup();
   fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  expect(dialog.getByText(/configured for @VaibhavPandit-09/)).toBeTruthy();
   fireEvent.click(await dialog.findByRole('button',{name:'Connect GitHub'}));
   fireEvent.click(await dialog.findByRole('button',{name:'Open GitHub device approval'}));
   expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:'https://github.com/login/device'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Cancel authorization'}));
+  await dialog.findByText('Authorization cancelled.');
+  fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
+  await dialog.findByRole('button',{name:'Open GitHub device approval'});
   approved=true;
-  fireEvent.click(await dialog.findByRole('button',{name:'Load repositories'}));
-  await dialog.findByText(/No repositories with write access yet/);
-  fireEvent.click(dialog.getByRole('button',{name:'Create private repository'}));
+  const consent = await dialog.findByRole('button',{name:'Choose a repository on GitHub'});
+  expect(dialog.queryByRole('button',{name:'Disconnect'})).toBeNull();
+  fireEvent.click(dialog.getByText('Need a new repository?'));
+  fireEvent.click(dialog.getByRole('button',{name:'Create a private repository on GitHub'}));
   expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:'https://github.com/new'}});
-  fireEvent.click(dialog.getByRole('button',{name:'Grant repository access'}));
+  fireEvent.click(consent);
   expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:installUrl}});
+  fireEvent.focus(window);
+  await dialog.findByRole('button',{name:'Check access again'});
+  expect(dialog.queryByRole('combobox',{name:'GitHub repository'})).toBeNull();
+  fireEvent.click(await dialog.findByRole('button',{name:'Choose a repository on GitHub'}));
   granted=true;
-  fireEvent.click(dialog.getByRole('button',{name:'Refresh repositories'}));
+  fireEvent.focus(window);
   await dialog.findByRole('option',{name:'sample/private-files (private)'});
   fireEvent.change(dialog.getByRole('combobox',{name:'GitHub repository'}),{target:{value:'verified-choice'}});
   fireEvent.click(dialog.getByRole('button',{name:'Use repository'}));
-  fireEvent.click(await dialog.findByRole('button',{name:'Load locations'}));
   await dialog.findByRole('option',{name:'main (default)'});
   fireEvent.change(dialog.getByLabelText('Location'),{target:{value:'main'}});
   fireEvent.click(await dialog.findByRole('button',{name:'Refresh files'}));
@@ -241,8 +250,6 @@ it('uses opaque eligible repository choices from Library and keeps public visibi
   setup();
   fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  fireEvent.click(await dialog.findByRole('button',{name:'Load repositories'}));
-  expect(dialog.queryByRole('button',{name:'Load locations'})).toBeNull();
   await dialog.findByRole('option',{name:'org/private-notes (private)'});
   fireEvent.change(dialog.getByRole('combobox',{name:'GitHub repository'}),{target:{value:'public-choice'}});
   fireEvent.click(dialog.getByRole('button',{name:'Use repository'}));
@@ -250,7 +257,6 @@ it('uses opaque eligible repository choices from Library and keeps public visibi
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
    workspace:'fixture',connectionHandle:'grant',request:{op:'selectRepository',choice:'public-choice'},
   });
-  fireEvent.click(dialog.getByRole('button',{name:'Load locations'}));
   await dialog.findByText(/GitHub authorization expired or changed/);
   expect(dialog.getByText(/Synced edits in this repository will be public/)).toBeTruthy();
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);

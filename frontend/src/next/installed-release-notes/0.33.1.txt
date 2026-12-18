@@ -1,0 +1,7 @@
+Vaultor Next 0.33.1 for Windows
+
+Synced Library now supports GitHub accounts that install the Vaultor App. Open Library → Synced Library, sign in, and choose a repository. If you haven’t granted access yet, choose one repository on GitHub. Vaultor checks for it when you return.
+
+Connection management is under Connection settings. Your cached files and pending changes stay available on this device.
+
+To install from 0.33.0, open Settings → Application and Storage → Check for updates. Choose Download update, then Update and restart once verification finishes.

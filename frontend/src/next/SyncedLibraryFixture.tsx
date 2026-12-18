@@ -130,6 +130,9 @@ export default function SyncedLibraryFixture({
   const alive = useRef(false);
   const cancelledAttempt = useRef<string | undefined>(undefined);
   const cancelling = useRef(false);
+  const loadedRepositories = useRef<string | null>(null);
+  const loadedLocations = useRef<string | null>(null);
+  const waitingForConsent = useRef(false);
   const note = view?.note;
   const device = view?.authorization.authorization;
   const dirty = note != null && markdown !== note.markdown;
@@ -138,6 +141,9 @@ export default function SyncedLibraryFixture({
 
   useEffect(() => {
     alive.current = true;
+    loadedRepositories.current = null;
+    loadedLocations.current = null;
+    waitingForConsent.current = false;
     running.current = true;
     let current = true;
     onBlockingChange(true);
@@ -173,9 +179,10 @@ export default function SyncedLibraryFixture({
     setBusy(true);
     setError('');
     if (request.op === 'listRepositories') {
-      setRepositories(null);
+      waitingForConsent.current = false;
       setChoice('');
     }
+    if (request.op === 'selectRepository') loadedLocations.current = null;
     onBlockingChange(true);
     let remainsDirty = dirty;
     const wasCancelled = () => request.op === 'pollAuthorization' && request.id === cancelledAttempt.current;
@@ -258,6 +265,41 @@ export default function SyncedLibraryFixture({
     return () => window.clearTimeout(timer);
   });
 
+  useEffect(() => {
+    const handle = view?.authorization.connectionHandle;
+    if (view?.connection !== 'connected') {
+      loadedRepositories.current = null;
+      loadedLocations.current = null;
+      waitingForConsent.current = false;
+      return;
+    }
+    if (!production || locked || !handle || view.branch) return;
+    if (view.repositoryPicker && !view.selectedRepository && loadedRepositories.current !== handle) {
+      loadedRepositories.current = handle;
+      void perform({op:'listRepositories'});
+    } else if (view.selectedRepository && loadedLocations.current !== view.selectedRepository.name) {
+      loadedLocations.current = view.selectedRepository.name;
+      void perform({op:'listBranches'});
+    }
+  });
+
+  useEffect(() => {
+    if (!production || locked || view?.connection !== 'connected') return;
+    const returned = () => {
+      if (!waitingForConsent.current || document.visibilityState === 'hidden' || running.current) return;
+      void perform({op:'listRepositories'});
+    };
+    const focused = () => {
+      if (document.visibilityState !== 'hidden') returned();
+    };
+    window.addEventListener('focus', focused);
+    document.addEventListener('visibilitychange', returned);
+    return () => {
+      window.removeEventListener('focus', focused);
+      document.removeEventListener('visibilitychange', returned);
+    };
+  });
+
   const openDeviceApproval = async () => {
     try {
       await linkedCommand({op:'web',url:'https://github.com/login/device'});
@@ -268,9 +310,11 @@ export default function SyncedLibraryFixture({
 
   const openRepositorySetup = async (url: string) => {
     try {
+      if (url === view?.installationUrl || url === 'https://github.com/settings/installations') waitingForConsent.current = true;
       await linkedCommand({ op: 'web', url });
     } catch {
-      if (alive.current) setError('Could not open your browser. Try again from connection settings.');
+      waitingForConsent.current = false;
+      if (alive.current) setError('Could not open GitHub. Try again.');
     }
   };
   const dismiss = () => {
@@ -291,19 +335,17 @@ export default function SyncedLibraryFixture({
       description={production ? "Browse files, work offline, and choose when to sync your changes." : "Sample repository using simulated GitHub responses on this device."}
       onClose={dismiss}>
       <div className="next-sync-fixture">
-        {production && view?.branch && <button type="button" className="library-button"
+        {production && (view?.branch || hasGrant) && <button type="button" className="library-button"
           aria-expanded={showConnection} disabled={locked} onClick={() => setShowConnection(!showConnection)}>
           Connection settings
         </button>}
-        {production && (!view?.branch || !hasGrant || showConnection) &&
-          <p>GitHub sync in this release is configured for @VaibhavPandit-09. Use that account to connect.</p>}
-        {(!production || !view?.branch || !hasGrant || showConnection) && <div className="next-sync-fixture-actions">
-          <button type="button" className="library-button"
+        {(!production || (!device && !hasGrant) || showConnection) && <div className="next-sync-fixture-actions">
+          {(!production || !hasGrant) && <button type="button" className="library-button library-button-primary"
             disabled={locked || !!device || hasGrant}
             onClick={() => void perform({ op: 'connect', repository: 'notesSandbox' })}>
             {production ? 'Connect GitHub' : view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
-          </button>
-          {(production || view?.repository) && view && view.connection !== 'disconnected' &&
+          </button>}
+          {(!production || showConnection) && view && view.connection !== 'disconnected' && !device &&
             <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'disconnect' })}>Disconnect</button>}
         </div>}
@@ -311,7 +353,7 @@ export default function SyncedLibraryFixture({
           <p>{production && !view?.simulation ? "Device code" : "Simulation code"} <strong>{device.userCode}</strong></p>
           <p>{production && !view?.simulation ? "In your browser, open " : "Live authorization would use "}{device.verificationUri}.{production && !view?.simulation ? " Enter the device code to continue." : " Approve the simulated device here."}</p>
           <div className="next-sync-fixture-actions">
-            {production && !view?.simulation && <button type="button" className="library-button"
+            {production && !view?.simulation && <button type="button" className="library-button library-button-primary"
               onClick={()=>void openDeviceApproval()}>Open GitHub device approval</button>}
             {(!production || view?.simulation) && <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'approveDevice', id: device.id })}>Approve simulated device</button>}
@@ -330,10 +372,13 @@ export default function SyncedLibraryFixture({
             {view.selectedRepository.public && '. Synced edits in this repository will be public.'}
           </p>}
           {view.connection === 'connected' && view.repositoryPicker && <>
-            {production && view.installationUrl && <GitHubRepositorySetup
-              installationUrl={view.installationUrl} disabled={locked} open={url => void openRepositorySetup(url)}/>}
-            <button type="button" className="library-button" disabled={locked}
-              onClick={() => void perform({ op: 'listRepositories' })}>{repositories ? 'Refresh repositories' : 'Load repositories'}</button>
+            {production && view.installationUrl && (!view.selectedRepository || showConnection) && <GitHubRepositorySetup
+              installationUrl={view.installationUrl} disabled={locked} hasChoices={Boolean(repositories?.length)}
+              loading={repositories === null && !error} settings={showConnection}
+              open={url => void openRepositorySetup(url)}/>}
+            {(!production || showConnection || Boolean(error) || repositories?.length === 0) &&
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => void perform({ op: 'listRepositories' })}>{production ? 'Check access again' : repositories ? 'Refresh repositories' : 'Load repositories'}</button>}
             {repositories?.length ? <form className="next-sync-fixture-actions" aria-label="Select GitHub repository"
               onSubmit={event => { event.preventDefault(); if (!locked && choice) void perform({ op: 'selectRepository', choice }); }}>
               <label htmlFor="next-sync-repository">GitHub repository</label>
@@ -343,14 +388,15 @@ export default function SyncedLibraryFixture({
                   {item.label.name} ({item.label.public ? 'public' : 'private'})
                 </option>)}
               </select>
-              <button type="submit" className="library-button" disabled={locked || !choice}>Use repository</button>
-            </form> : repositories && <p role="status">No repositories with write access yet. Grant access on GitHub, then refresh repositories.</p>}
+              <button type="submit" className="library-button library-button-primary" disabled={locked || !choice}>Use repository</button>
+            </form> : !production && repositories && <p role="status">No repositories with write access yet.</p>}
           </>}
           {view.connection === 'connected' && (!view.repositoryPicker || view.selectedRepository) && <>
-            <button type="button" className="library-button" disabled={locked}
-              onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Refresh locations' : 'Load locations'}</button>
+            {(!production || showConnection || Boolean(error) || catalog?.branches.length === 0) &&
+              <button type="button" className="library-button" disabled={locked}
+                onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Check locations again' : 'Load locations'}</button>}
             {catalog && <>
-              <p>Account: {catalog.account} · Repository: {catalog.repository}{catalog.visibility && ` (${catalog.visibility.toLowerCase()})`}</p>
+              {(!production || showConnection) && <p>{catalog.account} · {catalog.repository}</p>}
               {catalog.visibility === 'PUBLIC' && !view.selectedRepository && <p>Synced edits in this repository will be public.</p>}
               {catalog.branches.length ? <>
                 <label htmlFor="next-sync-branch">Location</label>
@@ -361,7 +407,7 @@ export default function SyncedLibraryFixture({
                     {branch}{branch === catalog.defaultBranch ? ' (default)' : ''}
                   </option>)}
                 </select>
-              </> : <p role="status">No files are available yet. Add a README on GitHub, then refresh locations.</p>}
+              </> : <p role="status">This repository has no starting branch. Initialize it on GitHub, then check locations again.</p>}
             </>}
           </>}
           </>}

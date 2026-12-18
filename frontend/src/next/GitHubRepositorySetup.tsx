@@ -1,21 +1,29 @@
 const createRepository = 'https://github.com/new';
 const manageInstallations = 'https://github.com/settings/installations';
 
-export default function GitHubRepositorySetup({ installationUrl, disabled, open }: {
+export default function GitHubRepositorySetup({ installationUrl, disabled, hasChoices, loading, settings, open }: {
   installationUrl: string;
   disabled: boolean;
+  hasChoices: boolean;
+  loading: boolean;
+  settings: boolean;
   open: (url: string) => void;
 }) {
-  return <section aria-label="GitHub repository setup">
-    <p>Choose a repository you already have access to, or create a private one. On GitHub, choose <strong>Private</strong> and add a README so there is a file to start with.</p>
-    <div className="next-sync-fixture-actions">
+  if (loading && !settings) return <p role="status">Looking for repositories you’ve granted…</p>;
+  if (hasChoices && !settings) return null;
+  return <section aria-label="Repository access">
+    {!hasChoices && <p>Choose one repository on GitHub. Vaultor will check access when you return.</p>}
+    <button type="button" className={hasChoices ? 'library-button' : 'library-button library-button-primary'}
+      disabled={disabled} onClick={() => open(installationUrl)}>
+      {hasChoices ? 'Grant access to another repository' : 'Choose a repository on GitHub'}
+    </button>
+    {!hasChoices && <details>
+      <summary>Need a new repository?</summary>
+      <p>Choose Private on GitHub and initialize it with a README so it has a starting branch. Then grant access to that repository.</p>
       <button type="button" className="library-button" disabled={disabled}
-        onClick={() => open(createRepository)}>Create private repository</button>
-      <button type="button" className="library-button" disabled={disabled}
-        onClick={() => open(installationUrl)}>Grant repository access</button>
-      <button type="button" className="library-button" disabled={disabled}
-        onClick={() => open(manageInstallations)}>Manage existing access</button>
-    </div>
-    <p>On GitHub, give Vaultor access to only the repository you want. Then return to Vaultor and load or refresh repositories.</p>
+        onClick={() => open(createRepository)}>Create a private repository on GitHub</button>
+    </details>}
+    {settings && <button type="button" className="library-button" disabled={disabled}
+      onClick={() => open(manageInstallations)}>Manage access on GitHub</button>}
   </section>;
 }
