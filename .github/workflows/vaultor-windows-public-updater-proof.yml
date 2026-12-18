@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '2f3a5ec70a20d50a01b9f58c8897676552fae802' &&
+      github.event.before == '7729465410ea9541116525ed80a23c9d76284b4d' &&
       github.run_attempt == 1
     strategy:
       fail-fast: false
@@ -53,13 +53,19 @@ jobs:
               throw 'Anonymous public file digest mismatch'
             }
           }
-          $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest"
-          $noteHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($latest.body))).ToLowerInvariant()
-          if ($latest.id -ne 488031849 -or $latest.draft -or $latest.prerelease -or $latest.tag_name -cne 'v0.33.3' -or
-              $latest.target_commitish -cne $target -or @($latest.assets).Count -ne 5 -or
-              $noteHash -cne '6c0eedacfe5c569f6a0295a0827b0b3cdffac322a30508577486869ad58b5573') {
-            throw 'Anonymous latest release identity, notes, or asset count differs'
+          $observed = $false
+          for ($sample = 1; $sample -le 5; $sample++) {
+            $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest"
+            $noteHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($latest.body))).ToLowerInvariant()
+            $assetCount = @($latest.assets).Count
+            Write-Output "Anonymous latest sample ${sample}: id=$($latest.id) tag=$($latest.tag_name) assets=$assetCount notesSHA256=$noteHash"
+            $observed = $latest.id -eq 488031849 -and !$latest.draft -and !$latest.prerelease -and $latest.tag_name -ceq 'v0.33.3' -and
+              $latest.target_commitish -ceq $target -and $assetCount -eq 5 -and
+              $noteHash -ceq '6c0eedacfe5c569f6a0295a0827b0b3cdffac322a30508577486869ad58b5573'
+            if ($observed) { break }
+            if ($sample -lt 5) { Start-Sleep -Seconds 10 }
           }
+          if (!$observed) { throw 'Anonymous latest release identity, notes, or asset count differs' }
           $ref = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/ref/tags/v0.33.3").object
           if ($ref.type -ceq 'tag') {
             $ref = (Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/tags/$($ref.sha)").object
