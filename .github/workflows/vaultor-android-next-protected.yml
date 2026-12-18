@@ -59,8 +59,8 @@ jobs:
           approved_draft='488061421'
           approved_notes='0f2a4fac849506fc293892b33d5897b78e95f5e52e7b54e0ab5911b9056fad20'
           [[ "$approved_draft" =~ ^[1-9][0-9]*$ && "$approved_notes" =~ ^[a-f0-9]{64}$ ]]
-          run_id='50316763472'
-          job_id='155208765591'
+          run_id='50319446069'
+          job_id='155218113005'
           [[ "$expected_source" =~ ^[a-f0-9]{40}$ && "$expected_digest" =~ ^[a-f0-9]{64}$ ]]
           test "$INPUT_SOURCE" = "$expected_source"
           test "$INPUT_DIGEST" = "$expected_digest"
