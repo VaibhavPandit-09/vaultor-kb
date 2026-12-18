@@ -1,4 +1,4 @@
-name: "Windows 0.32.9 — exact signed qualification and draft attachment"
+name: "Windows 0.33.0 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '065b6235b33b500cddf0c1caeead45254d2e43f9' &&
+      github.event.before == '0395e47226990296b446cb918da4789d444bc322' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,14 +29,34 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: 'bbd8554973bf150c2b83c665168e09cd4a3e665e'
-      TOOLING_SHA: 'bbd8554973bf150c2b83c665168e09cd4a3e665e'
+      SOURCE_SHA: '582380141e415ab70938375d702f3c923ee0a292'
+      TOOLING_SHA: '44217a0eeeb2206157034ceed011c4c56f30948e'
       REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
-      CANDIDATE_VERSION: '0.32.9'
-      APPROVED_DRAFT_ID: '485079938'
-      APPROVED_NOTES_SHA256: 'e8862da8478865df0b7fd97a385b5c03bf648770c7a8062c238796b672eb8d74'
+      CANDIDATE_VERSION: '0.33.0'
+      APPROVED_DRAFT_ID: '487654574'
+      APPROVED_APP_IDENTITY_SHA256: 'c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840'
+      APPROVED_NOTES_SHA256: '33d230fc91a98f7b46b6e189010a43dd954dc940227d1494258888696131c8f4'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
+      - name: Verify approved production App configuration
+        env:
+          VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID }}
+          VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID }}
+          VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG }}
+        run: |
+          if ($env:APPROVED_DRAFT_ID -cnotmatch '^[1-9][0-9]*$' -or
+              $env:APPROVED_APP_IDENTITY_SHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+              $env:VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID -cnotmatch '^[A-Za-z0-9._-]{1,128}$' -or
+              $env:VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID -ceq 'VaultorSyntheticBuildOnly' -or
+              $env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID -cnotmatch '^[1-9][0-9]*$' -or
+              $env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$' -or
+              $env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG -ceq 'vaultor-synthetic-build-only') {
+            throw 'Approved stable release and production GitHub App IDs are required'
+          }
+          $identity = "$($env:VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID)`n$($env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID)`n$($env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG)"
+          $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity))).ToLowerInvariant()
+          if ($digest -cne $env:APPROVED_APP_IDENTITY_SHA256) { throw 'Production App identity differs from approval' }
+
       - name: Set up Node 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -80,7 +100,8 @@ jobs:
           path: candidate-evidence
           sparse-checkout: |
             docs/desktop/windows-candidate-evidence.mjs
-            docs/desktop/attach-qualified-draft.py
+            docs/desktop/attach-qualified-draft-0330.py
+            docs/desktop/synced-library-qualification/installed-owner-smoke.mjs
             docs/desktop/windows-0325-qualification/verify-trash-restore-0326.mjs
             docs/desktop/windows-0325-qualification/verify-search-options-0326.mjs
             docs/desktop/windows-0325-qualification/verify-library-menus-0327.mjs
@@ -94,7 +115,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python candidate-evidence/docs/desktop/attach-qualified-draft.py $env:APPROVED_DRAFT_ID --check-empty
+          python candidate-evidence/docs/desktop/attach-qualified-draft-0330.py $env:APPROVED_DRAFT_ID --check-empty
           if ($LASTEXITCODE -ne 0) { throw 'Draft approval or preflight failed' }
 
       - name: Check out pinned disposable test tooling for reuse
@@ -114,7 +135,7 @@ jobs:
           }
           git -C candidate-qualification merge-base --is-ancestor $env:SOURCE_SHA $env:TOOLING_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Tooling lost the approved product source' }
-          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- . ':(exclude).github/workflows/vaultor-consolidation-windows.yml' ':(exclude)next/scripts/qualify-windows.mjs' ':(exclude)next/scripts/qualify-installed-highlights-trash.mjs'
+          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- . ':(exclude).github/workflows/windows-synced-library-onboarding-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/installed-release-package.mjs'
           if ($LASTEXITCODE -ne 0) { throw 'Qualification tooling changed product bytes' }
           if ((git -C candidate-evidence rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) {
             throw 'Evidence checkout differs from activation'
@@ -160,6 +181,10 @@ jobs:
       - name: Package NSIS with the production pin and no signing input
         id: package
         working-directory: candidate-source
+        env:
+          VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID }}
+          VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID }}
+          VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
@@ -168,6 +193,10 @@ jobs:
           if (Test-Path -LiteralPath $overlay) { throw 'Packaging overlay already exists' }
           try {
             $config = Get-Content next/src-tauri/tauri.windows-release.conf.json -Raw | ConvertFrom-Json -AsHashtable
+            if ($config.identifier -cne 'com.vaultor.next' -or
+                !$config.plugins.updater.pubkey -or $config.plugins.updater.dangerousInsecureTransportProtocol) {
+              throw 'Expected the pinned production updater configuration'
+            }
             $config.bundle.createUpdaterArtifacts = $false
             $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $overlay -Encoding utf8
             ./next/scripts/build-windows.ps1 -Config src-tauri/windows-candidate-unsigned.json
@@ -214,6 +243,7 @@ jobs:
         env:
           INSTALLER_SHA256: ${{ steps.package.outputs.installer_sha256 }}
           IMAGE_SHA256: ${{ steps.package.outputs.image_sha256 }}
+          VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG }}
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($name in @('TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
@@ -237,7 +267,7 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
-          $env:VAULTOR_SESSION_VERSION = '0.32.9'
+          $env:VAULTOR_SESSION_VERSION = '0.33.0'
           $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
@@ -296,6 +326,27 @@ jobs:
             if ($menu.sourceCommit -cne $env:SOURCE_SHA -or $menu.installerSha256 -cne $env:INSTALLER_SHA256 -or
                 !$menu.threeDot -or !$menu.rightClick -or !$menu.inAppPreviewBoth -or !$menu.escapeRestoredBoth -or
                 !$menu.compactDropdownVisible) { throw 'Installed Library menu receipt incomplete' }
+            $syncProbe = Join-Path $fixture 'installed-release-package.mjs'
+            node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","../candidate-evidence","show","HEAD:docs/desktop/synced-library-qualification/installed-owner-smoke.mjs"]));' $syncProbe
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $syncProbe -Algorithm SHA256).Hash.ToLowerInvariant() -cne
+                '2c13f9a3c1ff15f2d7b9a12f2782e75ebda5d5d6824cbd83b3e4d7d74a2acbad') {
+              throw 'Synced Library smoke probe differs from review'
+            }
+            $slug = $env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG
+            if ($slug -cnotmatch '^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$') { throw 'Reviewed App slug is required' }
+            $probeText = [IO.File]::ReadAllText($syncProbe)
+            $oldUrl = 'https://github.com/apps/vaultor-synthetic-build-only/installations/new'
+            if ([regex]::Matches($probeText,[regex]::Escape($oldUrl)).Count -ne 1) { throw 'Unexpected probe URL template' }
+            $prodUrl = "https://github.com/apps/$slug/installations/new"
+            [IO.File]::WriteAllText($syncProbe,$probeText.Replace($oldUrl,$prodUrl))
+            $syncFixture = New-Item -ItemType Directory -Path (Join-Path $fixture 'synced-library')
+            $syncOutput = node $syncProbe $installDir $syncFixture.FullName $env:SOURCE_SHA $env:INSTALLER_SHA256
+            if ($LASTEXITCODE -ne 0) { throw 'Exact signed Synced Library smoke failed' }
+            $sync = $syncOutput | Where-Object { $_.StartsWith('{"sourceCommit"') } | ConvertFrom-Json
+            if ($sync.sourceCommit -cne $env:SOURCE_SHA -or $sync.installerSha256 -cne $env:INSTALLER_SHA256 -or
+                !$sync.installedDisconnected -or !$sync.fixtureFlagsIgnored -or $sync.authorizationStarted -ne $false) {
+              throw 'Exact signed Synced Library receipt incomplete'
+            }
           } finally {
             if (Test-Path -LiteralPath $uninstall) {
               $cleanup = Start-Process -FilePath $uninstall -ArgumentList '/S' -PassThru
@@ -321,6 +372,7 @@ jobs:
           $report | Add-Member -NotePropertyName installedEditorAffordances -NotePropertyValue $affordances[0]
           $report | Add-Member -NotePropertyName installedNotes -NotePropertyValue $notes[0]
           $report | Add-Member -NotePropertyName installedLibraryMenus -NotePropertyValue $menu
+          $report | Add-Member -NotePropertyName installedSyncedLibrary -NotePropertyValue $sync
           $report | Add-Member -NotePropertyName preservation -NotePropertyValue $preservation[0]
           $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $handoff 'verification-manifest.json') -Encoding utf8NoBOM
           $digests = [ordered]@{}
@@ -344,5 +396,5 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Signing inputs reached attachment' }
-          python candidate-evidence/docs/desktop/attach-qualified-draft.py $env:APPROVED_DRAFT_ID (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
+          python candidate-evidence/docs/desktop/attach-qualified-draft-0330.py $env:APPROVED_DRAFT_ID (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
           if ($LASTEXITCODE -ne 0) { throw 'Draft attachment or digest readback failed' }
