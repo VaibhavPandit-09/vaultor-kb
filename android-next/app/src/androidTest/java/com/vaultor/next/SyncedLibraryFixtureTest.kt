@@ -93,6 +93,8 @@ class SyncedLibraryFixtureTest {
                 library.performScrollToNode(hasText("fixture-owner/public-notes · Public"))
                 library.performScrollToNode(hasText("fixture-owner/private-notes · Private"))
                 click("fixture-owner/private-notes · Private")
+                library.performScrollToIndex(0)
+                waitForOutcome("Choose where to sync", "Could not load locations for this connection.")
                 library.performScrollToNode(hasText("review"))
                 library.performScrollToNode(hasText("main (default)"))
                 click("main (default)")

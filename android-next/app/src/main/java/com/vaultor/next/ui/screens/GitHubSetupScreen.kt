@@ -367,9 +367,10 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                         handle != null -> {
                             when {
                                 selectedRepo != null && !showConnection -> {
-                                    if (catalog == null && message == null) Text("Checking your library location…")
-                                    if (catalog?.optJSONArray("branches").strings().isEmpty() && catalog != null) {
-                                        Text("This repository has no starting branch. Initialize it on GitHub, then check again.")
+                                    when {
+                                        catalog == null && message == null -> Text("Checking your library location…")
+                                        catalog?.optJSONArray("branches").strings().isNotEmpty() -> Text("Choose where to sync")
+                                        catalog != null -> Text("This repository has no starting branch. Initialize it on GitHub, then check again.")
                                     }
                                 }
                                 repositories == null && message == null -> Text("Looking for repositories you’ve granted…")
