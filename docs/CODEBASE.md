@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-18 — Simplify first-run Synced Library setup
+
+The setup action copies the device code explicitly and opens GitHub’s documented verification page. Repository selection shows the selected destination. Opening the library checks the default location and loads its files for offline use. Connection settings retain provider-specific controls. The exact narrowed Repository creation grant is compatible with existing sync, while in-app private creation requires the explicit native build flag and verified personal installation. Existing default builds leave creation disabled.
+
 ### 2026-12-18 — Prepare empty private Synced Libraries in Vaultor
 
 The native setup service revalidates the selected private repository grant and checks repository identity and available locations. An explicit Prepare library action creates Welcome.md with GitHub’s create-only Contents endpoint, then re-reads the location list, including after a lost response. Existing locations are returned without writing, and public, renamed or out-of-grant repositories are rejected. GitHub still hosts creation and consent. Eleven controlled Rust provider tests verified initialization, lost-response reconciliation, access and existing synchronization boundaries.

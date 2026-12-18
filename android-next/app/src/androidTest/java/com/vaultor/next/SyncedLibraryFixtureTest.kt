@@ -1,6 +1,8 @@
 package com.vaultor.next
 
+import android.graphics.Bitmap
 import android.view.WindowInsets
+import java.io.File
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -83,6 +85,10 @@ class SyncedLibraryFixtureTest {
                 val backTop = compose.onNodeWithText("Back to Library").fetchSemanticsNode().boundsInWindow.top
                 org.junit.Assert.assertTrue("Back action is below the status bar", topInset > 0 && backTop >= topInset)
                 click("Connect GitHub")
+                waitFor("Copy code & open GitHub")
+                capture("approval-oled")
+                click("Copy code & open GitHub")
+                waitFor("Code copied. Paste it on GitHub to continue.")
                 waitFor("Choose a repository on GitHub")
                 val library = compose.onNode(hasScrollToIndexAction())
                 library.performScrollToNode(hasText("Choose a repository on GitHub"))
@@ -90,26 +96,37 @@ class SyncedLibraryFixtureTest {
                 scenario.moveToState(Lifecycle.State.STARTED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 waitFor("Choose a repository for your library")
+                capture("picker-oled")
                 library.performScrollToNode(hasText("fixture-owner/public-notes · Public"))
                 library.performScrollToNode(hasText("fixture-owner/empty-library · Private"))
                 click("fixture-owner/empty-library · Private")
+                library.performScrollToNode(hasText("Use repository"))
+                click("Use repository")
                 library.performScrollToIndex(0)
                 waitFor("Prepare library")
                 click("Prepare library")
-                waitForOutcome("Choose where to sync",
+                waitForOutcome("Ready to connect",
                     "Could not prepare the library on GitHub. Check locations again before retrying.")
                 println("Onboarding: prepared an empty private repository with one create-only request")
                 click("Connection settings")
                 click("Check access again")
                 library.performScrollToNode(hasText("fixture-owner/private-notes · Private"))
-                library.performScrollToNode(hasText("fixture-owner/private-notes · Private"))
                 click("fixture-owner/private-notes · Private")
+                library.performScrollToNode(hasText("Use repository"))
+                click("Use repository")
                 library.performScrollToIndex(0)
                 click("Hide connection settings")
-                waitForOutcome("Choose where to sync", "Could not load locations for this connection.")
+                waitForOutcome("Ready to connect", "Could not load locations for this connection.")
+                capture("destination-oled")
+                click("Change sync location")
                 library.performScrollToNode(hasText("review"))
+                click("review")
+                library.performScrollToIndex(0)
+                click("Change sync location")
                 library.performScrollToNode(hasText("main (default)"))
                 click("main (default)")
+                library.performScrollToIndex(0)
+                click("Open library")
                 // Native location validation runs on an I/O dispatcher. Keep the header visible
                 // while waiting for the result, even if the connection rows are replaced.
                 library.performScrollToIndex(0)
@@ -120,7 +137,6 @@ class SyncedLibraryFixtureTest {
                     "Could not load locations for this connection.",
                 )
                 println("Onboarding: selected the default location")
-                click("Refresh files")
                 waitForOutcome(
                     "Files refreshed",
                     "Could not complete the request. Your saved edits remain on this device.",
@@ -136,6 +152,15 @@ class SyncedLibraryFixtureTest {
         } finally {
             prefs.themeMode = priorTheme
         }
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.filesDir, "onboarding-captures").apply { mkdirs() }
+        val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        image.recycle()
     }
 
     private fun openFromLibrary() {

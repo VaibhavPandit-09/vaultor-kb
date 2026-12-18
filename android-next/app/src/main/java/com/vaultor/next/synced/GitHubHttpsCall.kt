@@ -48,7 +48,7 @@ internal class GitHubHttpsCall(private val client: OkHttpClient = defaultClient)
     }
 
     /** Big-endian HTTP status and payload. Null is interrupted; empty is over the response limit. */
-    fun execute(request: Request, maxResponse: Int): ByteArray? {
+    fun execute(request: Request, maxResponse: Int, success: Int = 200): ByteArray? {
         val call = synchronized(lock) {
             if (cancelled || active != null) return null
             val now = System.nanoTime()
@@ -67,7 +67,7 @@ internal class GitHubHttpsCall(private val client: OkHttpClient = defaultClient)
                     (response.header("Retry-After") != null || response.header("x-ratelimit-remaining") == "0")
                 ) 429 else response.code
                 val status = byteArrayOf((statusCode ushr 8).toByte(), statusCode.toByte())
-                if (response.code != 200) return status
+                if (response.code != success) return status
                 val body = response.body ?: return null
                 if (body.contentLength() > maxResponse) return ByteArray(0)
                 val source = body.source()

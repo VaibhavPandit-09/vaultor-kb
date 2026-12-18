@@ -1,4 +1,4 @@
-//! Discovery reads only repositories visible to this GitHub App user grant.
+//! Scoped GitHub installation discovery and first-run private repository creation.
 use super::{request, Error, Http, Operation};
 use crate::synced_library_github::valid_node;
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,20 @@ pub fn discover(
     account_id: u64,
     installation: Option<u64>,
 ) -> Result<Vec<RepositoryGrant>, Error> {
+    discover_catalog(http, token, app_id, account_id, installation).map(|(grants, _)| grants)
+}
+
+pub fn creation_enabled() -> bool {
+    option_env!("VAULTOR_SYNC_GITHUB_ENABLE_REPOSITORY_CREATION") == Some("1")
+}
+
+pub fn discover_catalog(
+    http: &mut impl Http,
+    token: &str,
+    app_id: u64,
+    account_id: u64,
+    installation: Option<u64>,
+) -> Result<(Vec<RepositoryGrant>, bool), Error> {
     let deadline = Instant::now() + Duration::from_secs(30);
     let installations = pages(http, token, deadline, || Operation::Installations, "installations")?;
     let eligible: Vec<_> = installations.iter().filter_map(|row| {
@@ -34,20 +48,22 @@ pub fn discover(
         let owner_id = id(&row["account"]["id"])?;
         let owner = slug(&row["account"]["login"])?;
         let permissions = row["permissions"].as_object()?;
+        let can_create = permissions.get("repository_creation").and_then(Value::as_str) == Some("write");
         (installation.is_none_or(|selected| selected == installation_id)
             && row["app_id"].as_u64() == Some(app_id)
             && row["repository_selection"].as_str() == Some("selected")
             && row.get("suspended_at").is_some_and(Value::is_null)
-            && permissions.len() == 2
+            && permissions.len() == 2 + usize::from(can_create)
             && permissions.get("metadata")?.as_str() == Some("read")
             && permissions.get("contents")?.as_str() == Some("write"))
-            .then_some((installation_id, owner_id, owner))
+            .then_some((installation_id, owner_id, owner, can_create && owner_id == account_id))
     }).collect();
+    let can_create = eligible.iter().any(|(_, _, _, personal)| *personal);
     if eligible.len() > MAX_INSTALLATIONS {
         return Err(Error::GrantUnavailable);
     }
     let mut grants = Vec::new();
-    for (installation_id, owner_id, owner) in eligible {
+    for (installation_id, owner_id, owner, _) in eligible {
         let repos = pages(http, token, deadline, || Operation::Repositories(installation_id), "repositories")?;
         grants.extend(repos.iter().filter_map(|row| {
             let repository_id = id(&row["id"])?;
@@ -68,7 +84,44 @@ pub fn discover(
                 .then(|| RepositoryGrant { account_id, installation_id, repository_id, node_id: node_id.into(), owner_id, full_name, public })
         }));
     }
-    Ok(grants)
+    Ok((grants, can_create))
+}
+
+/// Create only in the signed-in personal account. Selection stays in the ordinary grant
+/// picker so a delayed or absent grant cannot attach an unverified repository.
+pub fn create_private(
+    http: &mut impl Http,
+    token: &str,
+    app_id: u64,
+    account_id: u64,
+    name: &str,
+    enabled: bool,
+) -> Result<(), Error> {
+    if !enabled {
+        return Err(Error::Denied);
+    }
+    if name.len() > 100 || matches!(name, "." | "..") || slug(&Value::String(name.into())).is_none() {
+        return Err(Error::InvalidReply);
+    }
+    let (_, approved) = discover_catalog(http, token, app_id, account_id, None)?;
+    if !approved {
+        return Err(Error::Denied);
+    }
+    let body = serde_json::json!({"name": name, "private": true, "auto_init": true});
+    let reply = http.create_private_repository(body.to_string().as_bytes(), token)?;
+    match reply.status {
+        201 => {},
+        401 | 403 | 404 => return Err(Error::Denied),
+        422 => return Err(Error::InvalidReply),
+        _ => return Err(Error::Unavailable),
+    }
+    let repo: Value = serde_json::from_slice(&reply.body).map_err(|_| Error::Unavailable)?;
+    if repo["private"].as_bool() != Some(true) || repo["visibility"].as_str() != Some("private")
+        || id(&repo["owner"]["id"]) != Some(account_id) || repo["name"].as_str() != Some(name)
+        || id(&repo["id"]).is_none() || !repo["node_id"].as_str().is_some_and(valid_node) {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
 }
 
 pub fn revalidate(
@@ -168,6 +221,53 @@ mod tests {
         json!({"id":id,"node_id":format!("R_{id}"),"full_name":format!("org/notes-{id}"),
             "name":format!("notes-{id}"),"owner":{"login":"org","id":8},"visibility":visibility,
             "permissions":{"push":push},"archived":false,"disabled":false})
+    }
+
+    #[test]
+    fn repository_creation_needs_a_personal_selected_installation_and_explicit_build_capability() {
+        struct Creation {
+            account: Value,
+            calls: usize,
+            status: u16,
+            private: bool,
+        }
+        impl Http for Creation {
+            fn request(&mut self, op: Operation, _: &[(&str, &str)], _: Option<&str>) -> Result<Reply, Error> {
+                let payload = match op {
+                    Operation::Installations => json!({"total_count":1,"installations":[self.account]}),
+                    Operation::Repositories(3) => json!({"total_count":1,"repositories":[repo(1,"private",true)]}),
+                    _ => panic!("unexpected endpoint"),
+                };
+                Ok(Reply {status: 200,body: Zeroizing::new(serde_json::to_vec(&payload).unwrap())})
+            }
+            fn create_private_repository(&mut self, body: &[u8], token: &str) -> Result<Reply, Error> {
+                assert_eq!(token, "synthetic-access");
+                assert_eq!(serde_json::from_slice::<Value>(body).unwrap(),
+                    json!({"name":"my-library","private":true,"auto_init":true}));
+                self.calls += 1;
+                Ok(Reply {status: self.status,body: Zeroizing::new(serde_json::to_vec(&json!({
+                    "name":"my-library","private":self.private,"visibility":if self.private {"private"} else {"public"},
+                    "owner":{"id":8},"id":33,"node_id":"R_33"
+                })).unwrap())})
+            }
+        }
+        let mut approved = installation(3,"selected","write");
+        approved["permissions"]["repository_creation"] = json!("write");
+        let mut transport = Creation {account:approved,calls:0,status:201,private:true};
+        assert_eq!(discover(&mut transport,"synthetic-access",2,8,None).unwrap().len(),1);
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,8,"my-library",false),Err(Error::Denied));
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,9,"my-library",true),Err(Error::Denied));
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,8,"../a",true),Err(Error::InvalidReply));
+        assert_eq!(transport.calls,0);
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,8,"my-library",true),Ok(()));
+        transport.private = false;
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,8,"my-library",true),Err(Error::Unavailable));
+        transport.status = 422;
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,8,"my-library",true),Err(Error::InvalidReply));
+        assert_eq!(transport.calls,3);
+        transport.account["permissions"]["administration"] = json!("write");
+        assert_eq!(create_private(&mut transport,"synthetic-access",2,8,"my-library",true),Err(Error::Denied));
+        assert_eq!(transport.calls,3);
     }
 
     #[test]

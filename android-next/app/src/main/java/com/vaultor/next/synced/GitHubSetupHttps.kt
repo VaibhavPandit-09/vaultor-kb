@@ -62,6 +62,21 @@ internal class GitHubSetupHttps(
         }
     }
 
+    fun createPrivateRepository(body: ByteArray, access: ByteArray): ByteArray? {
+        try {
+            if (!networkAvailable() || !isAccessToken(access) || body.size !in 1..512) return null
+            return calls.execute(Request.Builder().url("https://api.github.com/user/repos")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Vaultor-Android")
+                .header("Authorization", "Bearer ${access.decodeToString()}")
+                .header("X-GitHub-Api-Version", "2026-03-10")
+                .post(GitHubHttpsCall.oneShot(body, JSON)).build(), MAX_OAUTH_REPLY, success = 201)
+        } finally {
+            access.fill(0)
+            body.fill(0)
+        }
+    }
+
     fun createStarterNote(owner: String, name: String, body: ByteArray, access: ByteArray): ByteArray? {
         try {
             if (!networkAvailable() || !isAccessToken(access) || !owner.matches(OWNER) ||

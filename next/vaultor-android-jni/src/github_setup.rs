@@ -80,6 +80,19 @@ fn reply_bytes(
 }
 
 impl Http for NativeHttp<'_, '_, '_> {
+    fn create_private_repository(&mut self, body: &[u8], token: &str) -> Result<Reply, Error> {
+        let mut env = self.env.try_borrow_mut().map_err(|_| Error::Unavailable)?;
+        let result = env.with_local_frame(8, |env| {
+            let body = JObject::from(env.byte_array_from_slice(body)?);
+            let token = JObject::from(env.byte_array_from_slice(token.as_bytes())?);
+            let reply = env.call_method(self.client, "createPrivateRepository", "([B[B)[B",
+                &[JValue::Object(&body), JValue::Object(&token)])?.l()?;
+            receive(env, reply, 64 * 1024)
+        });
+        let (status, body) = reply_bytes(&mut env, result).map_err(|_| Error::Unavailable)?;
+        Ok(Reply { status, body })
+    }
+
     fn request(
         &mut self,
         op: Operation,
@@ -316,6 +329,10 @@ enum Request {
     ListRepositories {
         handle: Uuid,
     },
+    CreatePrivateRepository {
+        handle: Uuid,
+        name: String,
+    },
     SelectRepository {
         handle: Uuid,
         choice: Uuid,
@@ -369,6 +386,7 @@ struct Response {
     #[serde(rename = "selectedRepository")]
     selected_repository: Option<Label>,
     repositories: Option<Vec<Choice>>,
+    can_create_repository: Option<bool>,
     #[serde(rename = "installationUrl")]
     installation_url: Option<String>,
     authorization: View,
@@ -510,6 +528,7 @@ fn run_setup<'local>(
     let (mut cache, mut branch) =
         open_cache(path, &app, session.selected.as_ref().map(|s| &s.grant))?;
     let mut repositories = None;
+    let mut can_create_repository = None;
     let mut catalog = None;
     let mut notice = None;
     let had_handle = session.auth.view(&clock).connection_handle.is_some();
@@ -523,15 +542,29 @@ fn run_setup<'local>(
     let mut invalidate = false;
     let outcome = match request {
         Request::Connect if had_handle => Err("Disconnect before changing accounts."),
-        Request::ListRepositories { handle } => {
+        Request::ListRepositories { handle } | Request::CreatePrivateRepository { handle, .. } => {
+            let enabled = grants::creation_enabled();
+            let create = match &request {
+                Request::CreatePrivateRepository { name, .. } => Some(name.as_str()),
+                _ => None,
+            };
             match session.auth.with_app_access(
                 handle,
                 &mut http,
                 &mut vault,
                 &clock,
-                |http, token, account| grants::discover(http, token, app.app_id, account, None),
+                |http, token, account| {
+                    if let Some(name) = create {
+                        grants::create_private(http, token, app.app_id, account, name, enabled)?;
+                    }
+                    grants::discover_catalog(http, token, app.app_id, account, None)
+                },
             ) {
-                Ok(found) => {
+                Ok((found, can_create)) => {
+                    if create.is_some() {
+                        notice = Some("Private repository created. Select it when it appears, or grant access on GitHub.");
+                    }
+                    can_create_repository = Some(enabled && can_create);
                     invalidate = session
                         .selected
                         .as_ref()
@@ -552,6 +585,9 @@ fn run_setup<'local>(
                     );
                     Ok(())
                 }
+                Err(Error::Denied) if create.is_some() => Err("GitHub did not allow creation. Check your connection or create the repository in your browser."),
+                Err(Error::InvalidReply) if create.is_some() => Err("GitHub rejected that repository name. Check whether it is already in use."),
+                Err(_) if create.is_some() => Err("Vaultor could not confirm creation. Check your GitHub repositories before trying again."),
                 Err(e) => Err(message(e)),
             }
         }
@@ -897,6 +933,7 @@ fn run_setup<'local>(
     }
     serde_json::to_value(Response {
         repositories,
+        can_create_repository,
         installation_url: if disposable { None } else { configured_installation_url() },
         selected_repository: session.selected.as_ref().map(|s| Label::from(&s.grant)),
         authorization,
