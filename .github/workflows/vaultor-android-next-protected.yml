@@ -442,11 +442,33 @@ jobs:
           tap(wait("Settings after restart", lambda n: n.get("text") == "Settings"))
           wait("Teal persisted across restart", lambda n: "Teal selected" in (n.get("content-desc") or ""))
           print("PASS all three theme options remained available, with Teal persisted after restart")
-          tap(wait("Library tab after settings", lambda n: n.get("text") == "Library"))
+          # Set a real WindowManager cutout on the disposable Android emulator.
+          cutout = "com.android.internal.display.cutout.emulation.tall"
+          adb("shell", "cmd", "overlay", "enable", "--user", "0", cutout)
+          overlays = adb("shell", "cmd", "overlay", "list", "--user", "0", "android")
+          assert f"[x] {cutout}" in overlays, "Tall cutout overlay is not active"
+          adb("shell", "settings", "put", "system", "font_scale", "1.25")
+          open_library()
+          for _ in range(20):
+              display = adb("shell", "dumpsys", "window", "displays")
+              inset = re.search(r"DisplayCutout\{insets=Rect\(0, ([1-9]\d*) - 0, 0\)", display)
+              if inset:
+                  break
+              time.sleep(.5)
+          else:
+              raise AssertionError("WindowManager did not report a positive top display cutout")
           tap(wait("Library options", lambda n: n.get("content-desc") == "Library options"))
           tap(wait("Synced Library", lambda n: n.get("text") == "Synced Library"))
           wait("production GitHub setup", lambda n: n.get("text") == "Connect GitHub")
           print("PASS exact APK exposes the normal Synced Library setup without starting authorization")
+          back = wait("Back to Library", lambda n: n.get("text") == "Back to Library" or
+                      n.get("content-desc") == "Back to Library")
+          _, top, _, _ = map(int, re.findall(r"\d+", back.get("bounds", "")))
+          assert top >= int(inset[1]), f"Back top {top} overlaps display cutout {inset[1]}"
+          tap(back)
+          wait("Library after tapping Back", lambda n: n.get("content-desc") == "Library options")
+          wait("preserved note after tapping Back", lambda n: n.get("text") == "Note 1")
+          print(f"PASS Back tappable at 125% text with active {inset[1]}px top cutout; button top {top}px")
           JOURNEY
       - name: Qualify and retain the exact unsigned APK
         id: qualify-apk
