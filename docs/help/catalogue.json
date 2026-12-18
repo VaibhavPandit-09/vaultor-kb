@@ -2239,6 +2239,7 @@
         }
       },
       "limitations": [
+        "Expand the connected Windows sidebar location to browse and open Markdown in the regular editor. Save locally keeps edits offline; Sync now sends them explicitly.",
         "The Synced Library fixture requires a disposable desktop qualification build. It uses simulated GitHub replies and preserves sample edits offline, on disconnect and on simulated loss of access.",
         "Windows Next workspaces are separate from Electron. Compatible Electron ZIP versions 1–8 have documented scope and evidence limits. Original Electron databases and linked ZIP versions 9–10 require the original application.",
         "Draft protection follows a debounced SQLite receipt; unsent edits are not crash durable.",

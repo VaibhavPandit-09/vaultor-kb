@@ -22,6 +22,7 @@ mod m4_tests;
 mod m5_tests;
 mod search;
 pub mod synced_library;
+pub mod synced_markdown;
 #[cfg(feature = "desktop")]
 pub mod desktop_sync_notes;
 #[cfg(feature = "github-sync")]

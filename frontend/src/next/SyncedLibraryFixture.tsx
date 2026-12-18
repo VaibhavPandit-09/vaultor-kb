@@ -1,3 +1,5 @@
+import type {JSONContent} from '@tiptap/core';
+import SyncedNotePane from './SyncedNotePane';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -25,6 +27,8 @@ type Request =
   | { op: 'search'; query: string }
   | { op: 'open'; sample: Sample }
   | { op: 'openNote'; path: string }
+  | { op: 'closeNote'; session: string }
+  | { op: 'saveDocument'; session: string; content: JSONContent }
   | { op: 'pullBranch'; branch: string }
   | { op: 'resolve'; session: string; review: string; keepLocal: boolean }
   | { op: 'save'; session: string; markdown: string }
@@ -36,6 +40,8 @@ type NoteView = {
   sample?: Sample;
   path?: string;
   editable?: boolean;
+  content?: JSONContent | null;
+  readOnlyReason?: string;
   conflictReview?: string | null;
   markdown: string;
   local: 'cached' | 'queued' | 'protectedDraft';
@@ -109,9 +115,10 @@ async function requestSetup(workspace: string, request: Request, connectionHandl
 }
 
 export default function SyncedLibraryFixture({
-  workspace, close, onBlockingChange, production = false,
+  workspace, close, onBlockingChange, production = false, integrated,
 }: {
   workspace: string;
+  integrated?: {setupOpen: boolean; sidebar: HTMLElement; editor: HTMLElement; openSetup: () => void};
   production?: boolean;
   close: () => void;
   onBlockingChange: (blocking: boolean) => void;
@@ -125,6 +132,8 @@ export default function SyncedLibraryFixture({
   const [showConnection, setShowConnection] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [view, setView] = useState<View>();
+  const [documentDraft, setDocumentDraft] = useState<JSONContent>();
+  const [editorEpoch, refreshEditor] = useState(0);
   const [markdown, setMarkdown] = useState('');
   const [folderPath, setFolderPath] = useState('');
   const [query, setQuery] = useState('');
@@ -143,7 +152,7 @@ export default function SyncedLibraryFixture({
   const destination = alternateLocation || catalog?.defaultBranch || catalog?.branches[0];
   const note = view?.note;
   const device = view?.authorization.authorization;
-  const dirty = note != null && markdown !== note.markdown;
+  const dirty = note != null && (integrated ? documentDraft != null : markdown !== note.markdown);
   const locked = busy || dirty;
   const hasGrant = view?.connection === 'connected' || view?.connection === 'offline';
 
@@ -216,6 +225,10 @@ export default function SyncedLibraryFixture({
         setChoice('');
       }
       setMarkdown(result.note?.markdown ?? '');
+      if (integrated) {
+        setDocumentDraft(undefined);
+        if (['openNote','pullBranch','resolve','sync'].includes(request.op)) refreshEditor(value=>value+1);
+      }
       if (request.op === 'selectRepository' || request.op === 'selectBranch' || request.op === 'selectFolder') {
         setFolderPath(result.folder ?? '');
         setQuery('');
@@ -237,7 +250,7 @@ export default function SyncedLibraryFixture({
     } catch (failure) {
       if (alive.current && !wasCancelled()) {
         setError(String(failure));
-        if (production) {
+        if (production && request.op !== 'saveDocument') {
           const status = await requestSetup(workspace, { op: 'status' }).catch(() => undefined);
           if (alive.current && status) {
             setView(status);
@@ -362,7 +375,59 @@ export default function SyncedLibraryFixture({
     if (note) void perform({ op: 'scenario', session: note.session, condition });
   };
 
-  return createPortal(
+  const conflictActions = production && note?.conflictReview && <div className="next-sync-fixture-actions">
+    {confirmLocalCopy ? <>
+      <p>Keep your edit based on the reviewed online version? Sync will still be required.</p>
+      <button type="button" className="library-button" disabled={locked || !hasGrant}
+        onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: true })}>Confirm keep local</button>
+      <button type="button" className="library-button" onClick={() => setConfirmLocalCopy(false)}>Cancel</button>
+    </> : <button type="button" className="library-button" disabled={locked || !hasGrant || confirmRepositoryCopy}
+      onClick={() => setConfirmLocalCopy(true)}>Keep my edit…</button>}
+    {confirmRepositoryCopy ? <>
+      <p>Discard the saved local edit and use the reviewed online version?</p>
+      <button type="button" className="library-button" disabled={locked || !hasGrant}
+        onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: false })}>Discard local edit</button>
+      <button type="button" className="library-button" onClick={() => setConfirmRepositoryCopy(false)}>Cancel</button>
+    </> : <button type="button" className="library-button" disabled={locked || !hasGrant || confirmLocalCopy}
+      onClick={() => setConfirmRepositoryCopy(true)}>Use online version…</button>}
+  </div>;
+
+  const browsing = integrated && view?.branch && createPortal(
+    <details key={JSON.stringify([view.branch,view.folder,view.selectedRepository?.name])}
+      className="next-synced-location">
+      <summary>{view.selectedRepository?.name ?? 'Synced Library'} <small>· Synced</small></summary>
+      <div className="next-sidebar-navigation">
+        <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions" onSubmit={event=>{
+          event.preventDefault();
+          if (!locked && query.trim()) void perform({op:'search',query});
+        }}>
+          <input type="search" aria-label="Search files offline" placeholder="Search saved files" value={query} disabled={locked}
+            onChange={event=>{setQuery(event.target.value);setMatches(null);}}/>
+          <button className="library-button" disabled={locked || !query.trim()}>Search</button>
+          {matches && <button type="button" className="library-button" disabled={locked} onClick={()=>{setQuery('');setMatches(null);}}>Clear search</button>}
+        </form>
+        <SyncedFiles paths={view.paths ?? []} matches={matches} root={view.folder ?? ''} disabled={locked}
+          openPath={note?.path} onOpen={path=>void perform({op:'openNote',path})}/>
+        <button className="library-button" disabled={locked || !hasGrant}
+          onClick={()=>void perform({op:'pullBranch',branch:view.branch!})}>Refresh files</button>
+        <button className="library-button" disabled={locked} onClick={integrated.openSetup}>Connection settings</button>
+        {error && !note && <p role="alert">{error}</p>}
+      </div>
+    </details>, integrated.sidebar);
+  const editor = integrated && note?.path && createPortal(
+    <SyncedNotePane key={note.session + ':' + editorEpoch} id={note.session} path={note.path} markdown={note.markdown}
+      content={note.editable === false ? null : note.content} readOnlyReason={note.readOnlyReason} busy={busy} dirty={dirty}
+      pending={note.local !== 'cached'} connection={hasGrant} error={error} conflict={note.conflict && conflicts[note.conflict] || undefined}
+      onlineMarkdown={note.cachedMarkdown} changed={content=>{
+        const changed = JSON.stringify(content) !== JSON.stringify(note.content);
+        setDocumentDraft(changed ? content : undefined);
+        setError('');
+        onBlockingChange(changed);
+      }} save={()=>{if(documentDraft)void perform({op:'saveDocument',session:note.session,content:documentDraft});}}
+      sync={()=>void perform({op:'sync',session:note.session})} close={()=>void perform({op:'closeNote',session:note.session})}
+      conflictActions={conflictActions}/>, integrated.editor);
+
+  return <>{browsing}{editor}{(!integrated || integrated.setupOpen) && createPortal(
     <AppModal open title={production ? "Synced Library" : "Synced Library fixture"} widthClassName="max-w-2xl"
       description={production ? "Browse files, work offline, and choose when to sync your changes." : "Sample repository using simulated GitHub responses on this device."}
       onClose={dismiss}>
@@ -479,7 +544,7 @@ export default function SyncedLibraryFixture({
               {view.folder && <button type="button" className="library-button" disabled={locked}
                 onClick={()=>void perform({op:'selectFolder',path:null})}>Use all folders</button>}
             </form>}
-            <button type="button" className="library-button" disabled={locked || !hasGrant}
+            {!integrated && <><button type="button" className="library-button" disabled={locked || !hasGrant}
               onClick={() => void perform({ op: 'pullBranch', branch: view.branch! })}>Refresh files</button>
             <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions"
               onSubmit={event=>{event.preventDefault();if (!locked && query.trim()) void perform({op:'search',query});}}>
@@ -493,7 +558,7 @@ export default function SyncedLibraryFixture({
             <SyncedFiles key={JSON.stringify([view.selectedRepository?.name, view.branch, view.folder])}
               paths={view.paths ?? []} matches={matches} root={view.folder ?? ''}
               openPath={note?.path} disabled={locked}
-              onOpen={path => void perform({ op: 'openNote', path })}/>
+              onOpen={path => void perform({ op: 'openNote', path })}/></>}
           </>}
           {view.branch && !production && <>
             <label htmlFor="next-sync-sample">Sample note</label>
@@ -522,7 +587,7 @@ export default function SyncedLibraryFixture({
           </>}
         </div>}
         {error && <p role="alert">{error}</p>}
-        {note && <>
+        {!integrated && note && <>
           {note.editable === false && <p>This file is read-only because the editor cannot safely preserve its line endings.</p>}
           <label htmlFor="next-sync-markdown">Markdown</label>
           <textarea id="next-sync-markdown" rows={7} spellCheck={false} value={markdown} disabled={busy} readOnly={note.editable === false}
@@ -550,22 +615,7 @@ export default function SyncedLibraryFixture({
             <summary>Review conflicting changes</summary>
             <pre>{note.cachedMarkdown}</pre>
           </details>}
-          {production && note.conflictReview && <div className="next-sync-fixture-actions">
-            {confirmLocalCopy ? <>
-              <p>Keep your edit based on the reviewed online version? Sync will still be required.</p>
-              <button type="button" className="library-button" disabled={locked}
-                onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: true })}>Confirm keep local</button>
-              <button type="button" className="library-button" onClick={() => setConfirmLocalCopy(false)}>Cancel</button>
-            </> : <button type="button" className="library-button" disabled={locked || confirmRepositoryCopy}
-              onClick={() => setConfirmLocalCopy(true)}>Keep my edit…</button>}
-            {confirmRepositoryCopy ? <>
-              <p>Discard the saved local edit and use the reviewed online version?</p>
-              <button type="button" className="library-button" disabled={locked}
-                onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: false })}>Discard local edit</button>
-              <button type="button" className="library-button" onClick={() => setConfirmRepositoryCopy(false)}>Cancel</button>
-            </> : <button type="button" className="library-button" disabled={locked || confirmLocalCopy}
-              onClick={() => setConfirmRepositoryCopy(true)}>Use online version…</button>}
-          </div>}
+          {conflictActions}
           {!production && hasGrant && <details>
             <summary>Simulation controls</summary>
             <div className="next-sync-fixture-actions">
@@ -591,5 +641,5 @@ export default function SyncedLibraryFixture({
       </div>
     </AppModal>,
     document.body,
-  );
+  )}</>;
 }
