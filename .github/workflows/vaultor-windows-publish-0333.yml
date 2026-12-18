@@ -1,0 +1,127 @@
+name: Publish the verified Windows 0.33.3 stable draft
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-publish-0333.yml]
+permissions: {}
+jobs:
+  publish:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == 'f732950de3391ef165a697e03de168e7d9357f16' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify and publish only the approved draft as latest stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+
+          REPO = 'VaibhavPandit-09/vaultor-kb'
+          SOURCE = 'd7b3694f812e9d1a0915521deefa1db7648dc44c'
+          MASTER = 'bbd8554973bf150c2b83c665168e09cd4a3e665e'
+          WORKFLOWS = '6fa1b6dec2916f8a080b7a5a6473e61439512a50'
+          DRAFT = 488031849
+          TAG = 'v0.33.3'
+          INSTALLER = 'Vaultor-Next-0.33.3-windows-x64-setup.exe'
+          FEED = 'vaultor-next-windows-update.json'
+          NOTES = '6c0eedacfe5c569f6a0295a0827b0b3cdffac322a30508577486869ad58b5573'
+          EXPECTED = {'SHA256SUMS': [901697477, 316, 'sha256:3e56696b7c873a127cc480233496d956391bbe33bd81ecbbe0912c4ef674a270'], 'Vaultor-Next-0.33.3-windows-x64-setup.exe': [901697665, 22659470, 'sha256:92acdd383c1e51078ba1a2bfe877733919066bc6b907d73e024e2024d03983b2'], 'Vaultor-Next-0.33.3-windows-x64-setup.exe.sig': [901697928, 444, 'sha256:eaafc3050690f30bdcf35e36dfc93551258a84cc0139856a89569f8d80a35497'], 'verification-manifest.json': [901698137, 3510, 'sha256:68060ac1434719e199f7acc547d95555d429967c8d5021a5fa849ca2e2665680']}
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def api(path='', options=(), data=None, binary=False):
+              headers = ['-H', 'Accept: application/octet-stream'] if binary else []
+              raw = subprocess.check_output(['gh','api',*options,*headers,'repos/'+REPO+path],input=data)
+              return raw if binary else json.loads(raw)
+
+          def workflows_tree(commit):
+              tree = api('/git/commits/'+commit)['tree']['sha']
+              for directory in ('.github','workflows'):
+                  children = api('/git/trees/'+tree)['tree']
+                  match = [e['sha'] for e in children if e['path'] == directory and e['type'] == 'tree']
+                  require(len(match) == 1, 'Workflow tree cannot be pinned')
+                  tree = match[0]
+              return tree
+
+          def check_release(state, draft):
+              require(state['id'] == DRAFT and state['draft'] is draft and state['prerelease'] is False
+                      and state['tag_name'] == TAG and state['target_commitish'] == SOURCE
+                      and hashlib.sha256(state['body'].encode()).hexdigest() == NOTES, 'Release identity or notes drifted')
+              assets = {a['name']:[a['id'],a['size'],a['digest']] for a in state['assets']}
+              require(len(state['assets']) == len(EXPECTED) and assets == EXPECTED, 'Release asset set drifted')
+
+          def read_verified_asset(name):
+              asset_id, size, digest = EXPECTED[name]
+              data = api('/releases/assets/'+str(asset_id),binary=True)
+              require(len(data) == size and 'sha256:'+hashlib.sha256(data).hexdigest() == digest,
+                      'Release asset bytes drifted')
+              return data
+
+          require(api()['default_branch'] == 'master' and api('/git/ref/heads/master')['object']['sha'] == MASTER,
+                  'The approved default branch or tip changed')
+          require(workflows_tree(SOURCE) == workflows_tree(MASTER) == WORKFLOWS, 'Release target workflow tree differs')
+          env = '/environments/Vaultor_windows_release'
+          policy = api(env)
+          branches = api(env+'/deployment-branch-policies?per_page=100')
+          require(policy['name'] == 'Vaultor_windows_release' and policy['id'] == 29787659101
+                  and [row['type'] for row in policy['protection_rules']] == ['branch_policy']
+                  and policy['deployment_branch_policy'] == {'custom_branch_policies':True,'protected_branches':False}
+                  and branches['total_count'] == len(branches['branch_policies']) == 1
+                  and branches['branch_policies'][0]['name'] == 'codex/vaultor-next-m1'
+                  and branches['branch_policies'][0]['type'] == 'branch', 'Windows release environment drifted')
+          latest = api('/releases/latest')
+          require(latest['id'] == 487911787 and latest['tag_name'] == 'v0.33.2' and not latest['draft']
+                  and not latest['prerelease'] and latest['target_commitish'] == '130cb705ac5d5b505e4f4937a0715dbdee88697d'
+                  and api('/git/ref/tags/v0.33.2')['object']['sha'] == latest['target_commitish'] and any(a['name'] == FEED and
+                  a['digest'] == 'sha256:e1c7e9f73ec90b1b4b01e031367dd5fa1f783a345f2e941bc3937315f05ec7a5'
+                  for a in latest['assets']), 'The approved stable baseline or feed changed')
+          run = api('/actions/runs/50325783805')
+          job = api('/actions/jobs/155240177102')
+          require(run['head_sha'] == 'f732950de3391ef165a697e03de168e7d9357f16' and run['conclusion'] == 'success'
+                  and run['run_attempt'] == 1 and job['run_id'] == run['id'] and job['head_sha'] == run['head_sha']
+                  and job['conclusion'] == 'success', 'Exact stock Settings rehearsal was not verified')
+          for job_id, commit, run_id in [
+                  (155227262639, 'dd2ca4149a2ede5ccad83de9b3defb991b303f8b', 50322075592)]:
+              verified = api('/actions/jobs/'+str(job_id))
+              require(verified['run_id']==run_id and verified['run_attempt']==1 and verified['head_sha']==commit
+                      and verified['conclusion']=='success', 'Candidate signing or stock proof changed')
+          release_path = '/releases/'+str(DRAFT)
+          check_release(api(release_path), True)
+          for asset_name in EXPECTED.keys() - {INSTALLER+'.sig'}:
+              read_verified_asset(asset_name)
+          signature = read_verified_asset(INSTALLER+'.sig').decode('ascii').strip()
+          feed = {'version':'0.33.3','platforms':{'windows-x86_64':{
+              'signature':signature,'url':'https://github.com/'+REPO+'/releases/download/'+TAG+'/'+INSTALLER}}}
+          payload = (json.dumps(feed,separators=(',',':'))+'\n').encode()
+          require(hashlib.sha256(payload).hexdigest() == '709b3988444e0d51be0aa452fb28820577d2b9a1124e9acb7eacabc0f23925bf',
+                  'Feed differs from the exact stock updater rehearsal')
+          require(all(r['ref'] != 'refs/tags/'+TAG for r in api('/git/matching-refs/tags/'+TAG)),
+                  'The candidate tag already exists')
+          pages = json.loads(subprocess.check_output(['gh','api','--paginate','--slurp',
+              'repos/'+REPO+'/releases?per_page=100']))
+          require([release['id'] for page in pages for release in page if release['tag_name'] == TAG] == [DRAFT],
+                  'Expected one release record for the candidate version')
+          check_release(api(release_path), True)
+          print('Verified exact draft, staged feed digest, source, and notes before publishing the four retained assets',flush=True)
+          state = api(release_path, options=['-X','PATCH','--input','-'],
+                      data=json.dumps({'draft':False,'prerelease':False,'make_latest':'true'}).encode())
+          check_release(state, False)
+          require(api('/releases/latest')['id'] == DRAFT, 'Published release was not latest')
+          obj = api('/git/ref/tags/'+TAG)['object']
+          if obj['type'] == 'tag':
+              obj = api('/git/tags/'+obj['sha'])['object']
+          require(obj['type'] == 'commit' and obj['sha'] == SOURCE, 'Published tag target does not match approval')
+          print(json.dumps({'releaseId':DRAFT,'tag':TAG,'source':SOURCE,'stableLatest':True}))
+          PY
