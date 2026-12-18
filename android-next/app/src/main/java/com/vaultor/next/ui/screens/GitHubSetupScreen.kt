@@ -292,6 +292,9 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
             }
             if (showConnection || branch == null || handle == null) {
                 item {
+                    if (!disposable) {
+                        Text("GitHub sync in this release is configured for @VaibhavPandit-09. Use that account to connect.")
+                    }
                     when {
                         pending != null -> {
                             Text("Waiting for approval")
