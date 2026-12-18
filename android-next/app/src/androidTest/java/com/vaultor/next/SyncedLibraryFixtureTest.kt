@@ -211,7 +211,11 @@ class SyncedLibraryFixtureTest {
                     shell("svc wifi enable")
                     waitForNetwork(available = true)
                     stage = "explicit sync from the reopened note"
-                    click("Sync now")
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().singleOrNull()
+                            ?.let { !it.config.contains(SemanticsProperties.Disabled) } == true
+                    }
+                    compose.onNodeWithText("Sync now").performTouchInput { click() }
                     compose.waitUntil(12_000) {
                         compose.onAllNodesWithText("Changes waiting to sync").fetchSemanticsNodes().isEmpty()
                     }
