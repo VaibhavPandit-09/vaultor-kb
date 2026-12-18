@@ -625,3 +625,6 @@ mod cloud_provider_fixture;
 
 #[cfg(feature = "synced-library-fixture")]
 mod onedrive_browse;
+
+#[cfg(feature = "synced-library-fixture")]
+mod drive_browse;

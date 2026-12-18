@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <activity android:name="com.vaultor.next.synced.GoogleDriveQualificationActivity"
+            android:enabled="${vaultorDriveEnabled}" android:exported="false" />
         <activity android:name="com.vaultor.next.synced.OneDriveQualificationActivity" android:exported="false" />
         <activity android:name="com.microsoft.identity.client.BrowserTabActivity" android:exported="true">
             <intent-filter>

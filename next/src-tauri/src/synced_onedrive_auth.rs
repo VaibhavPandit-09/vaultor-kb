@@ -342,50 +342,9 @@ impl Loopback {
     }
 
     fn receive(&self, stream: &mut TcpStream) -> Result<Zeroizing<String>, Error> {
-        // Limit the total time per request so slow local clients cannot keep the
-        // authorization listener alive past its outer deadline.
-        let expires = self.deadline.min(Instant::now() + Duration::from_secs(2));
-        let mut bytes = Zeroizing::new(Vec::new());
-        let mut chunk = [0; 512];
-        while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
-            let left = expires.saturating_duration_since(Instant::now());
-            if left.is_zero() || bytes.len() >= CALLBACK_LIMIT {
-                return Err(Error::InvalidReturn);
-            }
-            stream
-                .set_read_timeout(Some(left))
-                .map_err(|_| Error::InvalidReturn)?;
-            let count = stream.read(&mut chunk).map_err(|_| Error::InvalidReturn)?;
-            if count == 0 || bytes.len() + count > CALLBACK_LIMIT {
-                return Err(Error::InvalidReturn);
-            }
-            bytes.extend_from_slice(&chunk[..count]);
-            chunk.fill(0);
-        }
-        let raw = std::str::from_utf8(&bytes).map_err(|_| Error::InvalidReturn)?;
-        let mut lines = raw.split("\r\n");
-        let mut fields = lines.next().ok_or(Error::InvalidReturn)?.split(' ');
-        let (Some("GET"), Some(target), Some("HTTP/1.1"), None) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            return Err(Error::InvalidReturn);
-        };
-        let expected_host = format!(
-            "localhost:{}",
-            self.redirect.port().ok_or(Error::InvalidReturn)?
-        );
-        let mut hosts = lines
-            .take_while(|line| !line.is_empty())
-            .filter_map(|line| line.split_once(':'))
-            .filter(|(name, _)| name.eq_ignore_ascii_case("host"));
-        if !hosts
-            .next()
-            .is_some_and(|(_, host)| host.trim() == expected_host)
-            || hosts.next().is_some()
-            || !target.starts_with("/?")
-        {
-            return Err(Error::InvalidReturn);
-        }
+        let expected_host = format!("localhost:{}", self.redirect.port().ok_or(Error::InvalidReturn)?);
+        let target = read_loopback_target(stream, self.deadline, &expected_host)?;
+        if !target.starts_with("/?") { return Err(Error::InvalidReturn) }
         let mut state = None;
         let mut code = None;
         let mut error = None;
@@ -416,6 +375,53 @@ impl Loopback {
             _ => Err(Error::InvalidReturn),
         }
     }
+}
+
+/// Read one bounded HTTP request on the native OAuth loopback listener.
+pub(crate) fn read_loopback_target(stream: &mut TcpStream, deadline: Instant, expected_host: &str)
+    -> Result<Zeroizing<String>, Error>
+{
+        // Limit the total time per request so slow local clients cannot keep the
+        // authorization listener alive past its outer deadline.
+        let expires = deadline.min(Instant::now() + Duration::from_secs(2));
+        let mut bytes = Zeroizing::new(Vec::new());
+        let mut chunk = [0; 512];
+        while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+            let left = expires.saturating_duration_since(Instant::now());
+            if left.is_zero() || bytes.len() >= CALLBACK_LIMIT {
+                return Err(Error::InvalidReturn);
+            }
+            stream
+                .set_read_timeout(Some(left))
+                .map_err(|_| Error::InvalidReturn)?;
+            let count = stream.read(&mut chunk).map_err(|_| Error::InvalidReturn)?;
+            if count == 0 || bytes.len() + count > CALLBACK_LIMIT {
+                return Err(Error::InvalidReturn);
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+            chunk.fill(0);
+        }
+        let raw = std::str::from_utf8(&bytes).map_err(|_| Error::InvalidReturn)?;
+        let mut lines = raw.split("\r\n");
+        let mut fields = lines.next().ok_or(Error::InvalidReturn)?.split(' ');
+        let (Some("GET"), Some(target), Some("HTTP/1.1"), None) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Error::InvalidReturn);
+        };
+        let mut hosts = lines
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(name, _)| name.eq_ignore_ascii_case("host"));
+        if !hosts
+            .next()
+            .is_some_and(|(_, host)| host.trim() == expected_host)
+            || hosts.next().is_some()
+            || target.len() > CALLBACK_LIMIT
+        {
+            return Err(Error::InvalidReturn);
+        }
+        Ok(Zeroizing::new(target.to_owned()))
 }
 
 #[cfg(all(windows, feature = "desktop"))]

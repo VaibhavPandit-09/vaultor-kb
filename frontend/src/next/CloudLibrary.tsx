@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import AppModal from '../components/modals/AppModal';
+import type { JSONContent } from '@tiptap/core';
+import SyncedNotePane from './SyncedNotePane';
 import SyncedFiles from './SyncedFiles';
 
-type File = { editor: string; path: string; markdown: string; editable: boolean; pending: boolean; protected: boolean; conflict?: string; onlineMarkdown?: string };
+type File = { editor: string; path: string; markdown: string; editable: boolean; content?: JSONContent | null; readOnlyReason?: string; pending: boolean; protected: boolean; conflict?: string; onlineMarkdown?: string };
 type FixtureOutcome = 'approved' | 'cancelled' | 'differentAccount';
 type View = {
   location: string;
@@ -20,7 +22,8 @@ export type CloudRequest =
   | { op: 'fixtureReturn'; state: string; outcome: FixtureOutcome }
   | { op: 'search'; query: string }
   | { op: 'open'; path: string }
-  | { op: 'save'; editor: string; markdown: string };
+  | { op: 'save'; editor: string; markdown: string }
+  | { op: 'saveDocument'; editor: string; content: JSONContent };
 
 export default function CloudLibrary({ request, close, onBlockingChange, nativeReader = false }: {
   request: (request: CloudRequest) => Promise<View>;
@@ -31,11 +34,12 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
   const [view, setView] = useState<View>();
   const [query, setQuery] = useState('');
   const [text, setText] = useState('');
+  const [document, setDocument] = useState<JSONContent>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const initialRequest = useRef(request);
-  const dirty = Boolean(view?.file && text !== view.file.markdown);
+  const dirty = Boolean(view?.file && (nativeReader ? document : text !== view.file.markdown));
 
   async function execute(action: CloudRequest) {
     if (running.current) return;
@@ -46,6 +50,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
       const next = await request(action);
       setView(next);
       setText(next.file?.markdown ?? '');
+      setDocument(undefined);
     } catch (failure) {
       setError(typeof failure === 'string' ? failure : 'Synced Library could not complete this step.');
     } finally {
@@ -85,7 +90,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
         : <p role="status">Checking connection…</p>)}
       {view && nativeReader && !view.file && <section className="next-sync-setup-stack" aria-label="Library location">
         <h3>{view.location}</h3>
-        <p>OneDrive sync is unavailable. Local edits are kept on this device.</p>
+        <p>Sync is unavailable. Local edits are kept on this device.</p>
         {view.connectionNotice && <p role="status">{view.connectionNotice}</p>}
         {!view.opened && <button type="button" className="library-button library-button-primary" disabled={busy}
           onClick={() => void execute({op:'openLibrary'})}>{view.hasSavedFiles ? 'Open saved files' : 'Download files'}</button>}
@@ -128,12 +133,20 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
         <SyncedFiles paths={view.paths} matches={view.matches} root="" disabled={busy}
           onOpen={path => void execute({op:'open',path})}/>
       </>}
-      {view?.file && <section className="next-sync-setup-stack">
+      {nativeReader && view?.file && <SyncedNotePane key={view.file.editor}
+        id={view.file.editor} path={view.file.path} markdown={view.file.markdown}
+        content={view.file.content} readOnlyReason={view.file.readOnlyReason}
+        busy={busy} dirty={dirty} pending={view.file.pending} connection={false}
+        error="" conflict={view.file.conflict} onlineMarkdown={view.file.onlineMarkdown}
+        changed={content => setDocument(JSON.stringify(content) === JSON.stringify(view.file?.content) ? undefined : content)}
+        save={() => { if (document && view.file) void execute({op:'saveDocument',editor:view.file.editor,content:document}); }}
+        close={() => void execute({op:'closeFile'})}/>}
+      {!nativeReader && view?.file && <section className="next-sync-setup-stack">
         <button type="button" className="library-button" disabled={busy || dirty}
           onClick={() => void execute({op:'closeFile'})}>Back to files</button>
         <h3>{view.file.path}</h3>
         <p role="status">{dirty ? 'Unsaved changes' : view.file.protected ? 'Protected draft' :
-          view.file.pending ? (nativeReader ? 'Saved locally. OneDrive sync is unavailable.' : 'Saved locally. Changes waiting to sync.') : 'Available offline.'}</p>
+          view.file.pending ? (nativeReader ? 'Saved locally. Sync is unavailable.' : 'Saved locally. Changes waiting to sync.') : 'Available offline.'}</p>
         <textarea aria-label="Markdown" rows={8} value={text} readOnly={!view.file.editable}
           onChange={event => setText(event.target.value)} disabled={busy}/>
         <button type="button" className="library-button library-button-primary" disabled={busy || !dirty}

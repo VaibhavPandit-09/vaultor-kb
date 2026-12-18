@@ -207,6 +207,93 @@ async fn cloud_provider_fixture(
 }
 
 #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[tauri::command]
+fn google_drive_native_available(app: tauri::AppHandle) -> bool {
+    cloud_provider_fixture_available()
+        && app.config().identifier == "com.vaultor.next.experimental"
+        && vaultor_next::synced_drive_folder::desktop_enabled()
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+enum DriveAction {
+    Connect { acknowledged: bool },
+    Folders { parent: String, next: bool },
+    Select { folder: String },
+    Library { request: vaultor_next::synced_cloud_session::Request },
+    Disconnect,
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[tauri::command]
+async fn google_drive_native(
+    app: tauri::AppHandle,
+    workspace: String,
+    action: DriveAction,
+    owner: tauri::State<'_, DesktopOwner>,
+) -> Result<serde_json::Value, String> {
+    use std::sync::Mutex;
+    use vaultor_next::{
+        synced_drive_browser::Browser,
+        synced_drive_folder::{desktop_connect, DesktopDriveGet},
+        synced_cloud_folders::FolderError,
+    };
+    type Slot = Option<(uuid::Uuid, Browser<DesktopDriveGet>)>;
+    static SESSION: Mutex<Slot> = Mutex::new(None);
+    if !google_drive_native_available(app.clone()) {
+        return Err("Google Drive qualification is unavailable.".into());
+    }
+    let (identity, root) = owner.active_info();
+    let id = identity.ok_or("Open a workspace first.")?;
+    if !root.as_ref().and_then(|root| root.canonicalize().ok())
+        .is_some_and(|path| path.to_string_lossy() == workspace) {
+        return Err("The active workspace changed.".into());
+    }
+    let data = app.path().app_data_dir().map_err(|_| "The library cache is unavailable.")?;
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let mut slot = SESSION.try_lock().map_err(|_| "Wait for the current library operation.")?;
+        if slot.as_ref().is_some_and(|(known, _)| *known != id) { *slot = None; }
+        let value = match action {
+            DriveAction::Connect { acknowledged } => {
+                let result = desktop_connect(acknowledged, |url| {
+                    let target: Vec<u16> = url.as_str().encode_utf16().chain(Some(0)).collect();
+                    let open: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+                    let result = unsafe { windows_sys::Win32::UI::Shell::ShellExecuteW(
+                        std::ptr::null_mut(), open.as_ptr(), target.as_ptr(),
+                        std::ptr::null(), std::ptr::null(), 1,
+                    ) };
+                    if result as isize <= 32 { return Err(FolderError::ReadFailed) }
+                    Ok(())
+                }, || false).map_err(|_| "Could not connect to Google Drive. You can try again.")?;
+                let Some((grant, wire)) = result else { return Err("Google Drive sign-in cancelled.".into()) };
+                let (browser, drive_root) = Browser::connect(wire, grant)?;
+                *slot = Some((id, browser));
+                serde_json::json!({ "root": drive_root })
+            }
+            DriveAction::Folders { parent, next } => {
+                let (_, browser) = slot.as_mut().ok_or("Connect to Google Drive first.")?;
+                serde_json::to_value(browser.folders(&parent, next)?).map_err(|_| "Could not display these folders.")?
+            }
+            DriveAction::Select { folder } => {
+                std::fs::create_dir_all(&data).map_err(|_| "The library cache is unavailable.")?;
+                let (_, browser) = slot.take().ok_or("Connect to Google Drive first.")?;
+                *slot = Some((id, browser.select(&folder, data.join("google-drive-qualification.sqlite"), id.to_string())?));
+                serde_json::Value::Null
+            }
+            DriveAction::Library { request } => {
+                let (_, browser) = slot.as_mut().ok_or("Connect to Google Drive first.")?;
+                serde_json::to_value(browser.library(request)?).map_err(|_| "Could not display this library.")?
+            }
+            DriveAction::Disconnect => { *slot = None; serde_json::Value::Null }
+        };
+        Ok(value)
+    }).await.map_err(|_| "Google Drive is unavailable.")?;
+    if owner.active_info() != (identity, root) { return Err("The active workspace changed.".into()); }
+    result
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
 fn onedrive_qualification_client(app: &tauri::AppHandle) -> Option<uuid::Uuid> {
     if !cloud_provider_fixture_available() || app.config().identifier != "com.vaultor.next.experimental" {
         return None;
@@ -1209,6 +1296,10 @@ fn main() {
             onedrive_native_auth,
             #[cfg(all(windows, feature = "cloud-provider-qualification"))]
             onedrive_native_library,
+            #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+            google_drive_native_available,
+            #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+            google_drive_native,
             synced_library_setup_available,
             #[cfg(windows)]
             synced_library_setup,

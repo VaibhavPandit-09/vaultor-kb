@@ -498,3 +498,5 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-sync-repo-option:has(input:checked){background:var(--card);border-color:currentColor}
 .next-sync-repo-option span{flex:1;min-width:0}
 .next-sync-device-code{display:inline-block;padding:6px 10px;margin-block:4px;background:var(--card);border:1px solid var(--border);border-radius:6px;font-size:1.15em;user-select:text}
+
+.next-sync-fixture .next-synced-note{min-height:50vh;width:100%;min-width:0}

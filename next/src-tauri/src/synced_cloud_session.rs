@@ -29,6 +29,7 @@ pub enum Request {
         editor: Uuid,
         markdown: String,
     },
+    SaveDocument { editor: Uuid, content: serde_json::Value },
     CloseFile,
 }
 
@@ -47,6 +48,8 @@ pub struct FileView {
     path: String,
     markdown: String,
     editable: bool,
+    content: Option<serde_json::Value>,
+    read_only_reason: Option<String>,
     pending: bool,
     protected: bool,
     conflict: Option<&'static str>,
@@ -202,6 +205,17 @@ impl<T: FolderTransport> Session<T> {
                                     .map_err(local_error)?;
                             }
                         }
+                        Request::SaveDocument { editor, content } => {
+                            let (_, _, note) = self.editor.as_mut().filter(|(id, _, _)| *id == editor)
+                                .ok_or("The open file changed. Reopen it before saving.")?;
+                            let original = std::str::from_utf8(note.markdown.as_deref()
+                                .ok_or("The file is no longer available.")?).map_err(|_| "The file is not UTF-8 Markdown.")?;
+                            let edited = crate::synced_markdown::patch(original, &content)
+                                .map_err(|_| "This edit cannot be saved as Markdown without changing its meaning.")?;
+                            if original != edited {
+                                library.save_editor(note, edited.as_bytes()).map_err(local_error)?;
+                            }
+                        }
                         Request::CloseFile => self.editor = None,
                         _ => unreachable!(),
                     }
@@ -216,11 +230,8 @@ impl<T: FolderTransport> Session<T> {
             Vec::new()
         };
         let file = if let Some((id, path, note)) = &self.editor {
-            let (markdown, _, editable) = display(
-                note.markdown
-                    .as_deref()
-                    .ok_or("The file is unavailable offline.")?,
-            )?;
+            let bytes = note.markdown.as_deref().ok_or("The file is unavailable offline.")?;
+            let (markdown, _, editable) = display(bytes)?;
             let status = library.local_status(path).map_err(local_error)?;
             let online_markdown = if status.conflict.is_some() {
                 library
@@ -232,11 +243,15 @@ impl<T: FolderTransport> Session<T> {
             } else {
                 None
             };
+            let source = std::str::from_utf8(bytes).map_err(|_| "The file is not UTF-8 Markdown.")?;
+            let projection = crate::synced_markdown::project(source);
             Some(FileView {
                 editor: *id,
                 path: path.clone(),
                 markdown,
                 editable,
+                content: projection.content,
+                read_only_reason: projection.read_only_reason,
                 pending: status.pending,
                 protected: status.protected,
                 conflict: status.conflict.map(|reason| match reason {

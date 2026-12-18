@@ -4,7 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+def googleDriveQualification = findProperty("vaultorGoogleDriveQualification") == "true"
 def cloudNativeAuth = findProperty("vaultorCloudNativeAuth") == "true"
+if (googleDriveQualification && !cloudNativeAuth) {
+    throw new GradleException("Google Drive qualification requires a disposable native auth build")
+}
 def onedriveQualificationClient = (findProperty("vaultorOneDriveQualificationClientId") ?: "").toString()
 if (cloudNativeAuth && (findProperty("vaultorCloudProviderFixture") != "true" ||
         findProperty("vaultorAndroidRelease") == "true")) {
@@ -46,6 +50,8 @@ android {
         }
         buildConfigField "boolean", "CLOUD_PROVIDER_FIXTURE", cloudProviderFixture.toString()
         buildConfigField "boolean", "CLOUD_NATIVE_AUTH", cloudNativeAuth.toString()
+        buildConfigField "boolean", "GOOGLE_DRIVE_QUALIFICATION", googleDriveQualification.toString()
+        manifestPlaceholders["vaultorDriveEnabled"] = googleDriveQualification.toString()
         buildConfigField "String", "ONEDRIVE_QUALIFICATION_CLIENT", groovy.json.JsonOutput.toJson(onedriveQualificationClient)
         if (androidRelease && (disposableBaseline || findProperty("vaultorSyncedLibraryFixture") == "true" || findProperty("vaultorDisposableUpdaterCa") ||
                 updateManifest != "https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json")) {
@@ -84,6 +90,7 @@ android {
     sourceSets {
         if (cloudNativeAuth) {
             debug.java.srcDir("src/cloudNativeAuth/java")
+            if (googleDriveQualification) debug.java.srcDir("src/googleDriveQualification/java")
             debug.manifest.srcFile("src/cloudNativeAuth/AndroidManifest.xml")
             androidTest.java.srcDir("src/cloudNativeAuthTest/java")
         }
@@ -124,6 +131,7 @@ android {
 }
 
 dependencies {
+    if (googleDriveQualification) debugImplementation("com.google.android.gms:play-services-auth:21.3.0")
     if (cloudNativeAuth) {
         debugImplementation("com.microsoft.identity.client:msal:8.7.1")
     }

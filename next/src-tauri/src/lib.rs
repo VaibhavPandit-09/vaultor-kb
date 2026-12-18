@@ -30,8 +30,11 @@ pub mod synced_onedrive_browse;
 pub mod synced_onedrive_auth;
 #[cfg(any(test, feature = "cloud-provider-qualification"))]
 pub mod synced_drive_folder;
+#[cfg(any(test, feature = "cloud-provider-qualification"))]
+pub mod synced_drive_browser;
 pub mod synced_drive_selection;
 pub mod synced_cloud_session;
+pub mod synced_markdown;
 #[cfg(any(feature = "cloud-provider-qualification", test))]
 pub mod synced_cloud_demo;
 #[cfg(feature = "desktop")]

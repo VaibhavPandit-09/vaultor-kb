@@ -551,9 +551,11 @@ mod tests {
         let editor = serde_json::from_value(file["file"]["editor"].clone()).unwrap();
         session
             .execute(
-                Request::Save {
+                Request::SaveDocument {
                     editor,
-                    markdown: "A protected local Drive edit.".into(),
+                    content: json!({"type":"doc", "content":[{"type":"paragraph", "content":[
+                        {"type":"text","text":"A protected local Drive edit."}
+                    ]}]}),
                 },
                 false,
             )
@@ -780,6 +782,52 @@ mod desktop_transport {
         access: Zeroizing<String>,
     }
 
+    pub fn enabled() -> bool {
+        FullDriveGrant::verify(FULL_DRIVE_SCOPE, true).is_ok()
+            && option_env!("VAULTOR_GOOGLE_DRIVE_DESKTOP_CLIENT_ID").is_some_and(|value| !value.is_empty())
+    }
+
+    #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+    pub fn connect(acknowledged: bool, open: impl FnOnce(&Url) -> Result<(), FolderError>,
+        cancelled: impl Fn() -> bool) -> Result<Option<(FullDriveGrant, DesktopDriveGet)>, FolderError>
+    {
+        use std::{io::Write, net::{Ipv4Addr, TcpListener}, time::Instant};
+        if !enabled() || !acknowledged { return Err(FolderError::UnsupportedProvider) }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| FolderError::ReadFailed)?;
+        listener.set_nonblocking(true).map_err(|_| FolderError::ReadFailed)?;
+        let host = format!("127.0.0.1:{}", listener.local_addr().map_err(|_| FolderError::ReadFailed)?.port());
+        let base = format!("http://{host}");
+        let callback = Url::parse(&format!("{base}/vaultor/drive-folder")).expect("local callback");
+        let verifier = Zeroizing::new(format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()));
+        let state = uuid::Uuid::new_v4().simple().to_string();
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let (attempt, address) = FolderAuthorization::start(true, callback, state, &challenge)?;
+        open(&address)?;
+        let deadline = Instant::now() + Duration::from_secs(180);
+        while Instant::now() < deadline && !cancelled() {
+            let mut stream = match listener.accept() {
+                Ok((stream, _)) => stream,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(25));
+                    continue;
+                }
+                Err(_) => return Err(FolderError::ReadFailed),
+            };
+            let target = match crate::synced_onedrive_auth::read_loopback_target(&mut stream, deadline, &host) {
+                Ok(target) => target,
+                Err(_) => continue,
+            };
+            if !target.starts_with("/vaultor/drive-folder?") { continue }
+            let Ok(response) = Url::parse(&format!("{base}{}", target.as_str())) else { continue };
+            if attempt.finish(&response).is_err() { continue }
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nReturn to Vaultor to continue.");
+            if cancelled() { return Ok(None) }
+            return attempt.exchange(&response, verifier);
+        }
+        if cancelled() { Ok(None) } else { Err(FolderError::ReadFailed) }
+    }
+
     impl FolderAuthorization {
         /// Exchange a validated loopback callback after explicit full-scope consent.
         /// This qualification slice does not keep refresh material.
@@ -997,7 +1045,9 @@ mod desktop_transport {
 }
 
 #[cfg(feature = "desktop")]
-pub use desktop_transport::DesktopDriveGet;
+pub use desktop_transport::{enabled as desktop_enabled, DesktopDriveGet};
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+pub use desktop_transport::connect as desktop_connect;
 
 #[cfg(test)]
 mod authorization_tests {
