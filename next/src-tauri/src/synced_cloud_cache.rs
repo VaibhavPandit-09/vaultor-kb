@@ -1,8 +1,10 @@
 //! Refresh a cloud folder into the same device-local library used by other providers.
 use crate::synced_cloud_folders::{
-    FolderEntry, FolderError, LibraryLocation, StorageProvider, list_complete_folder,
+    list_complete_folder, FolderEntry, FolderError, LibraryLocation, StorageProvider,
 };
-use crate::synced_library::{Error as LocalError, Library, RemoteNote, Scope};
+use crate::synced_library::{
+    Error as LocalError, Library, Plan, Publish, RemoteNote, Scope, SyncStatus,
+};
 use rusqlite::Connection;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -35,11 +37,24 @@ pub trait FolderTransport {
     ) -> Result<PinnedMarkdown, FolderError>;
 }
 
+/// Implement only for a provider that can enforce the file's expected revision
+/// and parent scope atomically at publication. No ordinary provider enables
+/// this contract until its actual content endpoint passes that check.
+pub trait ConditionalFolderTransport: FolderTransport {
+    fn compare_and_replace(
+        &mut self,
+        parent: &LibraryLocation,
+        file: &FolderEntry,
+        markdown: &[u8],
+    ) -> Result<Publish, FolderError>;
+}
+
 #[derive(Debug)]
 pub enum CacheError {
     Provider(FolderError),
     Local(LocalError),
     ContentsChanged,
+    ExistingFileRequired,
     Limit,
 }
 
@@ -141,6 +156,15 @@ pub fn refresh(
     transport: &mut impl FolderTransport,
 ) -> Result<(), CacheError> {
     let mut library = open_local(db, workspace, root)?;
+    replace_cache(&mut library, root, transport)?;
+    Ok(())
+}
+
+fn replace_cache(
+    library: &mut Library<'_>,
+    root: &LibraryLocation,
+    transport: &mut impl FolderTransport,
+) -> Result<(String, Vec<File>), CacheError> {
     let previous = library.snapshot_version()?;
     let inventory_before = inventory(root, transport)?;
     let mut downloaded = Vec::with_capacity(inventory_before.len());
@@ -187,7 +211,57 @@ pub fn refresh(
         Sha256::digest(serde_json::json!(manifest).to_string())
     );
     library.replace_snapshot(previous.as_ref(), &revision, &notes)?;
-    Ok(())
+    Ok((revision, inventory_before))
+}
+
+/// Make one explicitly requested conditional update of an existing note.
+/// A rejection or interrupted response leaves the operation waiting for the
+/// next refresh. A successful response alone never clears the outbox.
+pub fn sync_existing(
+    db: &mut Connection,
+    workspace: &str,
+    root: &LibraryLocation,
+    transport: &mut impl ConditionalFolderTransport,
+    path: &str,
+) -> Result<SyncStatus, CacheError> {
+    let mut library = open_local(db, workspace, root)?;
+    let (revision, files) = replace_cache(&mut library, root, transport)?;
+    let file = files.iter().find(|file| file.path == path);
+    if file.is_none()
+        && library
+            .queued_edit(path)?
+            .is_some_and(|edit| edit.base_blob.is_none())
+    {
+        return Err(CacheError::ExistingFileRequired);
+    }
+    let Some((edit, plan)) = library.plan(path)? else {
+        return Ok(SyncStatus::Idle);
+    };
+    match plan {
+        Plan::Conflict(reason) => return Ok(SyncStatus::Conflict(reason)),
+        Plan::AlreadyPresent => {}
+        Plan::Write { expected_head } => {
+            if expected_head != revision {
+                return Ok(SyncStatus::RefreshRequired);
+            }
+            let file = file.ok_or(CacheError::ExistingFileRequired)?;
+            if edit.markdown.len() > MAX_NOTE_BYTES {
+                return Err(CacheError::Limit);
+            }
+            let reply = transport
+                .compare_and_replace(&file.parent, &file.entry, &edit.markdown)
+                .map_err(CacheError::Provider)?;
+            if reply != Publish::Applied {
+                return Ok(SyncStatus::RefreshRequired);
+            }
+            replace_cache(&mut library, root, transport)?;
+        }
+    }
+    if library.acknowledge(path, &edit.operation)? {
+        Ok(SyncStatus::Confirmed)
+    } else {
+        Ok(SyncStatus::RefreshRequired)
+    }
 }
 
 #[cfg(test)]
@@ -199,16 +273,19 @@ mod tests {
         provider: StorageProvider,
         reads: usize,
         change_on_recheck: bool,
-        markdown: &'static [u8],
+        markdown: Vec<u8>,
+        revision: u64,
+        writes: usize,
+        competing_write: bool,
     }
 
     impl FolderTransport for FixtureCloud {
         fn list(&mut self, url: &Url) -> Result<Value, FolderError> {
             self.reads += 1;
             let revision = if self.change_on_recheck && self.reads > 2 {
-                "second"
+                "changed".to_owned()
             } else {
-                "first"
+                self.revision.to_string()
             };
             match self.provider {
                 StorageProvider::GoogleDrive => {
@@ -251,9 +328,181 @@ mod tests {
                 parent: parent.clone(),
                 file_id: file.id.clone(),
                 revision: file.revision.clone().unwrap(),
-                bytes: self.markdown.to_vec(),
+                bytes: self.markdown.clone(),
             })
         }
+    }
+
+    impl FixtureCloud {
+        fn new(provider: StorageProvider, markdown: &[u8]) -> Self {
+            Self {
+                provider,
+                reads: 0,
+                change_on_recheck: false,
+                markdown: markdown.to_vec(),
+                revision: 1,
+                writes: 0,
+                competing_write: false,
+            }
+        }
+    }
+
+    impl ConditionalFolderTransport for FixtureCloud {
+        fn compare_and_replace(
+            &mut self,
+            parent: &LibraryLocation,
+            file: &FolderEntry,
+            markdown: &[u8],
+        ) -> Result<Publish, FolderError> {
+            assert_eq!(parent.folder_id, "journal");
+            assert_eq!(file.id, "page");
+            self.writes += 1;
+            if self.competing_write {
+                self.markdown = b"# Competitor kept
+"
+                .to_vec();
+                self.revision += 1;
+                self.competing_write = false;
+            }
+            if file.revision.as_deref() != Some(self.revision.to_string().as_str()) {
+                return Ok(Publish::HeadChanged);
+            }
+            self.markdown = markdown.to_vec();
+            self.revision += 1;
+            Ok(Publish::OutcomeUnknown)
+        }
+    }
+
+    fn root(provider: StorageProvider) -> LibraryLocation {
+        LibraryLocation {
+            provider,
+            account_id: "account".into(),
+            drive_id: "drive".into(),
+            folder_id: "root".into(),
+            name: "Notes".into(),
+        }
+    }
+
+    #[test]
+    fn interrupted_response_replays_without_writing_twice_after_reopen() {
+        for provider in [StorageProvider::GoogleDrive, StorageProvider::OneDrive] {
+            let fixture = tempfile::tempdir().unwrap();
+            let database = fixture.path().join("library.sqlite");
+            let mut db = Connection::open(&database).unwrap();
+            let root = root(provider);
+            let mut online = FixtureCloud::new(
+                provider,
+                b"# Original
+",
+            );
+            refresh(&mut db, "local", &root, &mut online).unwrap();
+            let path = "Journal/Page.md";
+            let mut library = open_local(&mut db, "local", &root).unwrap();
+            let mut editor = library.open_editor(path).unwrap();
+            library
+                .save_editor(
+                    &mut editor,
+                    b"# Edited offline
+",
+                )
+                .unwrap();
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut online, path).unwrap(),
+                SyncStatus::RefreshRequired
+            );
+            assert_eq!(online.writes, 1);
+            assert_eq!(
+                online.markdown,
+                b"# Edited offline
+"
+            );
+
+            drop(db);
+            let mut db = Connection::open(&database).unwrap();
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut online, path).unwrap(),
+                SyncStatus::Confirmed
+            );
+            assert_eq!(online.writes, 1);
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut online, path).unwrap(),
+                SyncStatus::Idle
+            );
+        }
+    }
+
+    #[test]
+    fn competing_change_rejects_the_conditional_write_and_keeps_both_versions() {
+        for provider in [StorageProvider::GoogleDrive, StorageProvider::OneDrive] {
+            let mut db = Connection::open_in_memory().unwrap();
+            let root = root(provider);
+            let mut online = FixtureCloud::new(
+                provider,
+                b"# Original
+",
+            );
+            refresh(&mut db, "local", &root, &mut online).unwrap();
+            let path = "Journal/Page.md";
+            let mut library = open_local(&mut db, "local", &root).unwrap();
+            let mut editor = library.open_editor(path).unwrap();
+            library
+                .save_editor(
+                    &mut editor,
+                    b"# Pending offline
+",
+                )
+                .unwrap();
+            online.competing_write = true;
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut online, path).unwrap(),
+                SyncStatus::RefreshRequired
+            );
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut online, path).unwrap(),
+                SyncStatus::Conflict(crate::synced_library::Conflict::RemoteChanged)
+            );
+            assert_eq!(online.writes, 1);
+            assert_eq!(
+                online.markdown,
+                b"# Competitor kept
+"
+            );
+            let mut library = open_local(&mut db, "local", &root).unwrap();
+            assert_eq!(
+                library.open_editor(path).unwrap().markdown.as_deref(),
+                Some(
+                    b"# Pending offline
+"
+                    .as_slice()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_new_file_remains_queued_without_starting_a_write() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let root = root(StorageProvider::GoogleDrive);
+        let mut online = FixtureCloud::new(root.provider, b"# Original");
+        refresh(&mut db, "local", &root, &mut online).unwrap();
+        let path = "New.md";
+        let mut library = open_local(&mut db, "local", &root).unwrap();
+        let mut editor = library.open_editor(path).unwrap();
+        assert_eq!(
+            library.save_editor(&mut editor, b"# First edit").unwrap(),
+            crate::synced_library::LocalSave::Queued
+        );
+        assert!(matches!(
+            sync_existing(&mut db, "local", &root, &mut online, path),
+            Err(CacheError::ExistingFileRequired)
+        ));
+        assert_eq!(online.writes, 0);
+        let mut library = open_local(&mut db, "local", &root).unwrap();
+        let mut editor = library.open_editor(path).unwrap();
+        assert_eq!(
+            library.save_editor(&mut editor, b"# Second edit").unwrap(),
+            crate::synced_library::LocalSave::Queued
+        );
     }
 
     #[test]
@@ -262,19 +511,13 @@ mod tests {
             let fixture = tempfile::tempdir().unwrap();
             let database = fixture.path().join("library.sqlite");
             let mut db = Connection::open(&database).unwrap();
-            let root = LibraryLocation {
+            let root = root(provider);
+            let mut first = FixtureCloud::new(
                 provider,
-                account_id: "account".into(),
-                drive_id: "drive".into(),
-                folder_id: "root".into(),
-                name: "Notes".into(),
-            };
-            let mut first = FixtureCloud {
-                provider,
-                reads: 0,
-                change_on_recheck: false,
-                markdown: b"# Original\n[[raw]]\n",
-            };
+                b"# Original
+[[raw]]
+",
+            );
             refresh(&mut db, "local", &root, &mut first).unwrap();
             let mut offline = open_local(&mut db, "local", &root).unwrap();
             let mut note = offline.open_editor("Journal/Page.md").unwrap();
@@ -291,12 +534,12 @@ mod tests {
             );
             drop(db);
             let mut db = Connection::open(&database).unwrap();
-            let mut changed = FixtureCloud {
+            let mut changed = FixtureCloud::new(
                 provider,
-                reads: 0,
-                change_on_recheck: true,
-                markdown: b"# Unconfirmed bytes\n",
-            };
+                b"# Unconfirmed bytes
+",
+            );
+            changed.change_on_recheck = true;
             assert!(matches!(
                 refresh(&mut db, "local", &root, &mut changed),
                 Err(CacheError::ContentsChanged)
@@ -318,13 +561,11 @@ mod tests {
                 restored.load("Journal/Page.md").unwrap().1.as_deref(),
                 Some(b"# Original\n[[raw]]\n".as_slice())
             );
-            assert!(
-                open_local(&mut db, "other workspace", &root)
-                    .unwrap()
-                    .paths()
-                    .unwrap()
-                    .is_empty()
-            );
+            assert!(open_local(&mut db, "other workspace", &root)
+                .unwrap()
+                .paths()
+                .unwrap()
+                .is_empty());
         }
     }
 }
