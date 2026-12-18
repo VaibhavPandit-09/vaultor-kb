@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'dbc4f22949657f30beb744db7d0058ebecd6840b' &&
+      github.event.before == 'cf1026e7671d2e0234d8f7b716f89c9d85e48d48' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
     env:
       SOURCE_SHA: '582380141e415ab70938375d702f3c923ee0a292'
-      TOOLING_SHA: '44217a0eeeb2206157034ceed011c4c56f30948e'
+      TOOLING_SHA: 'dee6800a13441feb308ef2a40fb6e75e0dcc4151'
       REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
       CANDIDATE_VERSION: '0.33.0'
       APPROVED_DRAFT_ID: '487654574'
@@ -135,7 +135,7 @@ jobs:
           }
           git -C candidate-qualification merge-base --is-ancestor $env:SOURCE_SHA $env:TOOLING_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Tooling lost the approved product source' }
-          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- . ':(exclude).github/workflows/windows-synced-library-onboarding-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/installed-release-package.mjs'
+          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- . ':(exclude).github/workflows/windows-synced-library-onboarding-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/installed-release-package.mjs' ':(exclude).github/workflows/synced-library-production-config-presence.yml'
           if ($LASTEXITCODE -ne 0) { throw 'Qualification tooling changed product bytes' }
           if ((git -C candidate-evidence rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) {
             throw 'Evidence checkout differs from activation'
