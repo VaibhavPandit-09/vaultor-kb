@@ -128,18 +128,18 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
                         } else {
                             item {
                                 Text(trail.joinToString(" / ") { it.name })
-                                if (trail.size > 1) TextButton(enabled = !busy, onClick = { run { list(trail.dropLast(1)) } }) {
+                                if (trail.size > 1) TextButton(enabled = !busy, onClick = { launchDriveOperation { list(trail.dropLast(1)) } }) {
                                     Text("Parent folder")
                                 }
                             }
                             items(folders, key = { it.id }) { folder ->
-                                TextButton(enabled = !busy, onClick = { run { list(trail + folder) } }) { Text(folder.name) }
+                                TextButton(enabled = !busy, onClick = { launchDriveOperation { list(trail + folder) } }) { Text(folder.name) }
                             }
                             if (more) item {
-                                TextButton(enabled = !busy, onClick = { run { list(trail, true) } }) { Text("More folders") }
+                                TextButton(enabled = !busy, onClick = { launchDriveOperation { list(trail, true) } }) { Text("More folders") }
                             }
                             item {
-                                Button(enabled = !busy, onClick = { run {
+                                Button(enabled = !busy, onClick = { launchDriveOperation {
                                     try {
                                         request(JSONObject().put("op", "select").put("folder", trail.last().id))
                                         opened = true
@@ -190,7 +190,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
             error = "Google Drive consent was incomplete."
             return
         }
-        run {
+        launchDriveOperation {
             val resultView = request(JSONObject().put("op", "connect")
                 .put("scopes", scopes.joinToString(" ")).put("acknowledged", true), GoogleDriveTransport(token))
             val root = Folder(resultView.getString("root"), "My Drive")
@@ -198,7 +198,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         }
     }
 
-    private fun run(block: suspend () -> Unit) {
+    private fun launchDriveOperation(block: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = ""
@@ -231,7 +231,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
 
     private fun close() {
         if (busy) return
-        run {
+        launchDriveOperation {
             try {
                 request(JSONObject().put("op", "disconnect"))
             } finally {
