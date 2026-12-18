@@ -583,3 +583,53 @@ fn empty_library_setup_checks_the_exact_grant_and_reconciles_a_lost_reply() {
     assert_eq!(starter.as_object().unwrap().len(), 2, "a Contents update SHA or branch override is forbidden");
     assert!(STANDARD.decode(starter["content"].as_str().unwrap()).unwrap().starts_with(b"# Welcome"));
 }
+
+#[test]
+fn two_folder_scoped_clients_receive_markdown_created_outside_vaultor() {
+    const EXTERNAL: &str = "notes/tool.md";
+    const ADDED: &str = "# Added by another tool\r\n[[literal]]\r\n";
+    const EDITED: &str = "# Edited offline on desktop\r\n[[literal]]\r\n";
+    let http = HttpFixture::new();
+    let folder = FolderScope::parse("notes").unwrap();
+    let mut network = http.adapter().in_folder(Some(folder));
+    let fixture = tempfile::tempdir().unwrap();
+    let desktop_file = fixture.path().join("desktop.sqlite");
+    let android_file = fixture.path().join("android.sqlite");
+    let mut desktop = Connection::open(&desktop_file).unwrap();
+    let mut android = Connection::open(&android_file).unwrap();
+    library(&mut desktop).pull(&mut network).unwrap();
+    library(&mut android).pull(&mut network).unwrap();
+    assert_eq!(library(&mut android).paths().unwrap(), [NOTE]);
+
+    http.0.borrow_mut().change(EXTERNAL, Some(ADDED));
+    library(&mut desktop).pull(&mut network).unwrap();
+    library(&mut android).pull(&mut network).unwrap();
+
+    drop(desktop);
+    drop(android);
+    let mut desktop = Connection::open(&desktop_file).unwrap();
+    let mut android = Connection::open(&android_file).unwrap();
+    for database in [&mut desktop, &mut android] {
+        let mut cached = library(database);
+        assert_eq!(cached.search_paths("Added by another tool").unwrap(), [EXTERNAL]);
+        assert_eq!(cached.open_editor(NOTE).unwrap().markdown.as_deref(), Some(ORIGINAL.as_bytes()));
+        assert_eq!(cached.open_editor(EXTERNAL).unwrap().markdown.as_deref(), Some(ADDED.as_bytes()));
+        assert!(!cached.paths().unwrap().iter().any(|path| path == OTHER));
+    }
+
+    let mut cached = library(&mut desktop);
+    let mut note = cached.open_editor(EXTERNAL).unwrap();
+    cached.save_editor(&mut note, EDITED.as_bytes()).unwrap();
+    assert_eq!(http.0.borrow().commits, 0);
+    assert_eq!(http.0.borrow().notes[EXTERNAL], ADDED);
+    assert_eq!(cached.sync_once(&mut network, EXTERNAL).unwrap(), SyncStatus::Confirmed);
+    assert_eq!(http.0.borrow().commits, 1);
+    assert_eq!(http.0.borrow().notes[OTHER], "# Other\n");
+
+    library(&mut android).pull(&mut network).unwrap();
+    drop(android);
+    let mut android = Connection::open(&android_file).unwrap();
+    let mut cached = library(&mut android);
+    assert_eq!(cached.search_paths("Edited offline").unwrap(), [EXTERNAL]);
+    assert_eq!(cached.open_editor(EXTERNAL).unwrap().markdown.as_deref(), Some(EDITED.as_bytes()));
+}

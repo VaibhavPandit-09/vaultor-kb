@@ -35,4 +35,14 @@ Production setup eventually needs an authorized Microsoft Entra public client re
 · [Graph upload session](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0)
 · [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
 
+## Cross-device acceptance for externally added notes
+
+For each provider, use a disposable granted location and pin the exact Windows and Android builds. Put an ordinary nested Markdown note in the location before setup, plus a control file outside the selected folder. Use the provider or an external tool to add a second nested Markdown note after the initial sync. Refresh in both apps. Restart each app offline and confirm search opens both exact notes. Edit the new note on one offline device, restart to confirm the pending edit, reconnect and select Sync now. Check the provider changed only the intended file. Refresh the other app, restart offline, and verify the new bytes and the untouched pre-existing file. Record the UI path, exact bytes and build evidence for each platform.
+
+Two-client synthetic fixtures for GitHub, Drive and OneDrive exercise this sequence through Vaultor's shared cache and outbox. The GitHub fixture uses the existing GraphQL adapter and checks an untouched sibling outside the chosen folder. Actual provider visibility and installed Windows and Android UI coverage remain future checks for this scenario. The previous live GitHub round trip covers offline updates and conflict recovery.
+
+- **Google Drive.** Under `drive.file`, explicitly check a pre-existing descendant and an externally added descendant of a picked folder. A listing can succeed while files outside the grant remain invisible. Until both are proven, existing-folder support stays unavailable. The hidden app-data space does not meet the ordinary, externally editable folder requirement.
+- **OneDrive.** Start qualification with Create library under the visible personal app folder, expected as Apps/Vaultor when registered as Vaultor. A result there does not establish arbitrary-folder or work/school support. The setup only offers choices with proven access and write behavior.
+- **GitHub.** Keep the documented device code copy, verification page and automatic resumption. Approval and selected repository access are separate from files becoming available offline.
+
 No live resources, production registrations, or real account data are part of this checkpoint.

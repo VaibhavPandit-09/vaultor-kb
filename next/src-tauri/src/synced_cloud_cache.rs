@@ -269,23 +269,31 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    struct FixtureNote {
+        name: &'static str,
+        markdown: Vec<u8>,
+        revision: u64,
+    }
+
     struct FixtureCloud {
         provider: StorageProvider,
         reads: usize,
         change_on_recheck: bool,
-        markdown: Vec<u8>,
-        revision: u64,
+        notes: std::collections::BTreeMap<&'static str, FixtureNote>,
         writes: usize,
         competing_write: bool,
+        lose_next_reply: bool,
     }
 
     impl FolderTransport for FixtureCloud {
         fn list(&mut self, url: &Url) -> Result<Value, FolderError> {
             self.reads += 1;
-            let revision = if self.change_on_recheck && self.reads > 2 {
-                "changed".to_owned()
-            } else {
-                self.revision.to_string()
+            let revision = |note: &FixtureNote| {
+                if self.change_on_recheck && self.reads > 2 {
+                    "changed".to_owned()
+                } else {
+                    note.revision.to_string()
+                }
             };
             match self.provider {
                 StorageProvider::GoogleDrive => {
@@ -297,10 +305,9 @@ mod tests {
                         ]}));
                     }
                     assert!(query.starts_with("'journal'"));
-                    Ok(
-                        json!({"files":[{"id":"page","name":"Page.md","parents":["journal"],
-                        "mimeType":"text/markdown","headRevisionId": revision}]}),
-                    )
+                    let files: Vec<_> = self.notes.iter().map(|(id,note)| json!({"id":id,"name":note.name,
+                        "parents":["journal"],"mimeType":"text/markdown","headRevisionId":revision(note)})).collect();
+                    Ok(json!({"files":files}))
                 }
                 StorageProvider::OneDrive => {
                     assert_eq!(url.host_str(), Some("graph.microsoft.com"));
@@ -309,8 +316,9 @@ mod tests {
                             "parentReference":{"id":"root","driveId":"drive"},"folder":{}}]}));
                     }
                     assert_eq!(url.path(), "/v1.0/drives/drive/items/journal/children");
-                    Ok(json!({"value":[{"id":"page","name":"Page.md",
-                        "parentReference":{"id":"journal","driveId":"drive"},"file":{},"eTag":revision}]}))
+                    let files: Vec<_> = self.notes.iter().map(|(id,note)| json!({"id":id,"name":note.name,
+                        "parentReference":{"id":"journal","driveId":"drive"},"file":{},"eTag":revision(note)})).collect();
+                    Ok(json!({"value":files}))
                 }
                 StorageProvider::Github => unreachable!(),
             }
@@ -322,13 +330,14 @@ mod tests {
             file: &FolderEntry,
             limit: usize,
         ) -> Result<PinnedMarkdown, FolderError> {
-            assert_eq!(file.id, "page");
-            assert!(self.markdown.len() <= limit);
+            let note = &self.notes[file.id.as_str()];
+            assert_eq!(parent.folder_id, "journal");
+            assert!(note.markdown.len() <= limit);
             Ok(PinnedMarkdown {
                 parent: parent.clone(),
                 file_id: file.id.clone(),
-                revision: file.revision.clone().unwrap(),
-                bytes: self.markdown.clone(),
+                revision: note.revision.to_string(),
+                bytes: note.markdown.clone(),
             })
         }
     }
@@ -339,10 +348,17 @@ mod tests {
                 provider,
                 reads: 0,
                 change_on_recheck: false,
-                markdown: markdown.to_vec(),
-                revision: 1,
+                notes: std::collections::BTreeMap::from([(
+                    "page",
+                    FixtureNote {
+                        name: "Page.md",
+                        markdown: markdown.to_vec(),
+                        revision: 1,
+                    },
+                )]),
                 writes: 0,
                 competing_write: false,
+                lose_next_reply: false,
             }
         }
     }
@@ -355,21 +371,22 @@ mod tests {
             markdown: &[u8],
         ) -> Result<Publish, FolderError> {
             assert_eq!(parent.folder_id, "journal");
-            assert_eq!(file.id, "page");
+            let note = self.notes.get_mut(file.id.as_str()).unwrap();
             self.writes += 1;
             if self.competing_write {
-                self.markdown = b"# Competitor kept
-"
-                .to_vec();
-                self.revision += 1;
+                note.markdown = b"# Competitor kept\n".to_vec();
+                note.revision += 1;
                 self.competing_write = false;
             }
-            if file.revision.as_deref() != Some(self.revision.to_string().as_str()) {
+            if file.revision.as_deref() != Some(note.revision.to_string().as_str()) {
                 return Ok(Publish::HeadChanged);
             }
-            self.markdown = markdown.to_vec();
-            self.revision += 1;
-            Ok(Publish::OutcomeUnknown)
+            note.markdown = markdown.to_vec();
+            note.revision += 1;
+            if std::mem::take(&mut self.lose_next_reply) {
+                return Ok(Publish::OutcomeUnknown);
+            }
+            Ok(Publish::Applied)
         }
     }
 
@@ -395,6 +412,7 @@ mod tests {
                 b"# Original
 ",
             );
+            online.lose_next_reply = true;
             refresh(&mut db, "local", &root, &mut online).unwrap();
             let path = "Journal/Page.md";
             let mut library = open_local(&mut db, "local", &root).unwrap();
@@ -412,7 +430,7 @@ mod tests {
             );
             assert_eq!(online.writes, 1);
             assert_eq!(
-                online.markdown,
+                online.notes["page"].markdown,
                 b"# Edited offline
 "
             );
@@ -463,7 +481,7 @@ mod tests {
             );
             assert_eq!(online.writes, 1);
             assert_eq!(
-                online.markdown,
+                online.notes["page"].markdown,
                 b"# Competitor kept
 "
             );
@@ -475,6 +493,100 @@ mod tests {
 "
                     .as_slice()
                 )
+            );
+        }
+    }
+
+    #[test]
+    fn two_local_clients_discover_nested_markdown_created_outside_vaultor() {
+        for provider in [StorageProvider::GoogleDrive, StorageProvider::OneDrive] {
+            let fixture = tempfile::tempdir().unwrap();
+            let desktop_file = fixture.path().join("desktop.sqlite");
+            let android_file = fixture.path().join("android.sqlite");
+            let mut desktop = Connection::open(&desktop_file).unwrap();
+            let mut android = Connection::open(&android_file).unwrap();
+            let root = root(provider);
+            let original = b"# Pre-existing marker\n";
+            let external = b"# Added outside Vaultor\n[[keep raw syntax]]\n";
+            let edited = b"# Edited offline on desktop\n[[keep raw syntax]]\n";
+            let external_path = "Journal/Tool.md";
+            let mut online = FixtureCloud::new(provider, original);
+
+            refresh(&mut desktop, "desktop", &root, &mut online).unwrap();
+            refresh(&mut android, "android", &root, &mut online).unwrap();
+            assert_eq!(
+                open_local(&mut android, "android", &root)
+                    .unwrap()
+                    .paths()
+                    .unwrap(),
+                vec!["Journal/Page.md"]
+            );
+            online.notes.insert(
+                "tool",
+                FixtureNote {
+                    name: "Tool.md",
+                    markdown: external.to_vec(),
+                    revision: 1,
+                },
+            );
+            refresh(&mut desktop, "desktop", &root, &mut online).unwrap();
+            refresh(&mut android, "android", &root, &mut online).unwrap();
+
+            drop(desktop);
+            drop(android);
+            let mut desktop = Connection::open(&desktop_file).unwrap();
+            let mut android = Connection::open(&android_file).unwrap();
+            for (database, name) in [(&mut desktop, "desktop"), (&mut android, "android")] {
+                let mut cached = open_local(database, name, &root).unwrap();
+                assert_eq!(
+                    cached.search_paths("Added outside Vaultor").unwrap(),
+                    vec![external_path]
+                );
+                assert_eq!(
+                    cached
+                        .open_editor(external_path)
+                        .unwrap()
+                        .markdown
+                        .as_deref(),
+                    Some(external.as_slice())
+                );
+                assert_eq!(
+                    cached
+                        .open_editor("Journal/Page.md")
+                        .unwrap()
+                        .markdown
+                        .as_deref(),
+                    Some(original.as_slice())
+                );
+            }
+
+            let mut desktop_cache = open_local(&mut desktop, "desktop", &root).unwrap();
+            let mut editor = desktop_cache.open_editor(external_path).unwrap();
+            desktop_cache.save_editor(&mut editor, edited).unwrap();
+            assert_eq!(online.writes, 0);
+            assert_eq!(online.notes["tool"].markdown, external);
+            assert_eq!(
+                sync_existing(&mut desktop, "desktop", &root, &mut online, external_path).unwrap(),
+                SyncStatus::Confirmed
+            );
+            assert_eq!(online.writes, 1);
+            assert_eq!(online.notes["page"].markdown, original);
+
+            refresh(&mut android, "android", &root, &mut online).unwrap();
+            drop(android);
+            let mut android = Connection::open(&android_file).unwrap();
+            let mut cached = open_local(&mut android, "android", &root).unwrap();
+            assert_eq!(
+                cached.search_paths("Edited offline").unwrap(),
+                vec![external_path]
+            );
+            assert_eq!(
+                cached
+                    .open_editor(external_path)
+                    .unwrap()
+                    .markdown
+                    .as_deref(),
+                Some(edited.as_slice())
             );
         }
     }
