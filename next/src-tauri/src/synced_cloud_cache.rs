@@ -750,6 +750,29 @@ mod tests {
                     .as_deref(),
                 Some(edited.as_slice())
             );
+            let mut android_editor = cached.open_editor(external_path).unwrap();
+            cached.save_editor(&mut android_editor, b"# Android offline edit").unwrap();
+            let mut desktop_cache = open_local(&mut desktop, "desktop", &root).unwrap();
+            let mut desktop_editor = desktop_cache.open_editor(external_path).unwrap();
+            desktop_cache.save_editor(&mut desktop_editor, b"# Competing desktop edit").unwrap();
+            online.lose_next_reply = true;
+            assert_eq!(sync_existing(&mut android, "android", &root, &mut online, external_path).unwrap(),
+                SyncStatus::RefreshRequired);
+            assert_eq!(online.notes["tool"].markdown, b"# Android offline edit");
+            assert_eq!(online.writes, 2);
+
+            drop(android);
+            let mut android = Connection::open(&android_file).unwrap();
+            assert_eq!(sync_existing(&mut android, "android", &root, &mut online, external_path).unwrap(),
+                SyncStatus::Confirmed);
+            assert_eq!(sync_existing(&mut desktop, "desktop", &root, &mut online, external_path).unwrap(),
+                SyncStatus::Conflict(crate::synced_library::Conflict::RemoteChanged));
+            let mut cached = open_local(&mut desktop, "desktop", &root).unwrap();
+            assert_eq!(cached.queued_edit(external_path).unwrap().unwrap().markdown, b"# Competing desktop edit");
+            assert_eq!(cached.load(external_path).unwrap().1.as_deref(), Some(b"# Android offline edit".as_slice()));
+            assert_eq!(online.notes["page"].markdown, original);
+            assert_eq!(online.writes, 2);
+
         }
     }
 

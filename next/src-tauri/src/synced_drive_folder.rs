@@ -236,6 +236,85 @@ impl<T: DriveGet> DriveFolder<T> {
     }
 }
 
+/// A qualification transport can create a separate Markdown file. It cannot update an item.
+pub trait DriveRecoveryTransport: DriveGet {
+    fn post_multipart(
+        &mut self, url: &Url, content_type: &str, body: &[u8],
+    ) -> Result<u16, FolderError>;
+}
+
+/// Save this exact record durably before submitting it. Retrying reuses the same Drive ID.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct DriveRecoveryCopy {
+    account: String,
+    parent: String,
+    id: String,
+    operation: uuid::Uuid,
+    markdown: String,
+}
+
+impl<T: DriveRecoveryTransport> DriveFolder<T> {
+    pub fn prepare_recovery_copy(&mut self, markdown: String) -> Result<DriveRecoveryCopy, FolderError> {
+        if markdown.len() > 1024 * 1024 {
+            return Err(FolderError::InvalidResponse);
+        }
+        let allocation = json_get(&mut self.transport, &api("files/generateIds?count=1&space=drive&type=files"))?;
+        let ids = allocation["ids"].as_array().filter(|ids| ids.len() == 1)
+            .ok_or(FolderError::InvalidResponse)?;
+        let id = ids[0].as_str().filter(|id| drive_id(id) && *id != self.root.folder_id)
+            .ok_or(FolderError::InvalidResponse)?;
+        Ok(DriveRecoveryCopy {
+            account: self.root.account_id.clone(), parent: self.root.folder_id.clone(),
+            id: id.into(), operation: uuid::Uuid::new_v4(), markdown,
+        })
+    }
+
+    pub fn publish_recovery_copy(&mut self, copy: &DriveRecoveryCopy) -> Result<(), FolderError> {
+        if copy.account != self.root.account_id || copy.parent != self.root.folder_id
+            || !drive_id(&copy.id) || copy.id == copy.parent || copy.markdown.len() > 1024 * 1024
+            || drive_account(&mut self.transport)? != copy.account
+        {
+            return Err(FolderError::InvalidLocation);
+        }
+        let parent = json_get(&mut self.transport, &item(&copy.parent, "id,mimeType,trashed,driveId")?)?;
+        if parent["id"].as_str() != Some(&copy.parent) || parent["mimeType"].as_str() != Some(FOLDER)
+            || parent["trashed"].as_bool() != Some(false) || !parent["driveId"].is_null()
+        {
+            return Err(FolderError::InvalidLocation);
+        }
+        let name = format!("Vaultor recovery copy {}.md", copy.operation);
+        let metadata = json!({"id":copy.id,"parents":[copy.parent],"name":name,"mimeType":"text/markdown"});
+        let boundary = format!("vaultor-{}", uuid::Uuid::new_v4());
+        if copy.markdown.contains(&boundary) {
+            return Err(FolderError::InvalidResponse);
+        }
+        let body = format!(
+            "--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n{}\r\n--{boundary}--\r\n",
+            copy.markdown
+        );
+        let endpoint = Url::parse("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+            .expect("fixed multipart create URL");
+        let status = self.transport.post_multipart(&endpoint, &format!("multipart/related; boundary={boundary}"), body.as_bytes())?;
+        if !matches!(status, 200 | 201 | 409) {
+            return Err(FolderError::ReadFailed);
+        }
+
+        // A prior accepted request can return 409. It only counts if readback
+        // proves this exact generated ID, destination, name and content.
+        let url = item(&copy.id, "id,name,parents,mimeType,trashed,driveId,sha256Checksum,headRevisionId")?;
+        let created = json_get(&mut self.transport, &url)?;
+        if created["id"].as_str() != Some(&copy.id) || created["name"].as_str() != Some(&name)
+            || created["parents"] != json!([copy.parent]) || created["mimeType"].as_str() != Some("text/markdown")
+            || created["trashed"].as_bool() != Some(false) || !created["driveId"].is_null()
+            || created["sha256Checksum"].as_str() != Some(&format!("{:x}", Sha256::digest(copy.markdown.as_bytes())))
+            || created["headRevisionId"].as_str().is_none_or(str::is_empty)
+        {
+            return Err(FolderError::InvalidResponse);
+        }
+        Ok(())
+    }
+}
+
 impl<T: DriveGet> FolderTransport for DriveFolder<T> {
     fn list(&mut self, url: &Url) -> Result<Value, FolderError> {
         let (filter, pagination) = {
@@ -456,6 +535,83 @@ mod tests {
             };
             serde_json::to_vec(&value).map_err(|_| FolderError::InvalidResponse)
         }
+    }
+
+    #[derive(Default)]
+    struct RecoveryWire {
+        created: Option<serde_json::Value>,
+        lose_reply: bool,
+        requests: u8,
+    }
+
+    impl DriveGet for RecoveryWire {
+        fn get(&mut self, url: &Url, _: usize) -> Result<Vec<u8>, FolderError> {
+            let value = match url.path() {
+                "/drive/v3/about" => json!({"user":{"permissionId":"fixture-account"}}),
+                "/drive/v3/files/chosen" => json!({"id":"chosen","name":"Library","mimeType":FOLDER,"trashed":false}),
+                "/drive/v3/files/generateIds" => {
+                    assert_eq!(url.query(), Some("count=1&space=drive&type=files"));
+                    json!({"ids":["new-copy"]})
+                }
+                "/drive/v3/files/new-copy" => self.created.clone().ok_or(FolderError::ReadFailed)?,
+                _ => panic!("Unexpected Drive recovery read {}", url.path()),
+            };
+            Ok(serde_json::to_vec(&value).unwrap())
+        }
+    }
+
+    impl DriveRecoveryTransport for RecoveryWire {
+        fn post_multipart(&mut self, url: &Url, content_type: &str, bytes: &[u8]) -> Result<u16, FolderError> {
+            assert_eq!(url.as_str(), "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart");
+            self.requests += 1;
+            let boundary = content_type.strip_prefix("multipart/related; boundary=").unwrap();
+            let body = std::str::from_utf8(bytes).unwrap();
+            let (metadata, markdown) = body
+                .strip_prefix(&format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n")).unwrap()
+                .split_once(&format!("\r\n--{boundary}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n")).unwrap();
+            let mut file: Value = serde_json::from_str(metadata).unwrap();
+            assert_eq!(file["id"], "new-copy");
+            assert_eq!(file["parents"], json!(["chosen"]));
+            assert_eq!(file["mimeType"], "text/markdown");
+            let markdown = markdown.strip_suffix(&format!("\r\n--{boundary}--\r\n")).unwrap();
+            if self.created.is_some() {
+                return Ok(409);
+            }
+            file["sha256Checksum"] = json!(format!("{:x}", Sha256::digest(markdown.as_bytes())));
+            file["headRevisionId"] = json!("new-revision");
+            file["trashed"] = json!(false);
+            self.created = Some(file);
+            if std::mem::take(&mut self.lose_reply) {
+                Err(FolderError::ReadFailed)
+            } else {
+                Ok(200)
+            }
+        }
+    }
+
+    #[test]
+    fn drive_recovery_copy_reuses_the_reserved_id_after_a_lost_confirmation() {
+        let open = |wire| {
+            DriveFolder::open(wire, FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true).unwrap(),
+                "chosen", Some("fixture-account")).unwrap()
+        };
+        let mut library = open(RecoveryWire { lose_reply: true, ..RecoveryWire::default() });
+        let pending = library.prepare_recovery_copy("# Offline edit\n[[Preserve syntax]]\n".into()).unwrap();
+        let bytes = serde_json::to_vec(&pending).unwrap();
+        assert_eq!(library.publish_recovery_copy(&pending), Err(FolderError::ReadFailed));
+        assert_eq!(library.transport.requests, 1);
+
+        let mut other_session = open(library.transport);
+        let pending = serde_json::from_slice::<DriveRecoveryCopy>(&bytes).unwrap();
+        assert_eq!(other_session.publish_recovery_copy(&pending), Ok(()));
+        assert_eq!(other_session.transport.requests, 2);
+        other_session.transport.created.as_mut().unwrap()["parents"] = json!(["moved"]);
+        assert_eq!(other_session.publish_recovery_copy(&pending), Err(FolderError::InvalidResponse));
+        let mut wrong_scope = pending;
+        wrong_scope.parent = "sibling".into();
+        let requests = other_session.transport.requests;
+        assert_eq!(other_session.publish_recovery_copy(&wrong_scope), Err(FolderError::InvalidLocation));
+        assert_eq!(other_session.transport.requests, requests);
     }
 
     struct PickerWire;

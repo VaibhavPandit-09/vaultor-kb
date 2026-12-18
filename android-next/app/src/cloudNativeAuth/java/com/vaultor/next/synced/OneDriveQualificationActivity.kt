@@ -3,6 +3,9 @@ package com.vaultor.next.synced
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,15 +45,31 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
             finish()
             return
         }
-        var status by mutableStateOf("Ready for disposable Microsoft sign-in.")
-        var busy by mutableStateOf(false)
+        var status by mutableStateOf("")
+        var busy by mutableStateOf(true)
+        var destinationReady by mutableStateOf(false)
+        var showConnection by mutableStateOf(false)
         var auth: OneDriveNativeAuth? = null
         var showFiles by mutableStateOf(false)
         val database = File(noBackupFilesDir, "onedrive-native-qualification.sqlite").absolutePath
 
+        suspend fun connection() = auth ?: OneDriveNativeAuth.open(applicationContext, ids.first, ids.second)
+            .also { auth = it }
+
+        lifecycleScope.launch {
+            try {
+                destinationReady = connection().boundRoot() != null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "Could not check the saved connection."
+            } finally {
+                busy = false
+            }
+        }
+
         suspend fun requestFiles(request: String): JSONObject {
-            val active = auth ?: OneDriveNativeAuth.open(applicationContext, ids.first, ids.second)
-                .also { auth = it }
+            val active = connection()
             val root = active.boundRoot() ?: error("Connect a disposable OneDrive account first.")
             suspend fun browse(binding: OneDriveRoot, requestJson: String, wire: OneDriveReadTransport? = null): JSONObject =
                 withContext(Dispatchers.IO) {
@@ -69,15 +88,17 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                 error("Reconnect to refresh. Saved files remain on this device.")
             }
         }
-        fun run(action: suspend (OneDriveNativeAuth) -> OneDriveAuthStatus) {
+        fun runConnection(action: suspend (OneDriveNativeAuth) -> OneDriveAuthStatus) {
             if (busy) return
             busy = true
             lifecycleScope.launch {
                 try {
-                    val active = auth ?: OneDriveNativeAuth.open(applicationContext, ids.first, ids.second)
-                        .also { auth = it }
-                    status = when (action(active)) {
-                        OneDriveAuthStatus.CONNECTED -> "Personal OneDrive app folder verified."
+                    status = when (action(connection())) {
+                        OneDriveAuthStatus.CONNECTED -> {
+                            destinationReady = true
+                            showConnection = false
+                            ""
+                        }
                         OneDriveAuthStatus.CANCELLED -> "Sign-in cancelled."
                         OneDriveAuthStatus.RECONNECT -> "Consent expired or was revoked. Reconnect to the same account."
                         OneDriveAuthStatus.WRONG_ACCOUNT -> "Return with the originally connected account."
@@ -97,19 +118,26 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     if (showFiles) {
                         CloudLibraryFixtureScreen(lease, ids.second.toString(), onBack = { showFiles = false },
-                            openGitHub = {}, nativeReader = ::requestFiles)
-                    } else Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("OneDrive qualification", style = MaterialTheme.typography.titleLarge)
-                        Text(status)
-                        Button(enabled = !busy, onClick = { run { it.connect(this@OneDriveQualificationActivity, false) } }) {
-                            Text("Sign in with Microsoft")
+                            openGitHub = {}, nativeReader = ::requestFiles, openOnEntry = true)
+                    } else Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackHandler(enabled = busy || showConnection) { if (!busy) showConnection = false }
+                        Text(if (destinationReady && !showConnection) "Library destination" else "Connect to OneDrive",
+                            style = MaterialTheme.typography.titleLarge)
+                        if (busy) Text("Checking connection…")
+                        if (status.isNotEmpty()) Text(status)
+                        if (destinationReady && !showConnection) {
+                            Text("Apps / Vaultor Sync Qualification")
+                            Text("Sync is unavailable. Local edits are kept on this device.")
+                            Button(enabled = !busy, onClick = { showFiles = true }) { Text("Open library") }
+                            TextButton(enabled = !busy, onClick = { showConnection = true }) { Text("Connection settings") }
+                        } else {
+                            Button(enabled = !busy, onClick = {
+                                runConnection { it.connect(this@OneDriveQualificationActivity, showConnection) }
+                            }) { Text("Sign in with Microsoft") }
+                            if (showConnection) TextButton(enabled = !busy, onClick = { showConnection = false }) { Text("Back to destination") }
                         }
-                        TextButton(enabled = !busy, onClick = { run { it.connect(this@OneDriveQualificationActivity, true) } }) {
-                            Text("Request consent again")
-                        }
-                        TextButton(enabled = !busy, onClick = { run { it.refresh() } }) { Text("Refresh native grant") }
-                        TextButton(enabled = !busy, onClick = { showFiles = true }) { Text("Browse OneDrive files") }
-                        TextButton(onClick = { finish() }) { Text("Back to library") }
+                        TextButton(enabled = !busy, onClick = { finish() }) { Text("Back to Library") }
                     }
                 }
             }

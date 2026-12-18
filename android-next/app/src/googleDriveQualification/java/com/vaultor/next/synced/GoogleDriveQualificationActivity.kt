@@ -20,6 +20,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -90,6 +94,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
     private var trail by mutableStateOf<List<Folder>>(emptyList())
     private var folders by mutableStateOf<List<Folder>>(emptyList())
     private var more by mutableStateOf(false)
+    private var listed by mutableStateOf(false)
 
     private val approval = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK || !consent) {
@@ -114,16 +119,19 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 if (opened) {
-                    CloudLibraryFixtureScreen(lease, session, onBack = ::close, openGitHub = {},
+                    CloudLibraryFixtureScreen(lease, session, onBack = ::close, openGitHub = {}, openOnEntry = true,
                         nativeReader = { payload -> request(JSONObject().put("op", "library").put("request", JSONObject(payload))) })
                 } else {
                     BackHandler { if (!busy) close() }
                     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item { Text("Choose a Google Drive folder", style = MaterialTheme.typography.titleLarge) }
+                        item { Text(if (trail.isEmpty()) "Connect to Google Drive" else "Choose a folder", style = MaterialTheme.typography.titleLarge) }
                         if (trail.isEmpty()) item {
-                            Text("Google grants access across your Drive. Vaultor only opens files within the folder you choose. Use a disposable test account.")
-                            Checkbox(checked = consent, onCheckedChange = { consent = it }, enabled = !busy)
+                            Row(Modifier.toggleable(consent, enabled = !busy, role = Role.Checkbox, onValueChange = { consent = it }),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = consent, onCheckedChange = null, enabled = !busy)
+                                Text("I understand Google grants access across my Drive. Vaultor opens files only in the folder I choose.")
+                            }
                             Button(onClick = ::connect, enabled = consent && !busy) { Text("Connect Google Drive") }
                         } else {
                             item {
@@ -135,11 +143,14 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
                             items(folders, key = { it.id }) { folder ->
                                 TextButton(enabled = !busy, onClick = { launchDriveOperation { list(trail + folder) } }) { Text(folder.name) }
                             }
+                            if (!listed && !busy) item {
+                                TextButton(onClick = { launchDriveOperation { list(trail) } }) { Text("Retry listing") }
+                            }
                             if (more) item {
                                 TextButton(enabled = !busy, onClick = { launchDriveOperation { list(trail, true) } }) { Text("More folders") }
                             }
                             item {
-                                Button(enabled = !busy, onClick = { launchDriveOperation {
+                                Button(enabled = !busy && listed, onClick = { launchDriveOperation {
                                     try {
                                         request(JSONObject().put("op", "select").put("folder", trail.last().id))
                                         opened = true
@@ -148,7 +159,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
                                         folders = emptyList()
                                         throw failure
                                     }
-                                } }) { Text("Use this folder") }
+                                } }) { Text("Open library") }
                             }
                         }
                         if (busy) item { Text("Connecting or loading folders…") }
@@ -194,7 +205,9 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
             val resultView = request(JSONObject().put("op", "connect")
                 .put("scopes", scopes.joinToString(" ")).put("acknowledged", true), GoogleDriveTransport(token))
             val root = Folder(resultView.getString("root"), "My Drive")
-            list(listOf(root))
+            listed = false
+            trail = listOf(root)
+            list(trail)
         }
     }
 
@@ -220,6 +233,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         folders = if (next) folders + page else page
         trail = nextTrail
         more = result.getBoolean("more")
+        listed = true
     }
 
     private suspend fun request(action: JSONObject, wire: GoogleDriveTransport? = null): JSONObject =

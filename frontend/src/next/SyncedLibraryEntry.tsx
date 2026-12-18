@@ -11,57 +11,93 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
   const [provider, setProvider] = useState<'github' | 'oneDrive' | 'googleDrive' | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [driveAvailable, setDriveAvailable] = useState(false);
-  const [nativeAvailable, setNativeAvailable] = useState(false);
-  const [nativeBusy, setNativeBusy] = useState<"connect" | "refresh" | null>(null);
+  const [nativeAvailable, setNativeAvailable] = useState<boolean | null>(null);
+  const [nativeBusy, setNativeBusy] = useState(false);
   const [nativeStatus, setNativeStatus] = useState('');
+  const [needSignIn, setNeedSignIn] = useState(false);
+  const [destination, setDestination] = useState<string>();
+  const [showConnection, setShowConnection] = useState(false);
   useEffect(() => {
     if (!cloudPreview) return;
     let active = true;
     void invoke<boolean>('onedrive_native_available').then(available => {
       if (active) setNativeAvailable(available);
-    }).catch(() => {});
+    }).catch(() => { if (active) setNativeAvailable(false); });
     void invoke<boolean>('google_drive_native_available').then(available => {
       if (active) setDriveAvailable(available);
     }).catch(() => {});
     return () => { active = false; };
   }, [cloudPreview]);
-  async function nativeAction(action: 'connect' | 'refresh' | 'cancel') {
-    if (action !== 'cancel') setNativeBusy(action);
+  const requestOneDrive = (request: CloudRequest) =>
+    invoke<{ location: string }>('onedrive_native_library', { workspace: props.workspace, request });
+
+  async function prepareOneDrive(connect: boolean) {
+    if (nativeBusy) return;
+    setNativeBusy(true);
+    setNativeStatus('');
     try {
-      setNativeStatus(await invoke<string>('onedrive_native_auth', {workspace: props.workspace, action}));
-    } catch (failure) {
-      setNativeStatus(typeof failure === 'string' ? failure : 'Native OneDrive sign-in is unavailable.');
-    } finally {
-      if (action !== 'cancel') setNativeBusy(null);
-    }
+      if (connect) {
+        const result = await invoke<{ connected: boolean; message: string }>('onedrive_native_auth', {workspace: props.workspace, action: 'connect'});
+        setNativeStatus(result.message);
+        if (!result.connected) return;
+      }
+      const result = await requestOneDrive({op: 'status'});
+      setDestination(result.location);
+      setShowConnection(false);
+      setNeedSignIn(false);
+    } catch {
+      setNeedSignIn(true);
+      if (connect) setNativeStatus(previous => previous || 'Could not connect. Try again.');
+    } finally { setNativeBusy(false); }
   }
   if (!cloudPreview || (confirmed && provider === 'github')) return <SyncedLibraryFixture {...props}/>;
   if (confirmed && provider === 'googleDrive' && driveAvailable) {
     return <GoogleDriveSetup workspace={props.workspace} close={props.close} onBlockingChange={props.onBlockingChange}/>;
   }
   if (confirmed && provider === 'oneDrive') {
-    return <CloudLibrary nativeReader={nativeAvailable} close={props.close} onBlockingChange={props.onBlockingChange}
+    return <CloudLibrary nativeReader={nativeAvailable === true} openOnMount={nativeAvailable === true} close={props.close} onBlockingChange={props.onBlockingChange}
       request={(request: CloudRequest) => invoke(nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request})}/>;
   }
-  return <AppModal open title="Synced Library" description="Choose where this library is stored." onClose={() => {
-    if (nativeBusy === 'connect') void nativeAction('cancel');
-    props.close();
-  }}>
+  const oneDriveSetup = nativeAvailable && provider === 'oneDrive';
+  return <AppModal open title={destination ? 'Library destination' : 'Synced Library'}
+    description={destination ? 'Files in this folder will be available offline.' : 'Choose where this library is stored.'}
+    onClose={() => { if (!nativeBusy) props.close(); }}>
     <div className="next-sync-setup-stack">
-      <SyncedLibraryStoragePicker available={[...(githubAvailable ? ['github' as const] : []), 'oneDrive', ...(driveAvailable ? ['googleDrive' as const] : [])]}
-        selected={provider} choose={setProvider}/>
-      <p>{provider === 'googleDrive' ? 'Google Drive writeback is unavailable in this build.' : nativeAvailable && provider === 'oneDrive' ? "OneDrive reading is available only in this disposable build. Changes stay on this device." : "OneDrive uses a disposable example in this build."}</p>
-      {nativeAvailable && provider === 'oneDrive' && <div className="next-sync-setup-stack">
-        <button type="button" className="library-button" disabled={!!nativeBusy}
-          onClick={() => void nativeAction('connect')}>Verify native OneDrive sign-in</button>
-        <button type="button" className="library-button" disabled={!!nativeBusy}
-          onClick={() => void nativeAction('refresh')}>Refresh native grant</button>
-        {nativeBusy === 'connect' && <button type="button" className="library-button"
-          onClick={() => void nativeAction('cancel')}>Cancel native sign-in</button>}
-        {nativeStatus && <p role="status">{nativeStatus}</p>}
-      </div>}
-      <button type="button" className="library-button library-button-primary" disabled={!provider || !!nativeBusy}
-        onClick={() => setConfirmed(true)}>Continue</button>
+      {destination ? <>
+        <p>{destination}</p>
+        <p>Sync is unavailable. Local edits are kept on this device.</p>
+        <button type="button" className="library-button library-button-primary" disabled={nativeBusy}
+          onClick={() => setConfirmed(true)}>Open library</button>
+        <button type="button" className="library-button" disabled={nativeBusy}
+          onClick={() => setShowConnection(value => !value)} aria-expanded={showConnection}>Connection settings</button>
+        {showConnection && <div className="next-sync-setup-stack">
+          <button type="button" className="library-button" disabled={nativeBusy}
+            onClick={() => void prepareOneDrive(true)}>Reconnect account</button>
+          {nativeBusy && <button type="button" className="library-button"
+            onClick={() => void invoke('onedrive_native_auth', {workspace: props.workspace, action: 'cancel'}).catch(() => {})}>Cancel sign-in</button>}
+          {nativeStatus && <p role="status">{nativeStatus}</p>}
+          <button type="button" className="library-button" disabled={nativeBusy} onClick={() => {
+            setDestination(undefined);
+            setShowConnection(false);
+          }}>Change storage</button>
+        </div>}
+      </> : <>
+        <SyncedLibraryStoragePicker available={[...(githubAvailable ? ['github' as const] : []), 'oneDrive', ...(driveAvailable ? ['googleDrive' as const] : [])]}
+          selected={provider} choose={choice => {
+            if (nativeBusy) return;
+            setProvider(choice);
+            setNeedSignIn(false);
+            setNativeStatus('');
+          }}/>
+        {oneDriveSetup && nativeStatus && <p role="status">{nativeStatus}</p>}
+        {oneDriveSetup && nativeBusy && <p role="status">Checking connection…</p>}
+        {oneDriveSetup && nativeBusy && needSignIn && <button type="button" className="library-button"
+          onClick={() => void invoke('onedrive_native_auth', {workspace: props.workspace, action: 'cancel'}).catch(() => {})}>Cancel sign-in</button>}
+        <button type="button" className="library-button library-button-primary" disabled={!provider || nativeBusy || (provider === 'oneDrive' && nativeAvailable === null)}
+          onClick={() => oneDriveSetup ? void prepareOneDrive(needSignIn) : setConfirmed(true)}>
+          {oneDriveSetup && needSignIn ? 'Sign in with Microsoft' : 'Continue'}
+        </button>
+      </>}
     </div>
   </AppModal>;
 }

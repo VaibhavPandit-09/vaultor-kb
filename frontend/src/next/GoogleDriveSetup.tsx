@@ -49,10 +49,10 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange }:
     close();
   }
 
-  if (opened) return <CloudLibrary nativeReader close={end} onBlockingChange={onBlockingChange}
+  if (opened) return <CloudLibrary nativeReader openOnMount close={end} onBlockingChange={onBlockingChange}
     request={(request: CloudRequest) => invokeDrive({ op: 'library', request })}/>;
 
-  return <AppModal open title="Choose a Google Drive folder" onClose={end} description="Use a disposable account in this qualification build.">
+  return <AppModal open title={trail.length ? "Choose a folder" : "Connect to Google Drive"} onClose={end} description="Use a disposable account in this qualification build.">
     <div className="next-sync-setup-stack">
       {!trail.length ? <>
         <label><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/>
@@ -84,7 +84,7 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange }:
               setPage(undefined);
               throw failure;
             }
-          })}>Use this folder</button>
+          })}>Open library</button>
       </>}
       {busy && <p role="status">Connecting or loading folders…</p>}
       {error && <p role="alert">{error}</p>}

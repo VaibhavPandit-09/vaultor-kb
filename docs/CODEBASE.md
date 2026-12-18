@@ -1860,3 +1860,8 @@ The Library menu opens the common folders-and-files experience. The Android GitH
 ### Android GitHub sign-in readability
 
 GitHubSetupScreen supplies semantic canvas and primary text colors for Synced Library. The approval code uses a separate subtle surface and selectable monospace text. Selection resets when the authorization request changes. No automatic clipboard writes or authorization state persistence were added.
+
+
+### 2026-12-18 — Complete the qualification destination step for cloud readers
+
+The Windows and Android development flows hand off a confirmed location to the shared file browser in one action. OneDrive can reopen a locally bound destination and keeps reconnect in connection settings. Drive retains explicit consent and its scoped folder picker. The recovery-copy protocol uses a provider-generated Drive ID, create-only multipart upload and independent receipt verification. It is available for protocol qualification only. Existing-file writeback and stable provider availability are disabled. The [provider guide](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md#recovery-copy-qualification) records the two-client fixture and provider limits. Bundled Help and the feature catalogue are unaffected because these routes are unavailable in stable.

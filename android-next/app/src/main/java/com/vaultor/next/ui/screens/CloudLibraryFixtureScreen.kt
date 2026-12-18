@@ -39,15 +39,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)? = null) {
+internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)? = null, openOnEntry: Boolean = false) {
     val colors = LocalVaultorColors.current
     Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
-        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader)
+        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader, openOnEntry)
     }
 }
 
 @Composable
-private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)?) {
+private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)?, openOnEntry: Boolean) {
     val screenContext = LocalContext.current
     val context = screenContext.applicationContext
     val scope = rememberCoroutineScope()
@@ -91,7 +91,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         else onBack()
     }
 
-    LaunchedEffect(lease) { if (nativeReader != null) run("status") }
+    LaunchedEffect(lease) { if (nativeReader != null) run(if (openOnEntry) "openLibrary" else "status") }
     val document = file?.optJSONObject("content")
     val showNativeEditor = nativeReader != null && document != null && file != null
     BackHandler(enabled = !showNativeEditor) { back() }
@@ -144,6 +144,11 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             Text("Synced Library", style = MaterialTheme.typography.titleLarge)
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (busy) Text("Working…")
+            if (view == null && message != null && nativeReader != null) {
+                TextButton(onClick = { run(if (openOnEntry) "openLibrary" else "status") }, enabled = !busy) {
+                    Text(if (openOnEntry) "Retry opening library" else "Retry connection status")
+                }
+            }
         }
         view?.takeIf { file == null }?.let { current ->
             item(key = "connection") {
@@ -212,7 +217,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                         SyncedStorage.GoogleDrive -> screenContext.startActivity(Intent().setClassName(
                             screenContext.packageName, "com.vaultor.next.synced.GoogleDriveQualificationActivity",
                         ).putExtra("lease", lease))
-                        else -> run("status")
+                        else -> run(if (openOnEntry) "openLibrary" else "status")
                     }
                 },
                     enabled = storage != null && !busy) { Text("Continue") }

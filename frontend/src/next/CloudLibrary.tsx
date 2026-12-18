@@ -25,9 +25,10 @@ export type CloudRequest =
   | { op: 'save'; editor: string; markdown: string }
   | { op: 'saveDocument'; editor: string; content: JSONContent };
 
-export default function CloudLibrary({ request, close, onBlockingChange, nativeReader = false }: {
+export default function CloudLibrary({ request, close, onBlockingChange, nativeReader = false, openOnMount = false }: {
   request: (request: CloudRequest) => Promise<View>;
   nativeReader?: boolean;
+  openOnMount?: boolean;
   close: () => void;
   onBlockingChange: (blocked: boolean) => void;
 }) {
@@ -61,13 +62,23 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
 
   useEffect(() => {
     let active = true;
-    initialRequest.current({op: 'status'}).then(initial => {
+    const open = openOnMount;
+    if (open) {
+      running.current = true;
+      setBusy(true);
+    }
+    initialRequest.current({op: open ? 'openLibrary' : 'status'}).then(initial => {
       if (active) setView(initial);
     }).catch(failure => {
       if (active) setError(typeof failure === 'string' ? failure : 'Connection status could not be loaded.');
+    }).finally(() => {
+      if (active && open) {
+        running.current = false;
+        setBusy(false);
+      }
     });
     return () => { active = false; };
-  }, []);
+  }, [openOnMount]);
   useEffect(() => {
     onBlockingChange(dirty || busy);
     return () => onBlockingChange(false);
@@ -86,8 +97,8 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
     <div className="next-sync-fixture">
       {!view && (error
         ? <button type="button" className="library-button" disabled={busy}
-            onClick={() => void execute({op: 'status'})}>Retry connection status</button>
-        : <p role="status">Checking connection…</p>)}
+            onClick={() => void execute({op: openOnMount ? 'openLibrary' : 'status'})}>{openOnMount ? 'Retry opening library' : 'Retry connection status'}</button>
+        : <p role="status">{openOnMount ? 'Opening library…' : 'Checking connection…'}</p>)}
       {view && nativeReader && !view.file && <section className="next-sync-setup-stack" aria-label="Library location">
         <h3>{view.location}</h3>
         <p>Sync is unavailable. Local edits are kept on this device.</p>

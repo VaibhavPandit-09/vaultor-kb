@@ -378,7 +378,7 @@ async fn onedrive_native_auth(
     workspace: String,
     action: OneDriveNativeAction,
     owner: tauri::State<'_, DesktopOwner>,
-) -> Result<&'static str, String> {
+) -> Result<serde_json::Value, String> {
     use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
     use vaultor_next::synced_onedrive_auth::{windows, Error};
     type Operation = (uuid::Uuid, Arc<AtomicBool>);
@@ -397,7 +397,7 @@ async fn onedrive_native_auth(
             if let Some((_, flag)) = active.as_ref().filter(|(workspace_id, _)| *workspace_id == id) {
                 flag.store(true, Ordering::Release);
             }
-            return Ok("Sign-in cancelled.");
+            return Ok(serde_json::json!({"connected": false, "message": "Sign-in cancelled."}));
         }
         if active.is_some() {
             return Err("A native account operation is already in progress.".into());
@@ -425,14 +425,16 @@ async fn onedrive_native_auth(
     if owner.active_info() != (identity, root) {
         return Err("The active workspace changed.".into());
     }
-    Ok(match result {
+    let connected = result.is_ok();
+    let message = match result {
         Ok(_) => "Personal OneDrive app folder verified.",
         Err(Error::Cancelled) => "Sign-in cancelled.",
         Err(Error::TimedOut) => "Sign-in expired. Start again.",
         Err(Error::Reconnect) => "Consent expired or was revoked. Reconnect to the same account.",
         Err(Error::WrongAccount) => "Return with the originally connected account.",
         Err(_) => "Microsoft sign-in is unavailable. Saved edits remain on this device.",
-    })
+    };
+    Ok(serde_json::json!({"connected": connected, "message": message}))
 }
 
 #[tauri::command]

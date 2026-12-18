@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { EscapeManagerProvider } from '../lib/escape/EscapeManagerProvider';
 import { SharedNoteDocuments } from '../lib/sharedNoteDocuments';
 import GoogleDriveSetup from './GoogleDriveSetup';
+import SyncedLibraryEntry from './SyncedLibraryEntry';
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', async original => ({ ...await original<object>(), invoke }));
@@ -13,6 +14,7 @@ vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  invoke.mockReset();
 });
 
 it('admits a consented folder into the regular editor and saves locally without writeback', async () => {
@@ -45,8 +47,7 @@ it('admits a consented folder into the regular editor and saves locally without 
   fireEvent.click(connect);
   fireEvent.click(await screen.findByRole('button', { name: 'Projects' }));
   await screen.findByText('My Drive / Projects');
-  fireEvent.click(screen.getByRole('button', { name: 'Use this folder' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Open saved files' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open library' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Open folder Nested' }));
   fireEvent.click(screen.getByRole('button', { name: 'Field notes.md' }));
   await screen.findByRole('region', { name: 'Synced note' });
@@ -56,7 +57,40 @@ it('admits a consented folder into the regular editor and saves locally without 
   await screen.findByText(/Saved locally · Sync unavailable/);
   expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
   expect(invoke.mock.calls.map(([, args]) => args.action.request?.op ?? args.action.op)).toEqual([
-    'connect', 'folders', 'folders', 'select', 'status', 'openLibrary', 'open', 'saveDocument',
+    'connect', 'folders', 'folders', 'select', 'openLibrary', 'open', 'saveDocument',
   ]);
   expect(invoke.mock.calls.at(-1)![1].action.request).toMatchObject({ editor: id, content: { type: 'doc' } });
+});
+
+
+it('returns from Microsoft consent to the destination and opens the files in one action', async () => {
+  let consented = false;
+  let attempts = 0;
+  invoke.mockImplementation(async (command, args) => {
+    if (command === 'onedrive_native_available') return true;
+    if (command === 'google_drive_native_available') return false;
+    if (command === 'onedrive_native_auth') {
+      consented = ++attempts === 2;
+      return { connected: consented, message: consented ? 'Destination verified.' : 'Sign-in cancelled.' };
+    }
+    if (command !== 'onedrive_native_library') throw new Error(command);
+    if (!consented) throw 'Connect an account first.';
+    return {
+      location: 'Apps / Vaultor', opened: args.request.op === 'openLibrary',
+      hasSavedFiles: false, paths: ['Journal/From another tool.md'], file: null,
+    };
+  });
+  render(<EscapeManagerProvider><SyncedLibraryEntry workspace="fixture" close={() => {}}
+    onBlockingChange={() => {}} cloudPreview githubAvailable={false}/></EscapeManagerProvider>);
+  fireEvent.click(screen.getByRole('radio', {name:'OneDrive'}));
+  await waitFor(() => expect((screen.getByRole('button', {name:'Continue'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', {name:'Continue'}));
+  fireEvent.click(await screen.findByRole('button', {name:'Sign in with Microsoft'}));
+  await screen.findByText('Sign-in cancelled.');
+  expect(screen.queryByRole('button', {name:'Open library'})).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name:'Sign in with Microsoft'}));
+  await screen.findByText('Apps / Vaultor');
+  fireEvent.click(screen.getByRole('button', {name:'Open library'}));
+  expect(await screen.findByRole('button', {name:'Open folder Journal'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name:'Download files'})).toBeNull();
 });
