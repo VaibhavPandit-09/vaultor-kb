@@ -1,0 +1,32 @@
+name: Synced Library production configuration presence
+
+on:
+  push:
+    branches: [codex/vaultor-windows-sync-onboarding]
+    paths: [.github/workflows/synced-library-production-config-presence.yml]
+
+permissions: {}
+
+jobs:
+  presence:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-windows-sync-onboarding' &&
+      github.event.before == '44217a0eeeb2206157034ceed011c4c56f30948e' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Report presence without reading values into the runner
+        shell: bash
+        env:
+          CLIENT_ID_PRESENT: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID != '' }}
+          APP_ID_PRESENT: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID != '' }}
+          APP_SLUG_PRESENT: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG != '' }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          for present in "$CLIENT_ID_PRESENT" "$APP_ID_PRESENT" "$APP_SLUG_PRESENT"; do
+            [[ "$present" == true || "$present" == false ]]
+          done
+          printf 'Client ID present: %s\nApp ID present: %s\nApp slug present: %s\n' \
+            "$CLIENT_ID_PRESENT" "$APP_ID_PRESENT" "$APP_SLUG_PRESENT"
