@@ -11,7 +11,7 @@
 +  assert(['staged','public'].includes(w6Mode));
 +  assert.equal(predecessor,'fresh');
 +  const approved = {
-+    '0.33.0':['e7d010834ef88423c4a938e2e6d15d7535e07953efc0fec8bf430a3008b05056','bbd8554973bf150c2b83c665168e09cd4a3e665e'],
++    '0.33.0':['e7d010834ef88423c4a938e2e6d15d7535e07953efc0fec8bf430a3008b05056','582380141e415ab70938375d702f3c923ee0a292'],
 +  };
 +  assert.deepEqual([expectedInstallerHash,sourceCommit], approved[expectedVersion]);
 +  assert.match(w6CandidateHash ?? '', /^[a-f0-9]{64}$/);
