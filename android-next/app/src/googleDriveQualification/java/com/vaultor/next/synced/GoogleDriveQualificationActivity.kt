@@ -87,6 +87,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
     private data class Folder(val id: String, val name: String)
     private val session = UUID.randomUUID().toString()
     private var lease = 0L
+    private var savedName by mutableStateOf<String?>(null)
     private var consent by mutableStateOf(false)
     private var busy by mutableStateOf(false)
     private var opened by mutableStateOf(false)
@@ -116,6 +117,16 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
             return
         }
         consent = state?.getBoolean("acknowledged") == true
+        lifecycleScope.launch {
+            try {
+                val saved = request(JSONObject().put("op", "saved"))
+                if (!saved.isNull("name")) savedName = saved.getString("name")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = "Could not check for a saved library."
+            }
+        }
         setContent {
             MaterialTheme {
                 if (opened) {
@@ -127,12 +138,23 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { Text(if (trail.isEmpty()) "Connect to Google Drive" else "Choose a folder", style = MaterialTheme.typography.titleLarge) }
                         if (trail.isEmpty()) item {
+                            savedName?.let { name ->
+                                Text(name)
+                                Button(enabled = !busy, onClick = { launchDriveOperation {
+                                    request(JSONObject().put("op", "openSaved"))
+                                    opened = true
+                                } }) { Text("Open saved library") }
+                            }
                             Row(Modifier.toggleable(consent, enabled = !busy, role = Role.Checkbox, onValueChange = { consent = it }),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = consent, onCheckedChange = null, enabled = !busy)
                                 Text("I understand Google grants access across my Drive. Vaultor opens files only in the folder I choose.")
                             }
-                            Button(onClick = ::connect, enabled = consent && !busy) { Text("Connect Google Drive") }
+                            if (savedName == null) {
+                                Button(onClick = ::connect, enabled = consent && !busy) { Text("Connect Google Drive") }
+                            } else {
+                                TextButton(onClick = ::connect, enabled = consent && !busy) { Text("Connect Google Drive") }
+                            }
                         } else {
                             item {
                                 Text(trail.joinToString(" / ") { it.name })

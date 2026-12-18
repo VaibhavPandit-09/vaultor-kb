@@ -28,6 +28,7 @@ it('admits a consented folder into the regular editor and saves locally without 
     prepare.call(this, instance, scope);
   });
   invoke.mockImplementation((_command, { action }) => {
+    if (action.op === 'saved') return Promise.resolve({ name: null });
     if (action.op === 'connect') return Promise.resolve({ root: 'my-drive' });
     if (action.op === 'folders') return Promise.resolve({ folders: action.parent === 'my-drive' ? [{ id: 'selected', name: 'Projects' }] : [], more: false });
     if (action.op === 'select') return Promise.resolve(null);
@@ -57,7 +58,7 @@ it('admits a consented folder into the regular editor and saves locally without 
   await screen.findByText(/Saved locally · Sync unavailable/);
   expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
   expect(invoke.mock.calls.map(([, args]) => args.action.request?.op ?? args.action.op)).toEqual([
-    'connect', 'folders', 'folders', 'select', 'openLibrary', 'open', 'saveDocument',
+    'saved', 'connect', 'folders', 'folders', 'select', 'openLibrary', 'open', 'saveDocument',
   ]);
   expect(invoke.mock.calls.at(-1)![1].action.request).toMatchObject({ editor: id, content: { type: 'doc' } });
 });
@@ -93,4 +94,22 @@ it('returns from Microsoft consent to the destination and opens the files in one
   fireEvent.click(screen.getByRole('button', {name:'Open library'}));
   expect(await screen.findByRole('button', {name:'Open folder Journal'})).toBeTruthy();
   expect(screen.queryByRole('button', {name:'Download files'})).toBeNull();
+});
+
+
+it('opens a saved Drive library without starting sign-in', async () => {
+  invoke.mockImplementation(async (_command, { action }) => {
+    if (action.op === 'saved') return { name: 'Projects' };
+    if (action.op === 'openSaved') return null;
+    if (action.request?.op === 'openLibrary') {
+      return { location: 'Projects', opened: true, paths: ['Nested/External.md'], file: null };
+    }
+    throw new Error('Unexpected provider request');
+  });
+  render(<EscapeManagerProvider><GoogleDriveSetup workspace="fixture" close={() => {}} onBlockingChange={() => {}}/></EscapeManagerProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open saved library' }));
+  expect(await screen.findByRole('button', { name: 'Open folder Nested' })).toBeTruthy();
+  expect(invoke.mock.calls.map(([, args]) => args.action.request?.op ?? args.action.op)).toEqual([
+    'saved', 'openSaved', 'openLibrary',
+  ]);
 });

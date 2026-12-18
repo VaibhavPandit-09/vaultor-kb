@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AppModal from '../components/modals/AppModal';
 import CloudLibrary, { type CloudRequest } from './CloudLibrary';
 
@@ -10,6 +10,7 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange }:
   workspace: string; close: () => void; onBlockingChange: (active: boolean) => void;
 }) {
   const [consent, setConsent] = useState(false);
+  const [saved, setSaved] = useState<string>();
   const [trail, setTrail] = useState<Folder[]>([]);
   const [page, setPage] = useState<Page>();
   const [opened, setOpened] = useState(false);
@@ -17,6 +18,14 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange }:
   const [error, setError] = useState('');
   const running = useRef(false);
   const invokeDrive = <T,>(action: object) => invoke<T>('google_drive_native', { workspace, action });
+
+  useEffect(() => {
+    let active = true;
+    void invoke<{ name: string | null }>('google_drive_native', { workspace, action: { op: 'saved' } })
+      .then(result => { if (active) setSaved(result.name ?? undefined); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [workspace]);
 
   async function run(task: () => Promise<void>) {
     if (running.current) return;
@@ -55,10 +64,17 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange }:
   return <AppModal open title={trail.length ? "Choose a folder" : "Connect to Google Drive"} onClose={end} description="Use a disposable account in this qualification build.">
     <div className="next-sync-setup-stack">
       {!trail.length ? <>
+        {saved && <>
+          <p>{saved}</p>
+          <button type="button" className="library-button library-button-primary" disabled={busy} onClick={() => void run(async () => {
+            await invokeDrive({op: 'openSaved'});
+            setOpened(true);
+          })}>Open saved library</button>
+        </>}
         <label><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/>
           {' '}I understand Google grants access across my Drive. Vaultor only opens files within the folder I choose.
         </label>
-        <button type="button" className="library-button library-button-primary" disabled={busy || !consent} onClick={() => void run(async () => {
+        <button type="button" className={saved ? "library-button" : "library-button library-button-primary"} disabled={busy || !consent} onClick={() => void run(async () => {
           const { root } = await invokeDrive<{ root: string }>({ op: 'connect', acknowledged: consent });
           const first = [{ id: root, name: 'My Drive' }];
           setTrail(first);

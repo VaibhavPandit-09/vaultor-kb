@@ -537,6 +537,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn drive_saved_location_reopens_offline_in_a_fresh_scoped_browser() {
+        use crate::{synced_cloud_session::{Request, Session}, synced_drive_browser::Browser};
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("local.sqlite");
+        let scope = "desktop-workspace";
+        let reader = DriveFolder::open(
+            Wire { added: true, bad_bytes: false },
+            FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true).unwrap(),
+            "chosen", Some("fixture-account"),
+        ).unwrap();
+        let location = reader.root().clone();
+        let mut online = Browser::Library {
+            session: Session::new(database.clone(), scope.into(), location, reader),
+            saved: Some((database.clone(), scope.into())),
+        };
+        assert!(Browser::<Wire>::saved_name(&database, scope).unwrap().is_none());
+        online.library(Request::OpenLibrary).unwrap();
+        assert_eq!(Browser::<Wire>::saved_name(&database, scope).unwrap().as_deref(), Some("Library"));
+        assert!(Browser::<Wire>::reopen_saved(database.clone(), "different-workspace".into()).is_err());
+        let path = "Nested/Externally added.md";
+        let opened = serde_json::to_value(online.library(Request::Open { path:path.into() }).unwrap()).unwrap();
+        let editor: uuid::Uuid = opened["file"]["editor"].as_str().unwrap().parse().unwrap();
+        online.library(Request::Save { editor, markdown:"# Recovery note".into() }).unwrap();
+        drop(online);
+
+        let mut offline = Browser::<Wire>::reopen_saved(database, scope.into()).unwrap();
+        offline.library(Request::OpenLibrary).unwrap();
+        assert!(offline.library(Request::Refresh).is_err());
+        let opened = serde_json::to_value(offline.library(Request::Open { path:path.into() }).unwrap()).unwrap();
+        assert_eq!(opened["file"]["markdown"], "# Recovery note");
+        assert_eq!(opened["file"]["pending"], true);
+    }
+
     #[derive(Default)]
     struct RecoveryWire {
         created: Option<serde_json::Value>,

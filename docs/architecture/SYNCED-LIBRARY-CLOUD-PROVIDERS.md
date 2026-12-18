@@ -111,7 +111,7 @@ The new folder reader enters only when a qualification build explicitly sets `VA
 
 Publisher prerequisites for future live testing are an approved disposable OAuth project with Drive API enabled, OAuth desktop and Android clients, exact Android package and certificate, and authorized test users. A public release needs separately approved restricted-scope verification and reviewed consent disclosure. The publisher owns those steps. No wider consent, app registration, test identity or production feature flag was used here. [Google Cloud OAuth clients](https://console.cloud.google.com/apis/credentials)
 
-The gated Windows and Android readers use the same scoped library state. Supported Markdown opens in the regular editor and formatted saves use the lossless source patch. Provider sync is unavailable. After a fresh Drive process, select the same account and folder to find its saved cache. No live provider consent has been run for this wiring.
+The gated Windows and Android readers use the same scoped library state. Supported Markdown opens in the regular editor and formatted saves use the lossless source patch. Provider sync is unavailable. After completing the first download, **Open saved library** reopens the last downloaded Drive folder in that workspace without a token or browser step. This is a local association. Reconnect and choose the location again to refresh online. No live provider consent has been run for this wiring.
 
 
 ### Recovery-copy qualification

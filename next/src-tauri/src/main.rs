@@ -218,6 +218,8 @@ fn google_drive_native_available(app: tauri::AppHandle) -> bool {
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum DriveAction {
+    Saved,
+    OpenSaved,
     Connect { acknowledged: bool },
     Folders { parent: String, next: bool },
     Select { folder: String },
@@ -254,7 +256,16 @@ async fn google_drive_native(
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         let mut slot = SESSION.try_lock().map_err(|_| "Wait for the current library operation.")?;
         if slot.as_ref().is_some_and(|(known, _)| *known != id) { *slot = None; }
+        let database = data.join("google-drive-qualification.sqlite");
         let value = match action {
+            DriveAction::Saved => serde_json::json!({
+                "name": Browser::<DesktopDriveGet>::saved_name(&database, &id.to_string())?
+            }),
+            DriveAction::OpenSaved => {
+                let browser = Browser::reopen_saved(database, id.to_string())?;
+                *slot = Some((id, browser));
+                serde_json::Value::Null
+            }
             DriveAction::Connect { acknowledged } => {
                 let result = desktop_connect(acknowledged, |url| {
                     let target: Vec<u16> = url.as_str().encode_utf16().chain(Some(0)).collect();
@@ -278,7 +289,7 @@ async fn google_drive_native(
             DriveAction::Select { folder } => {
                 std::fs::create_dir_all(&data).map_err(|_| "The library cache is unavailable.")?;
                 let (_, browser) = slot.take().ok_or("Connect to Google Drive first.")?;
-                *slot = Some((id, browser.select(&folder, data.join("google-drive-qualification.sqlite"), id.to_string())?));
+                *slot = Some((id, browser.select(&folder, database, id.to_string())?));
                 serde_json::Value::Null
             }
             DriveAction::Library { request } => {

@@ -37,6 +37,8 @@ impl DriveGet for Reader {
 #[derive(serde::Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Action {
+    Saved,
+    OpenSaved,
     Connect { scopes: String, acknowledged: bool },
     Folders { parent: String, next: bool },
     Select { folder: String },
@@ -72,7 +74,16 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGoog
             .map_err(|_| "Unknown Drive action.")?;
         let mut slot = SESSION.try_lock().map_err(|_| "Wait for the current library operation.")?;
         let applies = slot.as_ref().is_some_and(|(known, owner, _)| *known == lease && *owner == session);
+        let path = PathBuf::from(get_string(&mut env, database)?);
         let value = match action {
+            Action::Saved => serde_json::json!({
+                "name": Browser::<Reader>::saved_name(&path, &workspace.to_string())?
+            }),
+            Action::OpenSaved => {
+                let browser = Browser::reopen_saved(path, workspace.to_string())?;
+                *slot = Some((lease, session, browser));
+                serde_json::Value::Null
+            }
             Action::Disconnect => {
                 if applies { *slot = None; }
                 serde_json::Value::Null
@@ -95,7 +106,6 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGoog
                     serde_json::to_value(browser.folders(&parent, next)?).map_err(|_| "Could not display folders.")?
                 }
                 Action::Select { folder } => {
-                    let path = PathBuf::from(get_string(&mut env, database)?);
                     let (_, _, browser) = slot.take().expect("scoped session");
                     *slot = Some((lease, session, browser.select(&folder, path, workspace.to_string())?));
                     serde_json::Value::Null
