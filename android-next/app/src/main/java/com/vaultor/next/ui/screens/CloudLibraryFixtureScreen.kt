@@ -1,5 +1,6 @@
 package com.vaultor.next.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.vaultor.next.BuildConfig
 import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.ui.theme.LocalVaultorColors
 import java.io.File
@@ -30,16 +32,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun CloudLibraryFixtureScreen(lease: Long, onBack: () -> Unit, openGitHub: () -> Unit) {
+internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit) {
     val colors = LocalVaultorColors.current
     Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
-        CloudLibraryFixtureContent(lease, onBack, openGitHub)
+        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub)
     }
 }
 
 @Composable
-private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitHub: () -> Unit) {
-    val context = LocalContext.current.applicationContext
+private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit) {
+    val screenContext = LocalContext.current
+    val context = screenContext.applicationContext
     val scope = rememberCoroutineScope()
     val database = remember(context) { File(context.filesDir, "cloud-provider-fixture.sqlite").absolutePath }
     var storage by remember(lease) { mutableStateOf<SyncedStorage?>(null) }
@@ -132,6 +135,13 @@ private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitH
             view == null -> item(key = "choose-storage") {
                 SyncedLibraryStoragePicker(listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive), storage) { storage = it }
                 Text("OneDrive uses a disposable example in this build.")
+                if (BuildConfig.CLOUD_NATIVE_AUTH && BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()) {
+                    TextButton(onClick = {
+                        screenContext.startActivity(Intent().setClassName(
+                            screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
+                        ).putExtra("workspace", workspaceId))
+                    }) { Text("Verify native OneDrive sign-in") }
+                }
                 Button(onClick = { if (storage == SyncedStorage.GitHub) openGitHub() else run("status") },
                     enabled = storage != null && !busy) { Text("Continue") }
             }

@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.vaultor.next.synced.OneDriveQualificationActivity" android:exported="false" />
+        <activity android:name="com.microsoft.identity.client.BrowserTabActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="msauth" android:host="com.vaultor.app.next.dev"
+                    android:path="/Xo8WBi6jzSxKDVR4drqm84yr9iU=" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

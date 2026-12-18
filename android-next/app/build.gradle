@@ -4,6 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+def cloudNativeAuth = findProperty("vaultorCloudNativeAuth") == "true"
+def onedriveQualificationClient = (findProperty("vaultorOneDriveQualificationClientId") ?: "").toString()
+if (cloudNativeAuth && (findProperty("vaultorCloudProviderFixture") != "true" ||
+        findProperty("vaultorAndroidRelease") == "true")) {
+    throw new GradleException("Native OneDrive sign-in is restricted to cloud qualification")
+}
+if (onedriveQualificationClient && (!cloudNativeAuth || !(onedriveQualificationClient ==~
+        /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/))) {
+    throw new GradleException("Expected a qualification Microsoft public client ID")
+}
+
 def buildEditor = tasks.register("buildVaultorNextEditor", Exec) {
     workingDir rootProject.file("editor")
     commandLine "node", "build.mjs"
@@ -34,6 +45,8 @@ android {
             throw new GradleException("Cloud provider qualification requires a disposable fixture build")
         }
         buildConfigField "boolean", "CLOUD_PROVIDER_FIXTURE", cloudProviderFixture.toString()
+        buildConfigField "boolean", "CLOUD_NATIVE_AUTH", cloudNativeAuth.toString()
+        buildConfigField "String", "ONEDRIVE_QUALIFICATION_CLIENT", groovy.json.JsonOutput.toJson(onedriveQualificationClient)
         if (androidRelease && (disposableBaseline || findProperty("vaultorSyncedLibraryFixture") == "true" || findProperty("vaultorDisposableUpdaterCa") ||
                 updateManifest != "https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json")) {
             throw new GradleException("Android release requires the canonical Android update channel and no fixture configuration")
@@ -69,6 +82,11 @@ android {
     }
 
     sourceSets {
+        if (cloudNativeAuth) {
+            debug.java.srcDir("src/cloudNativeAuth/java")
+            debug.manifest.srcFile("src/cloudNativeAuth/AndroidManifest.xml")
+            androidTest.java.srcDir("src/cloudNativeAuthTest/java")
+        }
         androidTest.assets.srcDirs += rootProject.file("../docs/handoffs/vaultor-android-next/fixtures")
     }
 
@@ -106,6 +124,9 @@ android {
 }
 
 dependencies {
+    if (cloudNativeAuth) {
+        debugImplementation("com.microsoft.identity.client:msal:8.7.1")
+    }
     implementation("com.android.tools.build:apksig:9.2.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))

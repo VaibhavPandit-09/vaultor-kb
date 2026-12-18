@@ -857,7 +857,7 @@ fun VaultorNextApp(
                 is AppRoute.CloudStorageSetup -> {
                     if (activeWorkspace.id == route.workspaceId && BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
                         key(route.lease) {
-                            CloudLibraryFixtureScreen(route.lease, onBack = { popRoute() }, openGitHub = {
+                            CloudLibraryFixtureScreen(route.lease, route.workspaceId, onBack = { popRoute() }, openGitHub = {
                                 pushRoute(AppRoute.GitHubSetup(route.workspaceId, route.lease, disposable = true))
                             })
                         }

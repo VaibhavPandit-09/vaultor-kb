@@ -206,6 +206,93 @@ async fn cloud_provider_fixture(
     result
 }
 
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+fn onedrive_qualification_client(app: &tauri::AppHandle) -> Option<uuid::Uuid> {
+    if !cloud_provider_fixture_available() || app.config().identifier != "com.vaultor.next.experimental" {
+        return None;
+    }
+    std::env::var("VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID")
+        .ok().and_then(|id| uuid::Uuid::parse_str(&id).ok()).filter(|id| !id.is_nil())
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[tauri::command]
+fn onedrive_native_available(app: tauri::AppHandle) -> bool {
+    onedrive_qualification_client(&app).is_some()
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum OneDriveNativeAction {
+    Connect,
+    Refresh,
+    Cancel,
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[tauri::command]
+async fn onedrive_native_auth(
+    app: tauri::AppHandle,
+    workspace: String,
+    action: OneDriveNativeAction,
+    owner: tauri::State<'_, DesktopOwner>,
+) -> Result<&'static str, String> {
+    use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
+    use vaultor_next::synced_onedrive_auth::{windows, Error};
+    type Operation = (uuid::Uuid, Arc<AtomicBool>);
+    static ACTIVE: Mutex<Option<Operation>> = Mutex::new(None);
+    let client = onedrive_qualification_client(&app).ok_or("Native qualification is unavailable.")?;
+    let (identity, root) = owner.active_info();
+    let id = identity.ok_or("Open a workspace first.")?;
+    let path = root.as_ref().ok_or("Open a workspace first.")?;
+    if !path.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
+        return Err("The active workspace changed.".into());
+    }
+    let data = app.path().app_data_dir().map_err(|_| "Native qualification storage is unavailable.")?;
+    let cancelled = {
+        let mut active = ACTIVE.lock().map_err(|_| "Native qualification is unavailable.")?;
+        if matches!(action, OneDriveNativeAction::Cancel) {
+            if let Some((_, flag)) = active.as_ref().filter(|(workspace_id, _)| *workspace_id == id) {
+                flag.store(true, Ordering::Release);
+            }
+            return Ok("Sign-in cancelled.");
+        }
+        if active.is_some() {
+            return Err("A native account operation is already in progress.".into());
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        *active = Some((id, flag.clone()));
+        flag
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                if let Ok(mut active) = ACTIVE.lock() { *active = None; }
+            }
+        }
+        let _release = Release;
+        let mut auth = windows::session(client, id, &data)?;
+        match action {
+            OneDriveNativeAction::Connect => windows::authorize(&mut auth, || cancelled.load(Ordering::Acquire)),
+            OneDriveNativeAction::Refresh => auth.refresh().map(|(account, _)| account),
+            OneDriveNativeAction::Cancel => unreachable!("handled before scheduling"),
+        }
+    }).await.map_err(|_| "Native qualification is unavailable.")?;
+    if owner.active_info() != (identity, root) {
+        return Err("The active workspace changed.".into());
+    }
+    Ok(match result {
+        Ok(_) => "Personal OneDrive app folder verified.",
+        Err(Error::Cancelled) => "Sign-in cancelled.",
+        Err(Error::TimedOut) => "Sign-in expired. Start again.",
+        Err(Error::Reconnect) => "Consent expired or was revoked. Reconnect to the same account.",
+        Err(Error::WrongAccount) => "Return with the originally connected account.",
+        Err(_) => "Microsoft sign-in is unavailable. Saved edits remain on this device.",
+    })
+}
+
 #[tauri::command]
 fn synced_library_setup_available(app: tauri::AppHandle) -> bool {
     #[cfg(windows)]
@@ -1061,6 +1148,10 @@ fn main() {
             cloud_provider_fixture_available,
             #[cfg(all(windows, feature = "cloud-provider-qualification"))]
             cloud_provider_fixture,
+            #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+            onedrive_native_available,
+            #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+            onedrive_native_auth,
             synced_library_setup_available,
             #[cfg(windows)]
             synced_library_setup,
