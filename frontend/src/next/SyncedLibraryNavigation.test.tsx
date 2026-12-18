@@ -38,6 +38,7 @@ it('opens a nested cached file in the workspace editor and separates saving from
     expect(within(workspace).getByRole('textbox',{name:'Synced note title'}).getAttribute('readonly')).not.toBeNull();
     expect(document.querySelector('[role=dialog]')).toBeNull();
     await waitFor(()=>expect(linkedEditor?.isInitialized).toBe(true));
+    expect((await within(workspace).findByRole('button',{name:'Note formatting'})).closest('.next-note-bar')).not.toBeNull();
     act(()=>{linkedEditor!.commands.insertContentAt(1,'Edit ');});
     fireEvent.click(within(workspace).getByRole('button',{name:'Save locally'}));
     await within(workspace).findByText(/Changes waiting to sync/);

@@ -96,14 +96,12 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
   await dialog.findByText(/Connected. Refresh files/);
   fireEvent.click(dialog.getByRole('button',{name:'Close modal'}));
   fireEvent.click(sidebar.getByRole('button',{name:'Refresh files'}));
-  fireEvent.click(await screen.findByRole('button',{name:'Review conflicting changes'}));
-  const review=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  fireEvent.click(review.getByText('Review conflicting changes'));
-  expect(review.getByText('# Remote')).toBeTruthy();
-  fireEvent.click(review.getByRole('button',{name:'Keep my edit…'}));
-  fireEvent.click(review.getByRole('button',{name:'Confirm keep local'}));
-  await waitFor(()=>expect(review.queryByRole('button',{name:'Confirm keep local'})).toBeNull());
-  fireEvent.click(review.getByRole('button',{name:'Close modal'}));
+  await screen.findByText(/online file changed/);
+  fireEvent.click(screen.getByText('Review conflicting changes'));
+  expect(screen.queryByRole('dialog',{name:'Synced Library'})).toBeNull();
+  expect(screen.getByText('# Remote')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Keep my edit…'}));
+  fireEvent.click(screen.getByRole('button',{name:'Confirm keep local'}));
   await waitFor(()=>expect((screen.getByRole('button',{name:'Sync now'}) as HTMLButtonElement).disabled).toBe(false));
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {

@@ -375,6 +375,23 @@ export default function SyncedLibraryFixture({
     if (note) void perform({ op: 'scenario', session: note.session, condition });
   };
 
+  const conflictActions = production && note?.conflictReview && <div className="next-sync-fixture-actions">
+    {confirmLocalCopy ? <>
+      <p>Keep your edit based on the reviewed online version? Sync will still be required.</p>
+      <button type="button" className="library-button" disabled={locked || !hasGrant}
+        onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: true })}>Confirm keep local</button>
+      <button type="button" className="library-button" onClick={() => setConfirmLocalCopy(false)}>Cancel</button>
+    </> : <button type="button" className="library-button" disabled={locked || !hasGrant || confirmRepositoryCopy}
+      onClick={() => setConfirmLocalCopy(true)}>Keep my edit…</button>}
+    {confirmRepositoryCopy ? <>
+      <p>Discard the saved local edit and use the reviewed online version?</p>
+      <button type="button" className="library-button" disabled={locked || !hasGrant}
+        onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: false })}>Discard local edit</button>
+      <button type="button" className="library-button" onClick={() => setConfirmRepositoryCopy(false)}>Cancel</button>
+    </> : <button type="button" className="library-button" disabled={locked || !hasGrant || confirmLocalCopy}
+      onClick={() => setConfirmRepositoryCopy(true)}>Use online version…</button>}
+  </div>;
+
   const browsing = integrated && view?.branch && createPortal(
     <details key={JSON.stringify([view.branch,view.folder,view.selectedRepository?.name])}
       className="next-synced-location">
@@ -408,7 +425,7 @@ export default function SyncedLibraryFixture({
         onBlockingChange(changed);
       }} save={()=>{if(documentDraft)void perform({op:'saveDocument',session:note.session,content:documentDraft});}}
       sync={()=>void perform({op:'sync',session:note.session})} close={()=>void perform({op:'closeNote',session:note.session})}
-      review={integrated.openSetup}/>, integrated.editor);
+      conflictActions={conflictActions}/>, integrated.editor);
 
   return <>{browsing}{editor}{(!integrated || integrated.setupOpen) && createPortal(
     <AppModal open title={production ? "Synced Library" : "Synced Library fixture"} widthClassName="max-w-2xl"
@@ -570,9 +587,9 @@ export default function SyncedLibraryFixture({
           </>}
         </div>}
         {error && <p role="alert">{error}</p>}
-        {note && <>
+        {!integrated && note && <>
           {note.editable === false && <p>This file is read-only because the editor cannot safely preserve its line endings.</p>}
-          {!integrated && <><label htmlFor="next-sync-markdown">Markdown</label>
+          <label htmlFor="next-sync-markdown">Markdown</label>
           <textarea id="next-sync-markdown" rows={7} spellCheck={false} value={markdown} disabled={busy} readOnly={note.editable === false}
             onKeyDown={event => {
               if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && !event.nativeEvent.isComposing) {
@@ -594,27 +611,11 @@ export default function SyncedLibraryFixture({
             <button type="button" className="library-button" disabled={locked || !hasGrant || (production && (note.local === 'cached' || !!note.conflict))}
               onClick={() => void perform({ op: 'sync', session: note.session })}>{production ? 'Sync now' : 'Sync fixture'}</button>
           </div>
-          </>}
           {note.conflict && note.cachedMarkdown !== null && <details>
             <summary>Review conflicting changes</summary>
             <pre>{note.cachedMarkdown}</pre>
           </details>}
-          {production && note.conflictReview && <div className="next-sync-fixture-actions">
-            {confirmLocalCopy ? <>
-              <p>Keep your edit based on the reviewed online version? Sync will still be required.</p>
-              <button type="button" className="library-button" disabled={locked}
-                onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: true })}>Confirm keep local</button>
-              <button type="button" className="library-button" onClick={() => setConfirmLocalCopy(false)}>Cancel</button>
-            </> : <button type="button" className="library-button" disabled={locked || confirmRepositoryCopy}
-              onClick={() => setConfirmLocalCopy(true)}>Keep my edit…</button>}
-            {confirmRepositoryCopy ? <>
-              <p>Discard the saved local edit and use the reviewed online version?</p>
-              <button type="button" className="library-button" disabled={locked}
-                onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: false })}>Discard local edit</button>
-              <button type="button" className="library-button" onClick={() => setConfirmRepositoryCopy(false)}>Cancel</button>
-            </> : <button type="button" className="library-button" disabled={locked || confirmLocalCopy}
-              onClick={() => setConfirmRepositoryCopy(true)}>Use online version…</button>}
-          </div>}
+          {conflictActions}
           {!production && hasGrant && <details>
             <summary>Simulation controls</summary>
             <div className="next-sync-fixture-actions">
