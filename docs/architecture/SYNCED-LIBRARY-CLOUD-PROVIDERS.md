@@ -1,0 +1,32 @@
+# Drive and OneDrive for Synced Library
+
+Synced Library has one setup, folder view, editor, offline search and conflict workflow. Provider differences stay in sign-in, choosing storage and Connection settings. Persist scope by provider, account, drive and folder identifiers. Display names and paths never identify the authorization or pending edit queue.
+
+## Initial adapter checkpoint
+
+The shared Rust adapters construct the folder listing request and decode bounded Google Drive and Microsoft Graph pages into the same folder-entry shape. They validate parent IDs and scope pagination to the same endpoint. A complete cache projection must additionally detect duplicate paths across pages and files that move while a snapshot is in flight. Lost acknowledgements are classified only after reading exact bytes from the same file. Provider capabilities remain unavailable in installed builds.
+
+The existing GitHub provider uses an expected branch head for a compare-and-commit. Drive providers need a file-level compare-and-write contract based on immutable item ID and a previously read revision or validator. The adapter must also verify the parent and reconcile ambiguous acknowledgements before retry. A list version or a GET immediately before an unconditional update does not prevent concurrent overwrites. Store the expected file ID, parent and revision with the pending change. Never substitute an item found by name. Exact content, alongside verified identity, can acknowledge a lost response. A changed or missing item must keep both sides available for conflict recovery.
+
+## Google Drive
+
+Start with the non-sensitive `drive.file` scope and the system browser flow. Use Google's picker for explicit file or folder selection, or create a folder with Drive API v3 using the folder MIME type. Before exposing existing folders, qualify their descendant visibility and new sibling behavior under `drive.file`; folder selection alone is insufficient evidence that every child can be read. Use ordinary Markdown files and immutable file IDs, not Google Docs conversions. Drive's upload docs describe media and resumable uploads. A stale-write fixture must establish that the production media route enforces a strong conditional write before enabling publication of pending changes.
+
+Production setup eventually needs an authorized Google Cloud project with Drive and Picker enabled, desktop and Android OAuth clients, Android signing identity and registered return paths, and a production consent screen where required. Windows uses the documented native desktop browser flow. Android requires the supported Android identity integration, independent of the Windows loopback. Use native app storage for grants.
+
+[Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+· [Drive Picker for desktop and mobile](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker)
+· [Drive files.update](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/update)
+· [Google desktop OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+
+## OneDrive
+
+Start with delegated `Files.ReadWrite.AppFolder` and the user's own `/me/drive/special/approot` drive item. It avoids broad Files.ReadWrite and supports folders inside the app root. Selecting arbitrary existing folders would need a genuinely narrower supported grant, or a separate explicit permission decision. The versioned Graph adapter uses drive and item IDs. Before enabling writeback, prove stale content is refused at publication time, including a competing write after upload-session creation. The supported conditional metadata endpoint by itself does not qualify content replacement.
+
+Production setup eventually needs an authorized Microsoft Entra public client registration with Microsoft account audience, Android and Windows redirect details and delegated consent. Use authorization code flow with PKCE, the system browser and native grant storage.
+
+[OneDrive app folder](https://learn.microsoft.com/en-us/graph/onedrive-sharepoint-appfolder)
+· [Graph upload session](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession?view=graph-rest-1.0)
+· [Microsoft authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow)
+
+No live resources, production registrations, or real account data are part of this checkpoint.

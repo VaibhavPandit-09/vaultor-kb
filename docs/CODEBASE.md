@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-18 — Decode Drive and OneDrive Synced Library folder listings
+
+A shared adapter checkpoint validates the provider, drive and parent on listing and pagination and defines safe lost-response classification. It is disconnected from the installed product. See [Drive and OneDrive for Synced Library](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md).
+
 ### 2026-12-18 — Prepare empty private Synced Libraries in Vaultor
 
 The native setup service revalidates the selected private repository grant and checks repository identity and available locations. An explicit Prepare library action creates Welcome.md with GitHub’s create-only Contents endpoint, then re-reads the location list, including after a lost response. Existing locations are returned without writing, and public, renamed or out-of-grant repositories are rejected. GitHub still hosts creation and consent. Eleven controlled Rust provider tests verified initialization, lost-response reconciliation, access and existing synchronization boundaries. Four focused desktop renderer checks exercised the Library entry and related offline and grant flows.
