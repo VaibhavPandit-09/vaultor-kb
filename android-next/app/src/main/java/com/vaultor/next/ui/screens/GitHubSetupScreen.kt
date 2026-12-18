@@ -343,7 +343,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
             Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
+            item(key = "library-header") {
                 TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Library") }
                 Text("Synced Library", style = MaterialTheme.typography.titleLarge)
                 publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -370,48 +370,49 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                     else if (paths.isEmpty()) Text("No matching files")
                 }
             }
-            if (showConnection || branch == null || handle == null) {
-                item {
-                    when {
-                        pending != null -> {
-                            Text("Approve this device", style = MaterialTheme.typography.titleMedium)
-                            Text("Copy the code and paste it on GitHub. Vaultor will continue when you approve.")
-                            val colors = LocalVaultorColors.current
-                            Surface(
-                                color = colors.subtleSurface,
-                                contentColor = colors.primaryText,
-                                shape = MaterialTheme.shapes.medium,
-                            ) {
-                                key(pending.getString("id")) {
-                                    SelectionContainer {
-                                        Text(
-                                            pending.getString("userCode"),
-                                            modifier = Modifier.padding(12.dp),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = colors.primaryText,
-                                        )
-                                    }
-                                }
+            if (pending != null) {
+                item(key = "device-approval") {
+                    Text("Approve this device", style = MaterialTheme.typography.titleMedium)
+                    Text("Copy the code and paste it on GitHub. Vaultor will continue when you approve.")
+                    val colors = LocalVaultorColors.current
+                    Surface(
+                        color = colors.subtleSurface,
+                        contentColor = colors.primaryText,
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        key(pending.getString("id")) {
+                            SelectionContainer {
+                                Text(
+                                    pending.getString("userCode"),
+                                    modifier = Modifier.padding(12.dp),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.primaryText,
+                                )
                             }
-                            if (pending.optString("verificationUri") == VERIFICATION_URI) {
-                                Button(onClick = {
-                                    val copied = runCatching {
-                                        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
-                                        val clip = ClipData.newPlainText("GitHub approval code", pending.getString("userCode"))
-                                        clip.description.extras = PersistableBundle().apply {
-                                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                                        }
-                                        clipboard.setPrimaryClip(clip)
-                                    }.isSuccess
-                                    copiedMessage = if (copied) "Code copied. Paste it on GitHub to continue."
-                                        else "Select and copy the code shown above."
-                                    openBrowser(VERIFICATION_URI)
-                                }) { Text("Copy code & open GitHub") }
-                            }
-                            Text(copiedMessage ?: "Waiting for approval")
-                            TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
                         }
+                    }
+                    if (pending.optString("verificationUri") == VERIFICATION_URI) {
+                        Button(onClick = {
+                            val copied = runCatching {
+                                val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+                                val clip = ClipData.newPlainText("GitHub approval code", pending.getString("userCode"))
+                                clip.description.extras = PersistableBundle().apply {
+                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                }
+                                clipboard.setPrimaryClip(clip)
+                            }.isSuccess
+                            copiedMessage = if (copied) "Code copied. Paste it on GitHub to continue."
+                                else "Select and copy the code shown above."
+                            openBrowser(VERIFICATION_URI)
+                        }) { Text("Copy code & open GitHub") }
+                    }
+                    Text(copiedMessage ?: "Waiting for approval")
+                    TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
+                }
+            } else if (showConnection || branch == null || handle == null) {
+                item(key = "storage-setup") {
+                    when {
                         handle != null -> {
                             when {
                                 selectedRepo != null && !showConnection -> {
@@ -510,7 +511,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                             Text(label.getString("name") + " · " + visibility)
                         }
                     }
-                    if (choices.isNotEmpty()) item {
+                    if (choices.isNotEmpty()) item(key = "choose-repository") {
                         Button(onClick = { send("selectRepository", selectedChoice) },
                             enabled = !busy && choices.any { it.getString("choice") == selectedChoice }) { Text("Use repository") }
                     }
@@ -522,7 +523,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                             Text(if (option == catalog?.stringOrNull("defaultBranch")) "$option (default)" else option)
                         }
                     }
-                    if (showConnection) item {
+                    if (showConnection) item(key = "disconnect-provider") {
                         TextButton(onClick = { send("disconnect") }, enabled = !busy) { Text("Disconnect GitHub") }
                     }
                 }

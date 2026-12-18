@@ -6,6 +6,7 @@ import java.io.File
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -68,86 +70,108 @@ class SyncedLibraryFixtureTest {
         assumeTrue(BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE)
         val prefs = VaultorPreferences(InstrumentationRegistry.getInstrumentation().targetContext)
         val priorTheme = prefs.themeMode
+        var stage = "open Library"
         try {
             prefs.themeMode = ThemeMode.OLED
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                compose.waitUntil(10_000) {
-                    compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
+                try {
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
+                    }
+                    compose.onNodeWithContentDescription("Library options").performClick()
+                    waitFor("Synced Library")
+                    compose.onNodeWithText("Synced Library").performClick()
+                    waitFor("Back to Library")
+                    var topInset = 0
+                    scenario.onActivity {
+                        topInset = it.window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
+                    }
+                    val backTop = compose.onNodeWithText("Back to Library").fetchSemanticsNode().boundsInWindow.top
+                    org.junit.Assert.assertTrue("Back action is below the status bar", topInset > 0 && backTop >= topInset)
+                    stage = "Back touch at the cutout"
+                    compose.onNodeWithText("Back to Library").performTouchInput { click() }
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
+                    }
+                    compose.onNodeWithContentDescription("Library options").performClick()
+                    waitFor("Synced Library")
+                    compose.onNodeWithText("Synced Library").performClick()
+                    stage = "device approval"
+                    println("Onboarding: tapped Back below the inset and reopened setup")
+                    click("Connect GitHub")
+                    waitFor("Copy code & open GitHub")
+                    capture("approval-oled")
+                    println("Onboarding: approval screen captured")
+                    click("Copy code & open GitHub")
+                    waitFor("Code copied. Paste it on GitHub to continue.")
+                    stage = "repository consent"
+                    println("Onboarding: copy action acknowledged")
+                    waitFor("Choose a repository on GitHub")
+                    val library = compose.onNode(hasScrollToIndexAction())
+                    library.performScrollToNode(hasText("Choose a repository on GitHub"))
+                    click("Choose a repository on GitHub")
+                    scenario.moveToState(Lifecycle.State.STARTED)
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                    waitFor("Choose a repository for your library")
+                    capture("picker-oled")
+                    stage = "empty private library"
+                    println("Onboarding: repository choices returned and captured")
+                    library.performScrollToNode(hasText("fixture-owner/public-notes · Public"))
+                    library.performScrollToNode(hasText("fixture-owner/empty-library · Private"))
+                    click("fixture-owner/empty-library · Private")
+                    library.performScrollToNode(hasText("Use repository"))
+                    click("Use repository")
+                    library.performScrollToIndex(0)
+                    waitFor("Prepare library")
+                    click("Prepare library")
+                    waitForOutcome("Ready to connect",
+                        "Could not prepare the library on GitHub. Check locations again before retrying.")
+                    println("Onboarding: prepared an empty private repository with one create-only request")
+                    stage = "replace selection and open library"
+                    click("Connection settings")
+                    click("Check access again")
+                    library.performScrollToNode(hasText("fixture-owner/private-notes · Private"))
+                    click("fixture-owner/private-notes · Private")
+                    library.performScrollToNode(hasText("Use repository"))
+                    click("Use repository")
+                    library.performScrollToIndex(0)
+                    click("Hide connection settings")
+                    waitForOutcome("Ready to connect", "Could not load locations for this connection.")
+                    capture("destination-oled")
+                    click("Change sync location")
+                    library.performScrollToNode(hasText("review"))
+                    click("review")
+                    library.performScrollToIndex(0)
+                    click("Change sync location")
+                    library.performScrollToNode(hasText("main (default)"))
+                    click("main (default)")
+                    library.performScrollToIndex(0)
+                    click("Open library")
+                    // Native location validation runs on an I/O dispatcher. Keep the header visible
+                    // while waiting for the result, even if the connection rows are replaced.
+                    library.performScrollToIndex(0)
+                    waitForOutcome(
+                        "All folders",
+                        "The selected location is no longer available.",
+                        "The local workspace changed. Reopen GitHub setup.",
+                        "Could not load locations for this connection.",
+                    )
+                    println("Onboarding: selected the default location")
+                    waitForOutcome(
+                        "Files refreshed",
+                        "Could not complete the request. Your saved edits remain on this device.",
+                        "Access changed. Your saved changes remain on this device.",
+                    )
+                    library.performScrollToNode(hasText("plan.md"))
+                    click("plan.md")
+                    waitFor("Back to files")
+                    waitFor("Available offline")
+                    println("Onboarding: refreshed and opened an offline file")
+                    compose.onNodeWithText("Sync now").assertIsNotEnabled()
+                } catch (failure: Throwable) {
+                    println("Onboarding assertion failed at $stage (${failure.javaClass.simpleName})")
+                    throw failure
                 }
-                compose.onNodeWithContentDescription("Library options").performClick()
-                waitFor("Synced Library")
-                compose.onNodeWithText("Synced Library").performClick()
-                waitFor("Back to Library")
-                var topInset = 0
-                scenario.onActivity {
-                    topInset = it.window.decorView.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
-                }
-                val backTop = compose.onNodeWithText("Back to Library").fetchSemanticsNode().boundsInWindow.top
-                org.junit.Assert.assertTrue("Back action is below the status bar", topInset > 0 && backTop >= topInset)
-                click("Connect GitHub")
-                waitFor("Copy code & open GitHub")
-                capture("approval-oled")
-                click("Copy code & open GitHub")
-                waitFor("Code copied. Paste it on GitHub to continue.")
-                waitFor("Choose a repository on GitHub")
-                val library = compose.onNode(hasScrollToIndexAction())
-                library.performScrollToNode(hasText("Choose a repository on GitHub"))
-                click("Choose a repository on GitHub")
-                scenario.moveToState(Lifecycle.State.STARTED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
-                waitFor("Choose a repository for your library")
-                capture("picker-oled")
-                library.performScrollToNode(hasText("fixture-owner/public-notes · Public"))
-                library.performScrollToNode(hasText("fixture-owner/empty-library · Private"))
-                click("fixture-owner/empty-library · Private")
-                library.performScrollToNode(hasText("Use repository"))
-                click("Use repository")
-                library.performScrollToIndex(0)
-                waitFor("Prepare library")
-                click("Prepare library")
-                waitForOutcome("Ready to connect",
-                    "Could not prepare the library on GitHub. Check locations again before retrying.")
-                println("Onboarding: prepared an empty private repository with one create-only request")
-                click("Connection settings")
-                click("Check access again")
-                library.performScrollToNode(hasText("fixture-owner/private-notes · Private"))
-                click("fixture-owner/private-notes · Private")
-                library.performScrollToNode(hasText("Use repository"))
-                click("Use repository")
-                library.performScrollToIndex(0)
-                click("Hide connection settings")
-                waitForOutcome("Ready to connect", "Could not load locations for this connection.")
-                capture("destination-oled")
-                click("Change sync location")
-                library.performScrollToNode(hasText("review"))
-                click("review")
-                library.performScrollToIndex(0)
-                click("Change sync location")
-                library.performScrollToNode(hasText("main (default)"))
-                click("main (default)")
-                library.performScrollToIndex(0)
-                click("Open library")
-                // Native location validation runs on an I/O dispatcher. Keep the header visible
-                // while waiting for the result, even if the connection rows are replaced.
-                library.performScrollToIndex(0)
-                waitForOutcome(
-                    "All folders",
-                    "The selected location is no longer available.",
-                    "The local workspace changed. Reopen GitHub setup.",
-                    "Could not load locations for this connection.",
-                )
-                println("Onboarding: selected the default location")
-                waitForOutcome(
-                    "Files refreshed",
-                    "Could not complete the request. Your saved edits remain on this device.",
-                    "Access changed. Your saved changes remain on this device.",
-                )
-                library.performScrollToNode(hasText("plan.md"))
-                click("plan.md")
-                waitFor("Back to files")
-                waitFor("Available offline")
-                println("Onboarding: refreshed and opened an offline file")
-                compose.onNodeWithText("Sync now").assertIsNotEnabled()
             }
         } finally {
             prefs.themeMode = priorTheme
