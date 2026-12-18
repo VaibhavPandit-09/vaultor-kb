@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
@@ -67,7 +68,9 @@ class CloudLibraryFixtureTest {
             waitFor("This is a different account. Connect the original account to refresh this library.")
             compose.onNodeWithTag("cloud-search").performTextReplacement("Saved in the Android fixture")
             click("Search")
-            click("Journal/From another tool.md")
+            val searchHit = "Journal/From another tool.md"
+            compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(searchHit))
+            click(searchHit)
             waitFor("Saved locally. Changes waiting to sync.")
             compose.onNodeWithTag("cloud-markdown").assert(hasText("# Saved in the Android fixture"))
             capture("offline-restored")

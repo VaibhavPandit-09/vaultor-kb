@@ -84,7 +84,7 @@ private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitH
     BackHandler { back() }
 
     LazyColumn(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp).testTag("cloud-library-scroll"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "heading") {
