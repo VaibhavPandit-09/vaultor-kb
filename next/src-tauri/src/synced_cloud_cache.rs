@@ -620,6 +620,46 @@ mod tests {
     }
 
     #[test]
+    fn onedrive_lost_reply_followed_by_a_competing_write_keeps_both_versions_after_restart() {
+        let fixture = tempfile::tempdir().unwrap();
+        let database = fixture.path().join("library.sqlite");
+        let root = root(StorageProvider::OneDrive);
+        let path = "Journal/Page.md";
+        let mut db = Connection::open(&database).unwrap();
+        let mut remote = FixtureCloud::new(StorageProvider::OneDrive, b"# Original");
+        refresh(&mut db, "local", &root, &mut remote).unwrap();
+        let mut library = open_local(&mut db, "local", &root).unwrap();
+        let mut editor = library.open_editor(path).unwrap();
+        library.save_editor(&mut editor, b"# Offline edit").unwrap();
+        remote.lose_next_reply = true;
+        assert_eq!(
+            sync_existing(&mut db, "local", &root, &mut remote, path).unwrap(),
+            SyncStatus::RefreshRequired
+        );
+        let note = remote.notes.get_mut("page").unwrap();
+        assert_eq!(note.markdown, b"# Offline edit");
+        note.revision += 1;
+        note.markdown = b"# Competitor wrote after acceptance".to_vec();
+        drop(db);
+
+        let mut db = Connection::open(&database).unwrap();
+        assert_eq!(
+            sync_existing(&mut db, "local", &root, &mut remote, path).unwrap(),
+            SyncStatus::Conflict(crate::synced_library::Conflict::RemoteChanged)
+        );
+        let mut library = open_local(&mut db, "local", &root).unwrap();
+        assert_eq!(
+            library.queued_edit(path).unwrap().unwrap().markdown,
+            b"# Offline edit"
+        );
+        assert_eq!(
+            library.load(path).unwrap().1.as_deref(),
+            Some(b"# Competitor wrote after acceptance".as_slice())
+        );
+        assert_eq!(remote.writes, 1);
+    }
+
+    #[test]
     fn two_local_clients_discover_nested_markdown_created_outside_vaultor() {
         for provider in [StorageProvider::GoogleDrive, StorageProvider::OneDrive] {
             let fixture = tempfile::tempdir().unwrap();
