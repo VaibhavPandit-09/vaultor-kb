@@ -167,16 +167,21 @@ class SyncedLibraryFixtureTest {
                         "Access changed. Your saved changes remain on this device.",
                     )
                     stage = "nested Markdown through normal editor"
-                    library.performScrollToNode(hasText("Journal"))
-                    click("Journal")
-                    library.performScrollToNode(hasText("Nested"))
-                    click("Nested")
+                    library.performScrollToNode(hasText("Journal/"))
+                    click("Journal/")
+                    library.performScrollToNode(hasText("Nested/"))
+                    click("Nested/")
                     library.performScrollToNode(hasText("field-notes.md"))
                     click("field-notes.md")
                     waitFor("Journal/Nested/field-notes.md")
                     compose.onNodeWithText("Sync now").assertIsNotEnabled()
                     waitForEditor(scenario, "External")
                     capture("synced-editor-oled")
+                    scenario.onActivity { activity ->
+                        val webView = requireNotNull(findWebView(activity.window.decorView))
+                        webView.isFocusableInTouchMode = true
+                        webView.requestFocusFromTouch()
+                    }
                     editorJs(scenario, "window.VaultorEditor.setTextSelection(16,16); window.VaultorEditor.focus();")
                     InstrumentationRegistry.getInstrumentation().sendStringSync(" local fixture ")
                     waitForEditor(scenario, "local fixture")
@@ -190,10 +195,10 @@ class SyncedLibraryFixtureTest {
                     waitFor("Synced Library")
                     click("Synced Library")
                     val reopenedLibrary = compose.onNode(hasScrollToIndexAction())
-                    reopenedLibrary.performScrollToNode(hasText("Journal"))
-                    click("Journal")
-                    reopenedLibrary.performScrollToNode(hasText("Nested"))
-                    click("Nested")
+                    reopenedLibrary.performScrollToNode(hasText("Journal/"))
+                    click("Journal/")
+                    reopenedLibrary.performScrollToNode(hasText("Nested/"))
+                    click("Nested/")
                     reopenedLibrary.performScrollToNode(hasText("field-notes.md"))
                     click("field-notes.md")
                     waitForEditor(scenario, "local fixture")
@@ -209,8 +214,7 @@ class SyncedLibraryFixtureTest {
                     }
                     println("Synced file: opened nested Markdown in Tiptap, edited locally, reopened, then explicitly synced")
                 } catch (failure: Throwable) {
-                    println("Onboarding assertion failed at $stage (${failure.javaClass.simpleName})")
-                    throw failure
+                    throw AssertionError("Synced Library qualification reached: $stage", failure)
                 }
             }
         } finally {

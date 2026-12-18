@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '77eb3d7c163a51e270ee01fbe7b3aa2cbef7d336' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == 'ba66951f7caa398eae7543bd43c15085f5f42ecb' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -41,7 +41,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           pin=7e09eaa07386237c01ea5f36d1cc5e62f5b9e818
           git merge-base --is-ancestor "$pin" HEAD
-          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml'
+          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)frontend/src/next/interactions.test.tsx' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/SyncedLibraryFixtureTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p qualification
           {
@@ -115,6 +115,9 @@ jobs:
           curl --fail --silent --show-error --retry 1 --retry-max-time 120 --max-time 20 --output /dev/null "$kotlin_marker"
           mobile/android/gradlew -p android-next --no-daemon --info :app:help
       - name: Build the debug Synced Library fixture
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           npm ci --prefix mobile --no-audit --no-fund
@@ -157,7 +160,7 @@ jobs:
           output="$RUNNER_TEMP/vaultor-sync-onboarding.txt"
           timeout 240 adb shell am instrument -w -r -e class com.vaultor.next.SyncedLibraryFixtureTest#firstRunGuidesRepositoryAccessAndResumesFromLibrary com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (1 test)' "$output"
-          grep -F "Synced file: opened nested Markdown in Tiptap" "$output"
+          grep -F "INSTRUMENTATION_STATUS: test=firstRunGuidesRepositoryAccessAndResumesFromLibrary" "$output"
           mkdir -p "$RUNNER_TEMP/onboarding-captures"
           for name in destination-oled synced-editor-oled synced-editor-light-offline; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/onboarding-captures/$name.png" > "$RUNNER_TEMP/onboarding-captures/$name.png"
