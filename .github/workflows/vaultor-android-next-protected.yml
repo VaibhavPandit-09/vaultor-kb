@@ -54,13 +54,13 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF_TYPE" = branch
           test "$GITHUB_REF" = refs/heads/release/android-next
-          expected_source='528f7fe0ed26f7c8d675bf24242849a9fbb53280'
+          expected_source='b9582704230312d06a2f59bafa862e5fc0807215'
           expected_digest='c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840'
-          approved_draft='488061421'
-          approved_notes='0f2a4fac849506fc293892b33d5897b78e95f5e52e7b54e0ab5911b9056fad20'
+          approved_draft='488433725'
+          approved_notes='9f1b0c9424ff506bb0bc7978ec0b301f2367ca1554cc3c8d613db4c358e5e050'
           [[ "$approved_draft" =~ ^[1-9][0-9]*$ && "$approved_notes" =~ ^[a-f0-9]{64}$ ]]
-          run_id='50319446069'
-          job_id='155218113005'
+          run_id='50387697381'
+          job_id='155457047800'
           [[ "$expected_source" =~ ^[a-f0-9]{40}$ && "$expected_digest" =~ ^[a-f0-9]{64}$ ]]
           test "$INPUT_SOURCE" = "$expected_source"
           test "$INPUT_DIGEST" = "$expected_digest"
@@ -72,16 +72,16 @@ jobs:
           api="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$api/actions/workflows/452317233" --jq .state)" = disabled_manually
           gh api "$api/actions/runs/$run_id" |
-            jq -e --arg source "ea82b1b4e92fa3fca5f2b04090b5f1d17d76b503" '
-              .event == "push" and .head_branch == "codex/vaultor-android-sync-onboarding"
-              and .head_sha == $source and .path == ".github/workflows/android-synced-library-onboarding-qa.yml"
+            jq -e --arg source "55ad0d615c8a5b4c0f3a74e8debad45d05cfa346" '
+              .event == "push" and .head_branch == "codex/synced-library-native-editor"
+              and .head_sha == $source and .path == ".github/workflows/synced-native-editor-qa.yml"
               and .status == "completed" and .conclusion == "success"
             ' >/dev/null
           gh api "$api/actions/jobs/$job_id" |
             jq -e --argjson run "$run_id" '
               .run_id == $run and .name == "android-next" and .conclusion == "success"
               and any(.steps[]; .name == "Build the debug Synced Library fixture" and .conclusion == "success")
-              and any(.steps[]; .name == "Exercise onboarding and offline conflict through Library" and .conclusion == "success")
+              and any(.steps[]; .name == "Exercise Synced Library through the Android Library and note editor" and .conclusion == "success")
             ' >/dev/null
           # Avoid GitHub implicitly creating an unprotected environment on job evaluation.
           environment="$api/environments/Vaultor_Android_Release"
@@ -102,13 +102,10 @@ jobs:
           gh api "$api/actions/runs/49769461212" |
             jq -e '.head_sha == "615ec76d2a04a4916ddfe03f5f3d296d069410bd"
               and .head_branch == "codex/android-arm64-release-qa" and .conclusion == "success"' >/dev/null
-          gh api "$api/releases/487911787" | jq -e '.tag_name=="v0.33.2" and .draft==false
-            and .target_commitish=="130cb705ac5d5b505e4f4937a0715dbdee88697d"
-            and any(.assets[]; .name=="vaultor-next-windows-update.json"
-                and .digest=="sha256:e1c7e9f73ec90b1b4b01e031367dd5fa1f783a345f2e941bc3937315f05ec7a5")' >/dev/null
-          gh api "$api/releases/latest" | jq -e '.draft==false and .prerelease==false
-            and .id==487911787 and .tag_name=="v0.33.2"
-            and .target_commitish=="130cb705ac5d5b505e4f4937a0715dbdee88697d"' >/dev/null
+          gh api "$api/releases/488061421" | jq -e '.tag_name=="android-next-v0.2.8" and .draft==false and .prerelease==false
+            and .target_commitish=="528f7fe0ed26f7c8d675bf24242849a9fbb53280"
+            and any(.assets[]; .name=="vaultor-android-next.apk"
+                and .digest=="sha256:22f0587d9627e69d91040b3c4c2ffd61c1c3c891cdda01d72d7055ffc5c0bd00")' >/dev/null
           curl_status() {
             curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
           }
@@ -290,7 +287,7 @@ jobs:
           [[ "$APPROVED_DRAFT_ID" =~ ^[1-9][0-9]*$ && "$APPROVED_NOTES_SHA256" =~ ^[a-f0-9]{64}$ ]]
           draft=$(gh api "repos/VaibhavPandit-09/vaultor-kb/releases/$APPROVED_DRAFT_ID")
           jq -e --argjson id "$APPROVED_DRAFT_ID" --arg source "$SOURCE_SHA" '
-            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.8"
+            .id==$id and .draft==true and .prerelease==false and .tag_name=="android-next-v0.2.9"
             and .target_commitish==$source and (.assets|length)==0
           ' <<<"$draft" >/dev/null
           notes=$(jq -jr '.body // ""' <<<"$draft" | sha256sum)
@@ -365,7 +362,7 @@ jobs:
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           umask 077
           cat > "$RUNNER_TEMP/android-sync-upgrade.py" <<'JOURNEY'
-          """Stock build 49 to the exact same-signer Synced Library build 50."""
+          """Stock build 50 to the exact same-signer Synced Library build 51."""
           import re
           import subprocess
           import sys
@@ -414,7 +411,7 @@ jobs:
 
 
           assert "Success" in adb("install", "--no-incremental", sys.argv[1], timeout=140)
-          installed(49)
+          installed(50)
           open_library()
           tap(wait("New note", lambda n: n.get("content-desc") == "New note"))
           wait("persisted new note", lambda n: n.get("text") == "Saved on this device")
@@ -422,12 +419,12 @@ jobs:
           wait("stock note in Library", lambda n: n.get("text") == "Note 1")
           adb("shell", "am", "force-stop", PACKAGE)
           assert "Success" in adb("install", "--no-incremental", "-r", sys.argv[2], timeout=140)
-          installed(50)
+          installed(51)
           open_library()
           wait("preserved stock note in Library", lambda n: n.get("text") == "Note 1")
           tap(wait("Settings", lambda n: n.get("text") == "Settings"))
           wait("Blue selected", lambda n: "Blue selected" in (n.get("content-desc") or ""))
-          print("PASS build 49 → 49 upgrade kept the note and defaulted Appearance to Blue")
+          print("PASS build 50 → 49 upgrade kept the note and defaulted Appearance to Blue")
 
           tap(wait("Teal option", lambda n: n.get("text") == "Teal"))
           wait("Teal selected", lambda n: "Teal selected" in (n.get("content-desc") or ""))
@@ -457,7 +454,7 @@ jobs:
           else:
               raise AssertionError("WindowManager did not report a positive top display cutout")
           tap(wait("Library options", lambda n: n.get("content-desc") == "Library options"))
-          tap(wait("Synced Library", lambda n: n.get("text") == "Synced Library"))
+          tap(wait("Synced Library setup", lambda n: n.get("text") == "Synced Library setup"))
           wait("production GitHub setup", lambda n: n.get("text") == "Connect GitHub")
           print("PASS exact APK exposes the normal Synced Library setup without starting authorization")
           back = wait("Back to Library", lambda n: n.get("text") == "Back to Library" or
@@ -476,7 +473,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
-          test "$SOURCE_SHA" = 528f7fe0ed26f7c8d675bf24242849a9fbb53280
+          test "$SOURCE_SHA" = b9582704230312d06a2f59bafa862e5fc0807215
           umask 077
           out="$RUNNER_TEMP/signing-input"
           apk="$out/unsigned.apk"
@@ -530,24 +527,24 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
-          baseline="$scratch/stock-0.2.7.apk"
+          baseline="$scratch/stock-0.2.8.apk"
           curl --disable --proto '=https' --proto-redir '=https' --fail --silent --location --max-time 120 \
-            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.7/vaultor-android-next.apk \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.8/vaultor-android-next.apk \
             -o "$baseline"
-          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = e99f2576da3c34338241289891ba9cdf67bcad9901b81e15f3ddc0a023b20bf7
+          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = 22f0587d9627e69d91040b3c4c2ffd61c1c3c891cdda01d72d7055ffc5c0bd00
           "$sdk/apksigner" verify --print-certs "$baseline" | grep -Fx 'Signer #1 certificate SHA-256 digest: 488d6f28788b52c86d242f43456e33c80765a64846fda73353b8e5f369e3f72d'
           export DISPOSABLE_STORE_PASSWORD
           DISPOSABLE_STORE_PASSWORD=$(openssl rand -hex 24)
           keytool -genkeypair -alias disposable -keyalg RSA -keysize 2048 -validity 1 \
             -dname 'CN=Vaultor Disposable ARM64 Qualification' -storetype PKCS12 \
             -keystore "$scratch/key.p12" -storepass:env DISPOSABLE_STORE_PASSWORD
-          for pair in "code49:$baseline" "code50:$apk"; do
+          for pair in "code50:$baseline" "code51:$apk"; do
             "$sdk/apksigner" sign --ks "$scratch/key.p12" --ks-pass env:DISPOSABLE_STORE_PASSWORD \
               --v4-signing-enabled false --out "$scratch/${pair%%:*}.apk" "${pair#*:}"
           done
           unset DISPOSABLE_STORE_PASSWORD
           rm -f -- "$scratch/key.p12"
-          python3 "$RUNNER_TEMP/android-sync-upgrade.py" "$scratch/code49.apk" "$scratch/code50.apk"
+          python3 "$RUNNER_TEMP/android-sync-upgrade.py" "$scratch/code50.apk" "$scratch/code51.apk"
           adb uninstall com.vaultor.app.next
           bash android-next/scripts/check-public-android-candidate.sh "$out" "$SOURCE_SHA" "$actual"
           printf 'qualified_unsigned_sha256=%s\n' "$actual" >> "$GITHUB_OUTPUT"
@@ -591,7 +588,7 @@ jobs:
           test "$actual" = "$VAULTOR_ANDROID_SIGNER_SHA256"
           "$sdk/zipalign" -c -P 16 4 "$signer/candidate.apk"
           package=$("$sdk/aapt" dump badging "$signer/candidate.apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='50' versionName='0[.]2[.]8'( |$)" <<< "$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='51' versionName='0[.]2[.]9'( |$)" <<< "$package"
           grep -Fx "sdkVersion:'36'" <<< "$package"
           grep -Fx "native-code: 'arm64-v8a'" <<< "$package"
           if grep -Fq application-debuggable <<< "$package"; then exit 1; fi
@@ -602,7 +599,7 @@ jobs:
 
           printf 'Verified Android signer=%s source=%s unsigned_sha256=%s signed_sha256=%s\n' \
             "$actual" "$VAULTOR_ANDROID_PINNED_SOURCE_SHA" "$VAULTOR_ANDROID_UNSIGNED_SHA256" "${signed%% *}"
-      - name: Upgrade stock code49 to the exact production-signed code50
+      - name: Upgrade stock code50 to the exact production-signed code51
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           out="$RUNNER_TEMP/signing-input"
@@ -634,11 +631,11 @@ jobs:
           adb shell getprop ro.dalvik.vm.native.bridge | grep -Fx libndk_translation.so
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
-          baseline="$scratch/stock-0.2.7.apk"
+          baseline="$scratch/stock-0.2.8.apk"
           curl --disable --fail --silent --location --max-time 120 \
-            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.7/vaultor-android-next.apk \
+            https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.8/vaultor-android-next.apk \
             -o "$baseline" 2>/dev/null
-          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = e99f2576da3c34338241289891ba9cdf67bcad9901b81e15f3ddc0a023b20bf7
+          test "$(sha256sum "$baseline" | cut -d ' ' -f 1)" = 22f0587d9627e69d91040b3c4c2ffd61c1c3c891cdda01d72d7055ffc5c0bd00
           sdk="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           certificate() {
             "$sdk/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p'
@@ -663,7 +660,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF_TYPE" = branch
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$SOURCE_SHA" = 528f7fe0ed26f7c8d675bf24242849a9fbb53280
+          test "$SOURCE_SHA" = b9582704230312d06a2f59bafa862e5fc0807215
           [[ "$EXPECTED_SIGNER" =~ ^[a-f0-9]{64}$ ]]
           out="$RUNNER_TEMP/signing-input"
           apk="$out/verified.apk"
@@ -679,13 +676,13 @@ jobs:
           test "$actual" = "$EXPECTED_SIGNER"
           "$sdk/zipalign" -c -P 16 4 "$apk"
           package=$("$sdk/aapt" dump badging "$apk")
-          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='50' versionName='0[.]2[.]8'( |$)" <<<"$package"
+          grep -Eq "^package: name='com[.]vaultor[.]app[.]next' versionCode='51' versionName='0[.]2[.]9'( |$)" <<<"$package"
           grep -Fx "sdkVersion:'36'" <<<"$package"
           grep -Fx "native-code: 'arm64-v8a'" <<<"$package"
           if grep -Fq application-debuggable <<<"$package"; then exit 1; fi
 
           api='repos/VaibhavPandit-09/vaultor-kb'
-          tag='android-next-v0.2.8'
+          tag='android-next-v0.2.9'
           name='vaultor-android-next.apk'
           latest=$(gh api "$api/releases/latest" --jq .id)
           [[ "$latest" =~ ^[1-9][0-9]*$ ]]
