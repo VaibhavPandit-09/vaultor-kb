@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-library-drive-providers-reconnect
+  group: synced-library-drive-providers-android-reconnect-retry
   cancel-in-progress: false
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd73d6de667c20ea499c5820cd9050fc8712a81ae' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4128b4a734081dd14b92203786afa8728c5373a6' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=d5a3d24b0301ca9317a22b347a160c67dae93ba6
+          pin=4128b4a734081dd14b92203786afa8728c5373a6
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -112,7 +112,7 @@ jobs:
           }
           GRADLE
           kotlin_marker='https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom'
-          curl --fail --silent --show-error --retry 4 --retry-delay 25 --retry-max-time 150 --max-time 20 --output /dev/null "$kotlin_marker"
+          curl --fail --silent --show-error --retry 1 --retry-max-time 120 --max-time 20 --output /dev/null "$kotlin_marker"
           mobile/android/gradlew -p android-next --no-daemon --info :app:help
       - name: Build the debug Synced Library fixture
         run: |
