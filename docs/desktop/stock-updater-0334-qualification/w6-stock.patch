@@ -1,0 +1,178 @@
+--- a/next/scripts/qualify-windows.mjs
++++ b/next/scripts/qualify-windows.mjs
+@@ -33,6 +33,25 @@
+   expectedHelpVersion = JSON.parse(catalogue).contentVersion;
+   assert.equal(typeof expectedHelpVersion, 'string');
+   assert(expectedHelpVersion.trim(), 'Expected source has no Help content version');
++}
++const w6Mode = process.env.VAULTOR_W6_STOCK_MODE;
++const w6CandidateHash = process.env.VAULTOR_W6_INSTALLER_SHA256;
++if (w6Mode) {
++  assert(['staged','public'].includes(w6Mode));
++  assert.equal(predecessor,'fresh');
++  const approved = {
++    '0.33.3':['92acdd383c1e51078ba1a2bfe877733919066bc6b907d73e024e2024d03983b2','d7b3694f812e9d1a0915521deefa1db7648dc44c'],
++  };
++  assert.deepEqual([expectedInstallerHash,sourceCommit], approved[expectedVersion]);
++  assert.match(w6CandidateHash ?? '', /^[a-f0-9]{64}$/);
++  assert.equal(sha256ForProof(await readFile(join(dir,'Vaultor-Next-0.33.4-windows-x64-setup.exe'))), w6CandidateHash);
++  assert(!verifyOfflineNotes && !process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
++  if (w6Mode === 'staged') assert.match(process.env.HTTPS_PROXY ?? '', /^http:\/\/127[.]0[.]0[.]1:[1-9][0-9]*$/);
++  else assert(!process.env.HTTPS_PROXY && !process.env.HTTP_PROXY && !process.env.ALL_PROXY);
++}
++
++function sha256ForProof(bytes) {
++  return createHash('sha256').update(bytes).digest('hex');
+ }
+ const verifyRefusals = process.env.VAULTOR_QUALIFY_LEGACY_FAILURES === 'true';
+ assert(!verifyRefusals || (predecessor === '0.27.0' && expectedInstallerHash));
+@@ -589,7 +608,7 @@
+   console.log(JSON.stringify({sourceCommit, version:expectedVersion, installerSHA256:expectedInstallerHash,
+     notesSHA256:sha(proposedBody), installedNotesOfflineWebView:true, historyLinkPresent:true}));
+ }
+-if (expectedInstallerHash) {
++if (expectedInstallerHash && !w6Mode) {
+   if (expectedVersion === '0.29.4' || process.env.VAULTOR_VERIFY_INSTALLED_WRITING === 'true') {
+     assert.equal(predecessor,'fresh');
+     assert(verifyOfflineNotes,'Writing qualification requires offline notes');
+@@ -715,10 +734,12 @@
+   console.log(JSON.stringify({predecessor, version:expectedVersion, sourceCommit, installerSHA256:expectedInstallerHash, exactColdReadback:true, repeatedInstallPreservedData:true, ordinaryUninstallPreservedWorkspace:true}));
+   process.exit(0);
+ }
+-await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
+-payloadCase = 'untrusted';
+-await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
+-payloadCase = 'valid';
++if (!w6Mode) {
++  await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
++  payloadCase = 'untrusted';
++  await assert.rejects(()=>app.invoke('stage_next_update'), /signature|verification/i);
++  payloadCase = 'valid';
++}
+ await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'installed Library before updater review');
+ const clickButton = name => app.evaluate(`(() => {
+   const button = [...document.querySelectorAll('button')].find(button =>
+@@ -730,16 +751,41 @@
+ await app.evaluate("document.querySelector('button[title=Settings]').click()");
+ await eventually(() => clickButton('Application and Storage'), 'installed Application and Storage section');
+
++const targetVersion = w6Mode ? '0.33.4' : '0.28.1';
+ const readOffer = () => app.evaluate(`(() => {
+-  const section = document.querySelector('section[aria-label="Release notes for 0.28.1"]');
++  const section = document.querySelector('section[aria-label="Release notes for ${targetVersion}"]');
+   if (!section) return null;
+   return {
+     paragraphs: [...section.querySelectorAll('p')].map(paragraph => paragraph.textContent),
+-    containsMarkup: Boolean(section.querySelector('strong, a')),
++    containsMarkup: Boolean(section.querySelector(('${w6Mode ? '.next-update-notes ' : ''}') + 'strong')) || Boolean(section.querySelector(('${w6Mode ? '.next-update-notes ' : ''}') + 'a')),
++    canDownload: [...document.querySelectorAll('button')].some(button=>
++      !button.disabled && button.getAttribute('aria-disabled') !== 'true' && button.textContent.trim() === 'Download update'),
+-    canInstall: [...section.querySelectorAll('button')].some(button =>
+-      !button.disabled && button.textContent.trim() === 'Update and restart'),
++    canInstall: [...(${Boolean(w6Mode)} ? document.querySelector('section[aria-label="Windows updates"]') : section).querySelectorAll('button')].some(button =>
++      !button.disabled && button.getAttribute('aria-disabled') !== 'true' && button.textContent.trim() === 'Update and restart'),
+   };
+ })()`);
++if (w6Mode) {
++  const notes = await readFile(join(dir,'release-notes.md'),'utf8');
++  async function findStockOffer() {
++    await eventually(() => clickButton('Check for updates'), 'stock Check for updates');
++    const offer = await eventually(async () => {
++      const current = await readOffer();
++      return current?.canDownload && current;
++    }, 'stock signed 0.33.4 offer');
++    assert(offer.paragraphs.includes(notes), 'Expected the exact canonical notes before download');
++    assert(!offer.containsMarkup && !offer.canInstall);
++  }
++  await findStockOffer();
++  assert(await clickButton('Download update'));
++  if (w6Mode === 'staged') {
++    await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && ![...document.querySelectorAll('.next-update-actions button')].some(button=>button.textContent.trim()==='Update and restart'&&button.getAttribute('aria-disabled')!=='true'&&!button.disabled)"), 'stock changed-byte refusal').catch(async error=>{ console.log(await app.evaluate("document.querySelector('.next-installation-controls [role=status]')?.textContent")); throw error; });
++    await assert.rejects(()=>app.invoke('install_next_update',{version:targetVersion}), /verify the installer first/);
++    assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
++    await findStockOffer();
++    assert(await clickButton('Download update'));
++  }
++  await eventually(async () => (await readOffer())?.canInstall, 'stock verified download before restart');
++} else {
+ await eventually(() => clickButton('Check for updates'), 'check from installed Windows Settings');
+ const missing = await eventually(readOffer, 'pre-install offer with absent notes');
+ assert(missing.canInstall);
+@@ -760,6 +806,7 @@
+ assert(installedPids().includes(app.child.pid));
+ console.log('Windows Settings showed the synthetic target notes as text and labeled the history fallback for absent notes.');
+ console.log('The installed updater refused changed bytes and an unrelated disposable signing key, then accepted the trusted fixture.');
++}
+ const debugPort = app.number;
+ const previousPid = app.child.pid;
+ assert(await clickButton('Update and restart'));
+@@ -779,7 +826,9 @@
+   app=await attach(exe);
+ }
+ await eventually(() => request({kind:'snapshot'}), 'updated installed workspace');
+-assert.deepEqual(await app.invoke('next_update_info'),['0.28.1',true]);
++assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
++if (w6Mode) assert.equal(sha(await readFile(exe)),process.env.VAULTOR_W6_IMAGE_SHA256,
++  'The updated executable must match the exact signed installer image');
+ assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
+ assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
+ assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
+@@ -789,5 +838,57 @@
+ assert.equal(sha(await readFile(backup)),sha(independentBytes));
+ assert.equal(await readFile(join(profile,'electron-replacement.txt'),'utf8'),receipt);
+ await quitNext();
++if (w6Mode === 'staged') {
++  // Reopen normally with the same disposable proxy, even if NSIS relaunched through Explorer.
++  app = await attach(exe);
++  await eventually(() => app.evaluate("Boolean(document.querySelector('[data-ready=true][data-session-ready=true]'))"), 'updated workspace ready');
++  await app.evaluate("document.querySelector('button[title=Settings]').click()");
++  await eventually(() => clickButton('Application and Storage'), 'updated Settings');
++  const marker = join(dir,'catalog-unavailable');
++  await writeFile(marker,'fixture');
++  await eventually(() => clickButton('Check for updates'), 'check on exact candidate');
++  const official = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases';
++  await eventually(() => app.evaluate(`document.body.innerText.includes('release catalog download failed') &&
++    document.body.innerText.includes('503') && ![...document.querySelectorAll('.next-update-actions button')].some(button=>button.textContent.trim()==='Update and restart'&&button.getAttribute('aria-disabled')!=='true'&&!button.disabled) &&
++    [...document.querySelectorAll('a')].some(a=>a.textContent==='official GitHub Releases' &&
++      a.getAttribute('href')===${JSON.stringify(official)} && a.getClientRects().length>0)`), 'official Windows recovery link on catalog failure');
++  await unlink(marker);
++  await eventually(() => clickButton('Retry update check'), 'retry after catalog recovery');
++  await eventually(() => app.evaluate("document.body.innerText.includes('No newer Windows update is available.') && !document.body.innerText.includes('official GitHub Releases')"), 'same version refused after successful retry');
++  // A synthetic higher-version offer has a damaged signature and must never be staged.
++  await writeFile(join(dir,'invalid-signature'),'fixture');
++  await eventually(() => clickButton('Check for updates'), 'check with invalid signature');
++  const preview = await eventually(() => app.evaluate(`(() => {
++    const panel = document.querySelector('section[aria-label="Windows updates"]');
++    if (!panel?.querySelector('.next-update-versions') && !panel?.querySelector('[role=status]')?.textContent) return null;
++    return {
++      versions:[...panel.querySelectorAll('.next-update-versions > span')].map(s=>s.textContent.trim()),
++      fallback:panel.querySelector('[aria-label="Release notes for 0.33.5"] p')?.textContent,
++      buttons:[...panel.querySelectorAll('button')].map(b=>[b.textContent.trim(), b.disabled || b.getAttribute('aria-disabled')==='true']),
++      status:panel.querySelector('[role=status]')?.textContent,
++    };
++  })()`).then(v=>v && (v.versions.length || v.status?.includes('failed')) && v), 'separate download control');
++  console.log(JSON.stringify(preview));
++  assert.deepEqual(preview.versions,['Installed 0.33.4','Available 0.33.5']);
++  assert.equal(preview.fallback,'Release notes for this version are unavailable here.');
++  assert(preview.buttons.some(([label,disabled])=>label==='Download update' && !disabled));
++  assert(!preview.buttons.some(([label])=>label==='Update and restart'));
++  assert(await clickButton('Download update'));
++  await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && document.body.innerText.includes('Do not run this installer') && ![...document.querySelectorAll('.next-update-actions button')].some(button=>button.textContent.trim()==='Update and restart'&&button.getAttribute('aria-disabled')!=='true'&&!button.disabled) && !document.body.innerText.includes('official GitHub Releases')"), 'candidate signature refusal');
++  await assert.rejects(()=>app.invoke('install_next_update',{version:'0.33.5'}), /verify the installer first/);
++  assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
++  assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
++  assert.equal((await request({kind:'readDraft',id:note.id})).content.content[0].content[0].text,'Protected before updating');
++  assert.equal((await request({kind:'snapshot'})).settings.theme,'dark');
++  assert.equal(await readFile(linked,'utf8'),externalBytes);
++  assert.equal(sha(await readFile(backup)),sha(independentBytes));
++  console.log(JSON.stringify({officialFallback:official,explicitDownload:true,mismatchedNotesWithheld:true,retryAfter503:true,sameVersionDeclined:true,invalidSignatureRefused:true,unverifiedInstallRefused:true,dataAfterFailures:true}));
++  await quitNext();
++}
+ await uninstallNext();
+-console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',archiveRestorePreservedDraft:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
++if (w6Mode) {
++  console.log(JSON.stringify({mode:w6Mode, stockSettingsUpdate:true, predecessorInstallerSHA256:expectedInstallerHash,
++    targetVersion, targetInstallerSHA256:w6CandidateHash, installedImageSHA256:process.env.VAULTOR_W6_IMAGE_SHA256, releaseNotesMatched:true, changedBytesRefused:w6Mode==='staged',
++    relaunchObserved:true, savedNotePreserved:true, protectedDraftPreserved:true, settingsPreserved:true,
++    linkedOriginalAndBackupBytesPreserved:true}));
++} else console.log(JSON.stringify({predecessor,originalInstallerSHA256:predecessors[predecessor],replacement:true,signedUpdate:true,tamperedUpdateRefused:true,untrustedSignatureRefused:true,missingFixtureFeedRefused:true,releaseNotesBeforeInstall:true,missingNotesHistory:true,linkedSaveRestart:predecessor==='fresh',archiveRestorePreservedDraft:predecessor==='fresh',protectedDraft:true,exactManagedBytes:true,externalFiles:true,ordinaryUninstallPreservedWorkspace:true}));
