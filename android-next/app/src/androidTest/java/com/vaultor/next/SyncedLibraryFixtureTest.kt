@@ -183,7 +183,10 @@ class SyncedLibraryFixtureTest {
                     stage = "focus the loaded Markdown WebView"
                     focusBodyForKeyboard(scenario)
                     stage = "type into the synced Markdown body"
-                    InstrumentationRegistry.getInstrumentation().sendStringSync(" local fixture ")
+                    // Use Chromium's editable input path on the focused real WebView.
+                    // Hosted raw hardware-key injection can be dropped during an IME transition.
+                    val inserted = editorJs(scenario, "document.execCommand('insertText', false, ' local fixture ')")
+                    check(inserted == "true") { "Focused note editor refused text insertion" }
                     waitForEditor(scenario, "local fixture")
                     stage = "acknowledge the protected local edit"
                     waitFor("Changes waiting to sync")
