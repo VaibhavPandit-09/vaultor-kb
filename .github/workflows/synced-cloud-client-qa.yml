@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd57f35e27dd5510b9102fe471646c5ff698313f8' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '20e23453ba7b73e31daec937c2c7474c5b9aa74b' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -134,7 +134,7 @@ jobs:
           grep -E '^Signer #1 certificate SHA-(1|256) digest:' "$RUNNER_TEMP/signer.txt"
           grep -Fx 'Signer #1 certificate SHA-1 digest: 5e8f16062ea3cd2c4a0d547876baa6f38cabf625' "$RUNNER_TEMP/signer.txt"
           sha256sum "$apk"
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/onedrive-qualification-manifest.xml"
+          "$ANDROID_SDK_ROOT/cmdline-tools/24.0/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/onedrive-qualification-manifest.xml"
           python3 - "$RUNNER_TEMP/onedrive-qualification-manifest.xml" <<'PYMANIFEST'
           import sys, xml.etree.ElementTree as ET
           ns = "{http://schemas.android.com/apk/res/android}"
