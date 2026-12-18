@@ -22,6 +22,7 @@ mod m4_tests;
 mod m5_tests;
 mod search;
 pub mod synced_library;
+pub mod synced_markdown;
 #[cfg(any(feature = "desktop", feature = "synced-library-fixture", test))]
 pub mod synced_library_fixture;
 #[cfg(feature = "github-sync")]

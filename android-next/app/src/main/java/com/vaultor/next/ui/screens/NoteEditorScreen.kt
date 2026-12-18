@@ -210,6 +210,7 @@ fun NoteEditorScreen(
     initialBlockPath: String? = null,
     initialOccurrenceIdx: Int = 0,
     showBackButton: Boolean = true,
+    syncedActions: (@Composable (canSync: Boolean) -> Unit)? = null,
 ) {
     val c = LocalVaultorColors.current
     val context = LocalContext.current
@@ -231,6 +232,7 @@ fun NoteEditorScreen(
         )
     }
     val saveState by coordinator.state.collectAsState()
+    val portableMarkdown = syncedActions != null
 
     val writingClient = remember { VaultorWritingClient(context) }
     var titleHasFocus by remember(workspaceId, note.id) { mutableStateOf(false) }
@@ -366,7 +368,7 @@ fun NoteEditorScreen(
     BackHandler(enabled = showBackButton && !showFullWritingReview) {
         appScope.launch {
             coordinator.flushAndAwait(explicitUserAction = true)
-            onBack()
+            if (syncedActions == null || !coordinator.state.value.dirty) onBack()
         }
     }
 
@@ -556,7 +558,7 @@ fun NoteEditorScreen(
                         IconButton(onClick = {
                             appScope.launch {
                                 coordinator.flushAndAwait(explicitUserAction = true)
-                                onBack()
+                                if (syncedActions == null || !coordinator.state.value.dirty) onBack()
                             }
                         }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.primaryText)
@@ -624,7 +626,7 @@ fun NoteEditorScreen(
                             tint = if (!editable) c.accent else c.primaryText,
                         )
                     }
-                    Box {
+                    if (syncedActions == null) Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More note options", tint = c.primaryText)
                         }
@@ -727,9 +729,11 @@ fun NoteEditorScreen(
                     }
 
                     val slashQuery = selectionState.slashQuery
-                    val matchedSlash = remember(slashQuery) {
+                    val matchedSlash = remember(slashQuery, portableMarkdown) {
                         if (slashQuery == null) emptyList()
-                        else SLASH_OPTIONS.filter { it.label.contains(slashQuery, ignoreCase = true) }
+                        else SLASH_OPTIONS.filter {
+                            (!portableMarkdown || it.cmd != "insertTable") && it.label.contains(slashQuery, ignoreCase = true)
+                        }
                     }
                     AnimatedVisibility(visible = slashQuery != null && matchedSlash.isNotEmpty()) {
                         Surface(
@@ -764,6 +768,7 @@ fun NoteEditorScreen(
                     AnimatedVisibility(visible = showFormatDrawer) {
                         FormatExpandedDrawer(
                             activeTab = formatTab,
+                            portableMarkdown = portableMarkdown,
                             onSelectTab = { formatTab = it },
                             selection = selectionState,
                             execCmd = execCmd,
@@ -786,29 +791,33 @@ fun NoteEditorScreen(
                             AccessoryIconButton(Icons.AutoMirrored.Filled.Redo, "Redo", active = false) { execCmd("redo", null) }
                             AccessoryIconButton(Icons.Default.FormatBold, "Bold", active = selectionState.bold) { execCmd("bold", null) }
                             AccessoryIconButton(Icons.Default.FormatItalic, "Italic", active = selectionState.italic) { execCmd("italic", null) }
-                            AccessoryIconButton(Icons.Default.FormatUnderlined, "Underline", active = selectionState.underline) { execCmd("underline", null) }
+                            if (!portableMarkdown) {
+                                AccessoryIconButton(Icons.Default.FormatUnderlined, "Underline", active = selectionState.underline) { execCmd("underline", null) }
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ColorSplitButton(
-                                label = "Highlight",
-                                swatchColor = highlightSwatchColor(lastHighlight),
-                                active = selectionState.highlight != null,
-                                onApplyLast = { execCmd("highlight", lastHighlight) },
-                                onChoosePalette = { showColorSheet = "highlight" },
-                            )
-                            ColorSplitButton(
-                                label = "Text color",
-                                swatchColor = textSwatchColor(lastTextColor, c.isDark),
-                                active = selectionState.textColor != null,
-                                onApplyLast = { execCmd("textColor", lastTextColor) },
-                                onChoosePalette = { showColorSheet = "textColor" },
-                            )
+                            if (!portableMarkdown) {
+                                ColorSplitButton(
+                                    label = "Highlight",
+                                    swatchColor = highlightSwatchColor(lastHighlight),
+                                    active = selectionState.highlight != null,
+                                    onApplyLast = { execCmd("highlight", lastHighlight) },
+                                    onChoosePalette = { showColorSheet = "highlight" },
+                                )
+                                ColorSplitButton(
+                                    label = "Text color",
+                                    swatchColor = textSwatchColor(lastTextColor, c.isDark),
+                                    active = selectionState.textColor != null,
+                                    onApplyLast = { execCmd("textColor", lastTextColor) },
+                                    onChoosePalette = { showColorSheet = "textColor" },
+                                )
+                            }
                             AccessoryIconButton(
                                 icon = Icons.Default.Tune,
                                 contentDesc = "More formatting tools",
                                 active = showFormatDrawer || selectionState.inTable,
                                 onClick = {
-                                    if (!showFormatDrawer && selectionState.inTable) formatTab = FormatPanelTab.Table
+                                    if (!portableMarkdown && !showFormatDrawer && selectionState.inTable) formatTab = FormatPanelTab.Table
                                     showFormatDrawer = !showFormatDrawer
                                 },
                             )
@@ -833,6 +842,7 @@ fun NoteEditorScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                syncedActions?.invoke(!saveState.dirty && !saveState.saving && !composing)
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (saveState.title.isBlank() && !titleHasFocus) {
                         Text(
@@ -843,8 +853,8 @@ fun NoteEditorScreen(
                     }
                     BasicTextField(
                         value = saveState.title,
-                        onValueChange = { if (editable && documentLoaded) coordinator.updateDraft(title = it) },
-                        readOnly = !editable || !documentLoaded,
+                        onValueChange = { if (editable && documentLoaded && syncedActions == null) coordinator.updateDraft(title = it) },
+                        readOnly = !editable || !documentLoaded || syncedActions != null,
                         maxLines = 3,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(
                             color = c.primaryText,
@@ -1174,6 +1184,7 @@ fun NoteEditorScreen(
 @Composable
 private fun FormatExpandedDrawer(
     activeTab: FormatPanelTab,
+    portableMarkdown: Boolean,
     onSelectTab: (FormatPanelTab) -> Unit,
     selection: EditorSelectionState,
     execCmd: (String, String?) -> Unit,
@@ -1190,7 +1201,7 @@ private fun FormatExpandedDrawer(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FormatPanelTab.entries.forEach { tab ->
+            FormatPanelTab.entries.filter { it != FormatPanelTab.Table || !portableMarkdown }.forEach { tab ->
                 FilterChip(
                     selected = activeTab == tab,
                     onClick = { onSelectTab(tab) },
@@ -1221,9 +1232,11 @@ private fun FormatExpandedDrawer(
             }
             FormatPanelTab.Insert -> {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FormatActionChip("Image", false, Icons.Default.Image, onOpenImage)
-                    FormatActionChip("Resource Link", false, Icons.Default.Link, onOpenLink)
-                    FormatActionChip("Table", selection.inTable, Icons.Default.TableChart) { execCmd("insertTable", null) }
+                    if (!portableMarkdown) {
+                        FormatActionChip("Image", false, Icons.Default.Image, onOpenImage)
+                        FormatActionChip("Resource Link", false, Icons.Default.Link, onOpenLink)
+                        FormatActionChip("Table", selection.inTable, Icons.Default.TableChart) { execCmd("insertTable", null) }
+                    }
                     FormatActionChip("Symbol", false) { onOpenSymbols() }
                     FormatActionChip("Divider", false) { execCmd("horizontalRule", null) }
                 }

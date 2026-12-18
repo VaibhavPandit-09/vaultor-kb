@@ -114,6 +114,7 @@ fun LibraryScreen(
     dismissNewCollection: () -> Unit,
     showNewTag: Boolean,
     dismissNewTag: () -> Unit,
+    onOpenSyncedLibrary: (() -> Unit)? = null,
 ) {
     val c = LocalVaultorColors.current
     var sortMode by remember { mutableStateOf(LibrarySort.Updated) }
@@ -196,6 +197,13 @@ fun LibraryScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (onOpenSyncedLibrary != null && selectedIds.isEmpty() && filter.collectionId == null
+            && filter.tagId == null && filter.query.isBlank() && filter.view == LibraryView.All) {
+            TextButton(onClick = onOpenSyncedLibrary, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text("Synced Library")
             }
         }
 

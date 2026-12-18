@@ -364,6 +364,7 @@ enum Request {
         path: String,
     },
     CloseNote,
+    SaveDocument { editor: Uuid, content: serde_json::Value },
     SaveNote {
         editor: Uuid,
         markdown: String,
@@ -647,6 +648,12 @@ fn run_setup<'local>(
         Request::CloseNote => {
             session.browser.close();
             Ok(())
+        }
+        Request::SaveDocument { editor, content } => {
+            let selected = branch.as_deref().ok_or("Choose a location first.")?;
+            session.browser.save_document(&mut cache, selected, editor, &content)
+                .map(|()| notice = Some("Saved on this device"))
+                .map_err(|_| "This change could not be saved safely.")
         }
         Request::SaveNote { editor, markdown } => {
             let selected = branch.as_deref().ok_or("Choose a location first.")?;
