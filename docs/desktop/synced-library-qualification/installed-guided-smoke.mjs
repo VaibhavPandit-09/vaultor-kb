@@ -143,10 +143,6 @@ async function tap(expression, stage) {
   await send('Input.dispatchMouseEvent', {type:'mouseReleased', ...point, button:'left', buttons:0, clickCount:1});
 }
 
-function status(text) {
-  return eventually(() => evaluate('document.querySelector(".next-sync-fixture-status")?.textContent.includes(' + JSON.stringify(text) + ')'), text);
-}
-
 async function quit(dialog) {
   if (dialog) {
     await tap(label('Close modal'), 'Close clean fixture');
@@ -180,10 +176,13 @@ try {
   assert.equal(await invoke('synced_library_setup_available'), true);
   assert.equal(await invoke('synced_library_fixture_available'), false);
   await tap(opener, 'Open Synced Library');
-  await status('Disconnected.');
+  await eventually(() => evaluate(
+    `[...document.querySelectorAll('.next-sync-fixture button')].some(button => button.textContent.trim() === 'Connect GitHub')`
+  ), 'Disconnected Library setup shows Connect GitHub');
   assert.equal(await evaluate("Boolean(document.querySelector('.next-sync-fixture button.library-button-primary')?.textContent.includes('Connect GitHub'))"), true);
   assert.equal(await evaluate("!document.querySelector('.next-sync-fixture')?.textContent.includes('@VaibhavPandit-09')"), true);
   const view = await checkPublicView();
+  assert.equal(view.authorization.status, 'disconnected');
   assert.equal(view.authorization.connectionHandle, null);
   assert.equal(view.authorization.authorization, null);
   assert.equal(view.simulation, false);
