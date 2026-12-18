@@ -23,6 +23,7 @@ mod m5_tests;
 mod search;
 pub mod synced_library;
 pub mod synced_cloud_folders;
+pub mod synced_cloud_cache;
 #[cfg(feature = "desktop")]
 pub mod desktop_sync_notes;
 #[cfg(feature = "github-sync")]
