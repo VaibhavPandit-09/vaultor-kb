@@ -1,0 +1,150 @@
+name: Activate the verified Windows 0.33.3 feed
+on:
+  push:
+    branches: [codex/vaultor-next-m1]
+    paths: [.github/workflows/vaultor-windows-activate-0333-feed.yml]
+permissions: {}
+jobs:
+  attach-feed:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/codex/vaultor-next-m1' &&
+      github.event.before == '179f08da0354cd54ea27792ebc7356160f0513a0' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: Vaultor_windows_release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: docs/desktop/attach-qualified-draft-0333.py
+          sparse-checkout-cone-mode: false
+      - name: Verify public assets before enabling stock update discovery
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, urllib.error, urllib.request
+
+          repo = 'VaibhavPandit-09/vaultor-kb'
+          source = 'd7b3694f812e9d1a0915521deefa1db7648dc44c'
+          name = 'Vaultor-Next-0.33.3-windows-x64-setup.exe'
+          expected = {'SHA256SUMS': [901697477, 316, 'sha256:3e56696b7c873a127cc480233496d956391bbe33bd81ecbbe0912c4ef674a270'], 'Vaultor-Next-0.33.3-windows-x64-setup.exe': [901697665, 22659470, 'sha256:92acdd383c1e51078ba1a2bfe877733919066bc6b907d73e024e2024d03983b2'], 'Vaultor-Next-0.33.3-windows-x64-setup.exe.sig': [901697928, 444, 'sha256:eaafc3050690f30bdcf35e36dfc93551258a84cc0139856a89569f8d80a35497'], 'verification-manifest.json': [901698137, 3510, 'sha256:68060ac1434719e199f7acc547d95555d429967c8d5021a5fa849ca2e2665680']}
+          api = 'https://api.github.com/repos/'+repo
+          prefix = 'https://github.com/'+repo+'/releases/download/v0.33.3/'
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def get(url, limit=1_000_000):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Vaultor-public-update-verification'}), timeout=30) as response:
+                  require(response.geturl().startswith('https://'), 'Unexpected non-HTTPS public response')
+                  return response.read(limit+1)
+
+          require(not any(os.environ.get(name) for name in
+              ('GH_TOKEN','GITHUB_TOKEN','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','http_proxy','https_proxy','all_proxy')),
+              'Public verification requires an ordinary hosted connection without job credentials or proxy override')
+          def log_identity_status(response):
+              fields = {'status': response.code}
+              patterns = {
+                  'x-ratelimit-limit': r'[0-9]{1,20}',
+                  'x-ratelimit-remaining': r'[0-9]{1,20}',
+                  'x-ratelimit-used': r'[0-9]{1,20}',
+                  'x-ratelimit-reset': r'[0-9]{1,20}',
+                  'x-ratelimit-resource': r'[a-z_]{1,32}',
+                  'retry-after': r'(?:[0-9]{1,20}|[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9:]{8} GMT)',
+                  'x-github-request-id': r'[0-9A-Fa-f:]{1,100}',
+              }
+              for key, pattern in patterns.items():
+                  value = response.headers.get(key, '')
+                  if re.fullmatch(pattern, value):
+                      fields[key] = value
+              print(json.dumps(fields), flush=True)
+
+          try:
+              with urllib.request.urlopen(urllib.request.Request(
+                      'https://api.github.com/user',
+                      headers={'User-Agent':'Vaultor-public-update-verification'}), timeout=30) as response:
+                  log_identity_status(response)
+          except urllib.error.HTTPError as error:
+              log_identity_status(error)
+              require(error.code == 401, 'Anonymous identity check did not receive HTTP 401')
+          else:
+              raise SystemExit('GitHub request unexpectedly authenticated')
+
+          release = json.loads(get(api+'/releases/latest'))
+          require(release['id'] == 488031849 and release['tag_name'] == 'v0.33.3' and not release['draft']
+                  and not release['prerelease'] and release['target_commitish'] == source and
+                  hashlib.sha256(release['body'].encode()).hexdigest() ==
+                  '6c0eedacfe5c569f6a0295a0827b0b3cdffac322a30508577486869ad58b5573',
+                  'Public release identity or notes changed')
+          ref = json.loads(get(api+'/git/ref/tags/v0.33.3'))['object']
+          if ref['type'] == 'tag':
+              ref = json.loads(get(api+'/git/tags/'+ref['sha']))['object']
+          require(ref['type'] == 'commit' and ref['sha'] == source, 'Public tag changed')
+          require(len(release['assets']) == len(expected) and
+                  {a['name']:[a['id'],a['size'],a['digest']] for a in release['assets']} == expected,
+                  'Public asset inventory changed or feed already exists')
+          for filename, (_,size,digest) in expected.items():
+              blob = get(prefix+filename, size)
+              require((len(blob), 'sha256:'+hashlib.sha256(blob).hexdigest()) == (size,digest),
+                      'Public asset bytes changed')
+              if filename == name+'.sig':
+                  signature = blob.decode('ascii').strip()
+          feed = {'version':'0.33.3','platforms':{'windows-x86_64':{'signature':signature,'url':prefix+name}}}
+          payload = (json.dumps(feed,separators=(',',':'))+'\n').encode()
+          require(hashlib.sha256(payload).hexdigest() == '709b3988444e0d51be0aa452fb28820577d2b9a1124e9acb7eacabc0f23925bf',
+                  'Public signature did not reproduce the rehearsed feed bytes')
+          (pathlib.Path(os.environ['RUNNER_TEMP'])/'vaultor-next-windows-update.json').write_bytes(payload)
+          print('Verified anonymous latest stable metadata, source, notes and all four exact public assets before feed activation')
+          PY
+      - name: Activate only the rehearsed feed on the verified stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, runpy, subprocess
+
+          helper = runpy.run_path('docs/desktop/attach-qualified-draft-0333.py')
+          require = helper['require']
+          repo = helper['REPO']
+          draft = 488031849
+          expected = {'SHA256SUMS': [901697477, 316, 'sha256:3e56696b7c873a127cc480233496d956391bbe33bd81ecbbe0912c4ef674a270'], 'Vaultor-Next-0.33.3-windows-x64-setup.exe': [901697665, 22659470, 'sha256:92acdd383c1e51078ba1a2bfe877733919066bc6b907d73e024e2024d03983b2'], 'Vaultor-Next-0.33.3-windows-x64-setup.exe.sig': [901697928, 444, 'sha256:eaafc3050690f30bdcf35e36dfc93551258a84cc0139856a89569f8d80a35497'], 'verification-manifest.json': [901698137, 3510, 'sha256:68060ac1434719e199f7acc547d95555d429967c8d5021a5fa849ca2e2665680']}
+          digest = '709b3988444e0d51be0aa452fb28820577d2b9a1124e9acb7eacabc0f23925bf'
+          filename = 'vaultor-next-windows-update.json'
+          path = pathlib.Path(os.environ['RUNNER_TEMP'])/filename
+          body = path.read_bytes()
+
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+repo+path]))
+
+          def checked(assets):
+              state = api('/releases/latest')
+              require(state['id'] == draft and not state['draft'] and not state['prerelease']
+                      and state['tag_name'] == 'v0.33.3' and state['target_commitish'] == helper['SOURCE']
+                      and hashlib.sha256(state['body'].encode()).hexdigest() == helper['NOTES']
+                      and len(state['assets']) == len(assets) and
+                      {a['name']:[a['id'],a['size'],a['digest']] for a in state['assets']} == assets,
+                      'Latest stable release or exact asset set changed')
+
+          checked(expected)
+          require(api('/git/ref/heads/master')['object']['sha'] == 'bbd8554973bf150c2b83c665168e09cd4a3e665e',
+                  'Canonical source ref changed')
+          old = api('/releases/487911787')
+          require(not old['draft'] and not old['prerelease'] and old['tag_name'] == 'v0.33.2'
+                  and old['target_commitish'] == '130cb705ac5d5b505e4f4937a0715dbdee88697d'
+                  and [a['digest'] for a in old['assets'] if a['name'] == filename] ==
+                  ['sha256:e1c7e9f73ec90b1b4b01e031367dd5fa1f783a345f2e941bc3937315f05ec7a5'],
+                  'Previous stable feed changed')
+          require(hashlib.sha256(body).hexdigest() == digest, 'Feed bytes changed')
+          response = helper['send_asset'](draft,filename,path)
+          require((response['name'],response['size'],response['digest']) == (filename,len(body),'sha256:'+digest),
+                  'Uploaded feed differs from verified bytes')
+          expected[filename] = [response['id'],len(body),'sha256:'+digest]
+          checked(expected)
+          print(json.dumps({'releaseId':draft,'feedId':response['id'],'feedSHA256':digest,'bytes':len(body)}))
+          PY
