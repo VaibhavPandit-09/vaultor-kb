@@ -235,8 +235,8 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                 HorizontalDivider()
                 Text(conflict, style = MaterialTheme.typography.titleMedium)
                 Text("Online version", style = MaterialTheme.typography.labelLarge)
-                Text(note.stringOrNull("remoteMarkdown") ?: "The note is absent from the remote branch.")
-                Text("Both choices check GitHub again. Only Sync now sends changes.")
+                Text(note.stringOrNull("remoteMarkdown") ?: "This file is missing online.")
+                Text("Both choices check the latest online version. Only Sync now sends changes.")
                 val canResolve = !dirty && !busy && handle != null
                 Button(onClick = { send("resolve", "local") }, enabled = canResolve) { Text("Keep local version") }
                 TextButton(onClick = { replaceLocal = true }, enabled = canResolve) { Text("Use online version") }
