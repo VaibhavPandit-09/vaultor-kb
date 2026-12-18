@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/release/android-next' &&
-      github.event.before == 'b9eff6a10cbd428e1b23c103c900853c1f97dbcd' &&
+      github.event.before == 'd54aa1c66849ff5d4edd175ff7eaa9d642f0221b' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -210,7 +210,7 @@ jobs:
           print("PASS Appearance defaulted to the Blue accent after the public in-app upgrade", flush=True)
           state("text", "Library", click=True)
           state("content-desc", "Library options", click=True)
-          state("text", "Synced Library", click=True)
+          state("text", "Synced Library setup", click=True)
           state("text", "Connect GitHub")
           print("PASS public updated APK exposes Synced Library setup", flush=True)
           JOURNEY
