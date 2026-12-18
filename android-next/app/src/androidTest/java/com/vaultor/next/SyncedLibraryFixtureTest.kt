@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -79,12 +80,27 @@ class SyncedLibraryFixtureTest {
             library.performScrollToNode(hasText("review"))
             library.performScrollToNode(hasText("main (default)"))
             click("main (default)")
-            library.performScrollToNode(hasText("All folders"))
-            waitFor("All folders")
+            // Native location validation runs on an I/O dispatcher. Keep the header visible
+            // while waiting for the result, even if the connection rows are replaced.
+            library.performScrollToIndex(0)
+            waitForOutcome(
+                "All folders",
+                "The selected location is no longer available.",
+                "The local workspace changed. Reopen GitHub setup.",
+                "Could not load locations for this connection.",
+            )
             println("Onboarding: selected the default location")
             click("Refresh files")
-            waitFor("Files refreshed")
-            println("Onboarding: refreshed offline files")
+            waitForOutcome(
+                "Files refreshed",
+                "Could not complete the request. Your saved edits remain on this device.",
+                "Access changed. Your saved changes remain on this device.",
+            )
+            library.performScrollToNode(hasText("plan.md"))
+            click("plan.md")
+            waitFor("Back to files")
+            waitFor("Available offline")
+            println("Onboarding: refreshed and opened an offline file")
             compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().also {
                 org.junit.Assert.assertTrue(it.isEmpty())
             }
@@ -105,6 +121,17 @@ class SyncedLibraryFixtureTest {
                 ?.let { !it.config.contains(SemanticsProperties.Disabled) } == true
         }
         compose.onNodeWithText(label).performScrollTo().performClick()
+    }
+
+    private fun waitForOutcome(expected: String, vararg errors: String) {
+        var visible: String? = null
+        compose.waitUntil(10_000) {
+            visible = (listOf(expected) + errors).firstOrNull {
+                compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty()
+            }
+            visible != null
+        }
+        org.junit.Assert.assertEquals("Native operation outcome", expected, visible)
     }
 
     private fun waitFor(label: String) {
