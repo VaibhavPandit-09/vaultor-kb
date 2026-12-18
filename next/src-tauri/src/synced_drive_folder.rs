@@ -376,6 +376,10 @@ mod tests {
 pub struct FolderAuthorization {
     callback: Url,
     state: String,
+    #[cfg(feature = "desktop")]
+    client_id: String,
+    #[cfg(feature = "desktop")]
+    challenge: String,
 }
 
 impl FolderAuthorization {
@@ -445,17 +449,26 @@ impl FolderAuthorization {
             .append_pair("redirect_uri", callback.as_str())
             .append_pair("response_type", "code")
             .append_pair("scope", FULL_DRIVE_SCOPE)
-            .append_pair("access_type", "offline")
+            .append_pair("access_type", "online")
             .append_pair("prompt", "select_account consent")
             .append_pair("code_challenge_method", "S256")
             .append_pair("code_challenge", challenge)
             .append_pair("state", &state);
-        Ok((Self { callback, state }, url))
+        Ok((
+            Self {
+                callback,
+                state,
+                #[cfg(feature = "desktop")]
+                client_id: client.to_owned(),
+                #[cfg(feature = "desktop")]
+                challenge: challenge.to_owned(),
+            },
+            url,
+        ))
     }
 
     /// A callback with the right state that explicitly denies access is clean cancellation.
-    /// The native token exchange must independently verify the granted scope.
-    pub fn finish(self, response: &Url) -> Result<Option<String>, FolderError> {
+    fn finish(&self, response: &Url) -> Result<Option<String>, FolderError> {
         let mut address = response.clone();
         address.set_query(None);
         if address != self.callback || response.as_str().len() > 8192 {
@@ -487,6 +500,252 @@ impl FolderAuthorization {
         Ok(Some(code.into_owned()))
     }
 }
+
+#[cfg(feature = "desktop")]
+mod desktop_transport {
+    use super::*;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use reqwest::{
+        blocking::{Client, Response},
+        redirect::Policy,
+    };
+    use serde::Deserialize;
+    use std::{io::Read, time::Duration};
+    use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+    const TOKEN: &str = "https://oauth2.googleapis.com/token";
+    const TOKEN_LIMIT: usize = 64 * 1024;
+
+    #[derive(Deserialize, ZeroizeOnDrop)]
+    struct TokenReply {
+        token_type: String,
+        scope: String,
+        access_token: String,
+    }
+
+    pub struct DesktopDriveGet {
+        http: Client,
+        access: Zeroizing<String>,
+    }
+
+    impl FolderAuthorization {
+        /// Exchange a validated loopback callback after explicit full-scope consent.
+        /// This qualification slice does not keep refresh material.
+        pub fn exchange(
+            self,
+            response: &Url,
+            verifier: Zeroizing<String>,
+        ) -> Result<Option<(FullDriveGrant, DesktopDriveGet)>, FolderError> {
+            let http = Client::builder()
+                .redirect(Policy::none())
+                .https_only(true)
+                .connect_timeout(Duration::from_secs(8))
+                .timeout(Duration::from_secs(20))
+                .build()
+                .map_err(|_| FolderError::ReadFailed)?;
+            self.exchange_with(response, &verifier, |form| {
+                let mut encoder = url::form_urlencoded::Serializer::new(String::new());
+                encoder.extend_pairs(form.iter().copied());
+                let reply = http
+                    .post(TOKEN)
+                    .header(
+                        reqwest::header::CONTENT_TYPE,
+                        "application/x-www-form-urlencoded",
+                    )
+                    .body(encoder.finish())
+                    .send()
+                    .map_err(|_| FolderError::ReadFailed)?;
+                read_bounded(reply, TOKEN_LIMIT)
+            })
+            .map(|grant| grant.map(|(grant, access)| (grant, DesktopDriveGet { http, access })))
+        }
+
+        fn exchange_with(
+            self,
+            response: &Url,
+            verifier: &str,
+            post: impl FnOnce(&[(&str, &str)]) -> Result<Zeroizing<Vec<u8>>, FolderError>,
+        ) -> Result<Option<(FullDriveGrant, Zeroizing<String>)>, FolderError> {
+            let Some(code) = self.finish(response)? else {
+                return Ok(None);
+            };
+            let code = Zeroizing::new(code);
+            if !(43..=128).contains(&verifier.len())
+                || !verifier
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~'))
+                || URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())) != self.challenge
+            {
+                return Err(FolderError::InvalidResponse);
+            }
+            let body = post(&[
+                ("client_id", &self.client_id),
+                ("code", &code),
+                ("code_verifier", verifier),
+                ("grant_type", "authorization_code"),
+                ("redirect_uri", self.callback.as_str()),
+            ])?;
+            if body.len() > TOKEN_LIMIT {
+                return Err(FolderError::InvalidResponse);
+            }
+            let mut token: TokenReply =
+                serde_json::from_slice(&body).map_err(|_| FolderError::InvalidResponse)?;
+            if !token.token_type.eq_ignore_ascii_case("Bearer")
+                || token.access_token.is_empty()
+                || token.access_token.len() > 8192
+                || !token.access_token.bytes().all(|b| b.is_ascii_graphic())
+            {
+                return Err(FolderError::InvalidResponse);
+            }
+            // Authorization attempts can only be constructed by the acknowledged
+            // publisher-gated planner. Independently confirm what Google granted.
+            let grant = FullDriveGrant::check(true, &token.scope, true)?;
+            Ok(Some((
+                grant,
+                Zeroizing::new(std::mem::take(&mut token.access_token)),
+            )))
+        }
+    }
+
+    fn check_destination(url: &Url) -> Result<(), FolderError> {
+        let drive_route = matches!(url.path(), "/drive/v3/about" | "/drive/v3/files")
+            || url
+                .path()
+                .strip_prefix("/drive/v3/files/")
+                .is_some_and(|id| {
+                    !id.is_empty()
+                        && id.len() <= 255
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                });
+        if url.scheme() == "https"
+            && url.host_str() == Some("www.googleapis.com")
+            && url.port_or_known_default() == Some(443)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+            && drive_route
+        {
+            return Ok(());
+        }
+        Err(FolderError::InvalidLocation)
+    }
+
+    impl DriveGet for DesktopDriveGet {
+        fn get(&mut self, url: &Url, max: usize) -> Result<Vec<u8>, FolderError> {
+            check_destination(url)?;
+            let response = self
+                .http
+                .get(url.clone())
+                .bearer_auth(self.access.as_str())
+                .send()
+                .map_err(|_| FolderError::ReadFailed)?;
+            read_bounded(response, max).map(|mut bytes| std::mem::take(&mut *bytes))
+        }
+    }
+
+    fn read_bounded(response: Response, max: usize) -> Result<Zeroizing<Vec<u8>>, FolderError> {
+        if !response.status().is_success() {
+            return Err(FolderError::ReadFailed);
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > max as u64)
+        {
+            return Err(FolderError::InvalidResponse);
+        }
+        let mut body = Zeroizing::new(Vec::new());
+        response
+            .take((max as u64).saturating_add(1))
+            .read_to_end(&mut body)
+            .map_err(|_| FolderError::ReadFailed)?;
+        if body.len() > max {
+            return Err(FolderError::InvalidResponse);
+        }
+        Ok(body)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn desktop_exchange_binds_state_and_pkce_and_checks_the_returned_scope() {
+            let verifier = "a".repeat(43);
+            let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+            let callback = Url::parse("http://127.0.0.1:51517/vaultor/drive-folder").unwrap();
+            let start = || {
+                FolderAuthorization::prepare(
+                    Some("example.apps.googleusercontent.com"),
+                    true,
+                    true,
+                    callback.clone(),
+                    "b".repeat(32),
+                    &challenge,
+                )
+                .unwrap()
+                .0
+            };
+            let mut reply = callback.clone();
+            reply
+                .query_pairs_mut()
+                .append_pair("state", &"b".repeat(32))
+                .append_pair("code", "synthetic");
+            let exchange = |scope: &str| {
+                Zeroizing::new(
+                    serde_json::to_vec(&json!({
+                        "scope": scope, "access_token": "disposable", "token_type": "Bearer"
+                    }))
+                    .unwrap(),
+                )
+            };
+            assert!(start()
+                .exchange_with(&reply, "wrong-verifier", |_| panic!("must not post"))
+                .is_err());
+            assert!(start()
+                .exchange_with(&reply, &verifier, |_| Ok(exchange("drive.file")))
+                .is_err());
+            let outcome = start()
+                .exchange_with(&reply, &verifier, |form| {
+                    assert_eq!(form[1], ("code", "synthetic"));
+                    assert_eq!(form[2], ("code_verifier", verifier.as_str()));
+                    assert_eq!(form[4], ("redirect_uri", callback.as_str()));
+                    assert!(!form.iter().any(|(key, _)| *key == "client_secret"));
+                    Ok(exchange(FULL_DRIVE_SCOPE))
+                })
+                .unwrap();
+            assert_eq!(outcome.unwrap().1.as_str(), "disposable");
+            reply.set_query(None);
+            reply
+                .query_pairs_mut()
+                .append_pair("state", &"b".repeat(32))
+                .append_pair("error", "access_denied");
+            assert!(start()
+                .exchange_with(&reply, &verifier, |_| panic!("must not post"))
+                .unwrap()
+                .is_none());
+        }
+
+        #[test]
+        fn bearer_transport_has_one_drive_origin() {
+            let allowed = "https://www.googleapis.com/drive/v3/files/chosen?alt=media";
+            assert!(check_destination(&Url::parse(allowed).unwrap()).is_ok());
+            for rejected in [
+                "https://www.googleapis.com:444/drive/v3/about",
+                "https://www.googleapis.com@invalid.example/drive/v3/files",
+                "https://oauth2.googleapis.com/drive/v3/about",
+                "https://www.googleapis.com/auth",
+                "http://www.googleapis.com/drive/v3/about",
+            ] {
+                assert!(check_destination(&Url::parse(rejected).unwrap()).is_err());
+            }
+        }
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub use desktop_transport::DesktopDriveGet;
 
 #[cfg(test)]
 mod authorization_tests {
