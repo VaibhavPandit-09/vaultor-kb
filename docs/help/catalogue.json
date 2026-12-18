@@ -2121,7 +2121,7 @@
         "Review a managed note while live feedback is off, highlight the exact finding and apply an undoable suggestion",
         "Ignore a live writing finding in one note or add a spelling word to a personal or workspace dictionary",
         "Review competing saved and protected versions",
-        "Connect Synced Library, choose or create a private GitHub repository, and grant access to only that repository",
+        "Connect Synced Library, grant access to the selected repository and prepare an empty private repository in Vaultor",
         "Browse Synced Library folders and files offline, save locally, explicitly sync and review conflicting changes",
         "Browse thousands of notes and organize collection memberships",
         "Select a resource page with Ctrl Shift Space and Ctrl+A",

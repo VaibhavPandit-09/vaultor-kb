@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-18 — Prepare empty private Synced Libraries in Vaultor
+
+The native setup service revalidates the selected private repository grant and checks repository identity and available locations. An explicit Prepare library action creates Welcome.md with GitHub’s create-only Contents endpoint, then re-reads the location list, including after a lost response. Existing locations are returned without writing, and public, renamed or out-of-grant repositories are rejected. GitHub still hosts creation and consent. Eleven controlled Rust provider tests verified initialization, lost-response reconciliation, access and existing synchronization boundaries. Four focused desktop renderer checks exercised the Library entry and related offline and grant flows.
+
+
 ### 2026-12-16 — Windows 0.32.8 candidate and update transfer recovery
 
 Reproduced the original decode error with a five-byte response declaring 24 bytes. The Windows catalog and installer readers discard partial bytes and restart once on a recognized mid-body interruption. Status, size, schema, manifest, signature and installation failures never trigger this retry. Settings clears stale offers and exposes a new check and the fixed GitHub release history. No workspace or trust model changes. The hosted fixture exercises persistent interruption and recovery before the existing signed install and workspace readback. Focused reader, Settings, Help and release-verification tests passed locally. The installed test exposed an HTTP-only fixture rejected by the HTTPS policy. The runner now serves HTTPS with a temporary non-CA loopback leaf pinned only in the qualification build via VAULTOR_FIXTURE_LEAF. The operating system trust store stays untouched. Production certificate verification stays enabled.

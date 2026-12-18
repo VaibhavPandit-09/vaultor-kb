@@ -122,6 +122,10 @@ impl Http for Network {
 struct Transport(Box<dyn GraphqlHttp>);
 
 impl GraphqlHttp for Transport {
+    fn create_starter_note(&mut self, owner: &str, name: &str) -> Result<u16, HttpError> {
+        self.0.create_starter_note(owner, name)
+    }
+
     fn post(&mut self, body: &[u8], limit: usize) -> Result<HttpResponse, HttpError> {
         self.0.post(body, limit)
     }
@@ -167,6 +171,7 @@ pub enum Request {
     ListRepositories,
     SelectRepository { choice: Uuid },
     ListBranches,
+    PrepareEmptyLibrary { repository: String },
     SelectBranch { branch: String },
     SelectFolder { path: Option<String> },
     Search { query: String },
@@ -338,6 +343,18 @@ impl Session {
                 self.selected = Some(grant);
                 self.notes = notes;
                 self.choices.clear();
+            }
+            Request::PrepareEmptyLibrary { repository } => {
+                let grant = self.selected.as_ref()
+                    .filter(|grant| !grant.public && grant.full_name == repository)
+                    .ok_or_else(|| message(Error::GrantUnavailable))?;
+                let name = grant.full_name.clone();
+                catalog = Some(self.authorized(handle, |network, token, repo, workspace| {
+                    let transport = network.open(token, workspace, None).map_err(provider_error)?;
+                    Github::prepare_empty_library(transport, repo.into(), &name).map_err(|_| {
+                        "Could not prepare the library on GitHub. Check locations again before retrying.".into()
+                    })
+                })?);
             }
             Request::ListBranches | Request::SelectBranch { .. } => {
                 let selected = match request {

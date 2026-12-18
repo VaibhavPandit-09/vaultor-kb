@@ -1,0 +1,5 @@
+Vaultor Next 0.33.2 for Windows
+
+When connecting a new private Synced Library, leave the GitHub repository empty. Grant Vaultor access to that repository, then choose Prepare library in Vaultor. Vaultor adds a starter note and shows the available sync location.
+
+To update from 0.33.1, open Settings → Application and Storage → Check for updates.

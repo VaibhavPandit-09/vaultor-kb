@@ -40,7 +40,7 @@ The fixture uses sample notes and simulated GitHub replies. It does not sign in 
 
 Open **Synced Library** from Library and choose **Connect GitHub**. In your browser, sign in to GitHub and enter the device code. Vaultor loads your available repositories once you’re connected.
 
-Use an existing repository, or choose **Create private repository**. In GitHub choose **Private** and add a README so you have a file to start with. Use **Grant repository access** and give Vaultor access to only the intended repository. If Vaultor is already installed, **Manage existing access** opens GitHub’s installation settings. Return to Vaultor and choose **Load repositories** or **Refresh repositories**. Select your repository, load its locations, then choose the default location unless you need another one.
+Use an existing repository, or choose **Create a private repository on GitHub**. Select **Private** on GitHub and leave the repository empty. Back in Vaultor, choose **Choose a repository on GitHub**, grant access to only the intended repository and return. Select it in Vaultor. For an empty private repository, choose **Prepare library**. Vaultor adds a starter note and loads the available sync location. Choose the default location unless you need another one.
 
 Choose **Refresh files** to download the files for offline use. Browse folders and open a file, or use **Search files offline** to find a path or saved text. In **Connection settings**, **Folder to sync** limits what Vaultor downloads. Browsing a subfolder does not change that setting. A public connection makes changes you send public.
 
