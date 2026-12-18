@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-library-drive-providers-msal-callbacks
+  group: synced-library-drive-providers-msal-callbacks-${{ github.event.before }}
   cancel-in-progress: false
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4b4bbb6938271313d1033d0587c8014d052bc57f' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '46aba86fea8f5e6640634863dc4f177fb7e08119' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -112,7 +112,16 @@ jobs:
           }
           GRADLE
           kotlin_marker='https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom'
-          curl --fail --silent --show-error --retry 1 --retry-max-time 120 --max-time 20 --output /dev/null "$kotlin_marker"
+          for delay in 0 15 45; do
+            sleep "$delay"
+            status=$(curl --silent --show-error --max-time 20 --write-out '%{http_code}' --output /dev/null "$kotlin_marker")
+            case "$status" in
+              200) break ;;
+              429) echo "Maven Central rate limited the pinned Kotlin plugin preflight." ;;
+              *) echo "Unexpected Kotlin Maven preflight status: $status"; exit 1 ;;
+            esac
+          done
+          test "$status" = 200
           mobile/android/gradlew -p android-next --no-daemon --info :app:help
       - name: Build the debug Synced Library fixture
         run: |
