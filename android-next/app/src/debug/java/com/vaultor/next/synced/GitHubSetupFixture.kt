@@ -18,6 +18,9 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
     private val writeRemoved = AtomicBoolean()
     private val deletedReview = AtomicBoolean()
 
+    private val granted = AtomicBoolean()
+
+    override fun grantSelectedAccess() { granted.set(true) }
     override fun removeWriteAccess(enabled: Boolean) { writeRemoved.set(enabled) }
     override fun removeReviewHead(enabled: Boolean) { deletedReview.set(enabled) }
     override fun operation(networkAvailable: () -> Boolean): GitHubSetupHttps {
@@ -87,6 +90,7 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
             }
             "/user/installations" -> {
                 check(request.url.query == "per_page=5&page=1")
+                if (!granted.get()) return """{"total_count":0,"installations":[]}"""
                 """{"total_count":1,"installations":[{"id":103,"app_id":102,"account":{"id":201,"login":"fixture-owner"},"repository_selection":"selected","suspended_at":null,"permissions":{"contents":"write","metadata":"read"}}]}"""
             }
             "/user/installations/103/repositories" -> {
