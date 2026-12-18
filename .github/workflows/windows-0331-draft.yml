@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'caae051416fff5139ddc13ca2d74717e8c8c7e68' &&
+      github.event.before == 'e6ddf81a167947689d131094770a11d21d81f429' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -27,7 +27,7 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, subprocess, urllib.request
           repo = 'VaibhavPandit-09/vaultor-kb'
-          source = '0a6b84ca3f9ace0a7bd30ceabd549ca7e5a95a86'
+          source = 'c7e14022b1ece7cdc106fe2e20529b09596f218e'
           tag = 'v0.33.1'
           notes_sha = '7ca456d2d00a64837d06181229bb2ae66dc0a938034065e97f6ecb4f7de4397b'
           def api(path, *options, payload=None):
@@ -68,12 +68,13 @@ jobs:
           inventory=json.loads(api('/releases?per_page=100','--paginate','--slurp'))
           matches=[r for page in inventory for r in page if r['tag_name']==tag]
           require(len(matches)<=1,'Ambiguous candidate drafts')
-          if matches:
-              draft=matches[0]
-          else:
-              data=json.dumps(dict(tag_name=tag,target_commitish=source,name='Vaultor Next 0.33.1 for Windows',
-                  body=notes.decode(),draft=True,prerelease=False)).encode()
-              draft=json.loads(api('/releases','-X','POST','--input','-',payload=data))
+          require(len(matches)==1,'Expected the original empty draft')
+          prior=matches[0]
+          require(prior['id']==487839647 and prior['draft'] is True and not prior['prerelease']
+              and not prior['assets'] and prior['target_commitish']=='0a6b84ca3f9ace0a7bd30ceabd549ca7e5a95a86'
+              and prior['body'].encode()==notes,'Original empty draft changed')
+          draft=json.loads(api('/releases/487839647','-X','PATCH','--input','-',
+              payload=json.dumps({'target_commitish':source}).encode()))
           state=read('/releases/'+str(draft['id']))
           require(state['draft'] is True and state['prerelease'] is False and state['target_commitish']==source
               and state['tag_name']==tag and state['body'].encode()==notes and not state['assets'],'Unexpected draft state')
