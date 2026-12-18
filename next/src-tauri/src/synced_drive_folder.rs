@@ -370,3 +370,172 @@ mod tests {
         );
     }
 }
+
+/// Windows browser authorization for folder sync. The native caller must retain
+/// the PKCE verifier and bind the loopback listener before asking for this URL.
+pub struct FolderAuthorization {
+    callback: Url,
+    state: String,
+}
+
+impl FolderAuthorization {
+    pub fn start(
+        acknowledged: bool,
+        callback: Url,
+        state: String,
+        challenge: &str,
+    ) -> Result<(Self, Url), FolderError> {
+        Self::prepare(
+            option_env!("VAULTOR_GOOGLE_DRIVE_DESKTOP_CLIENT_ID"),
+            matches!(
+                option_env!("VAULTOR_GOOGLE_DRIVE_FOLDER_QUALIFICATION"),
+                Some("verified")
+            ),
+            acknowledged,
+            callback,
+            state,
+            challenge,
+        )
+    }
+
+    fn prepare(
+        client_id: Option<&str>,
+        enabled: bool,
+        acknowledged: bool,
+        callback: Url,
+        state: String,
+        challenge: &str,
+    ) -> Result<(Self, Url), FolderError> {
+        if !enabled || !acknowledged {
+            return Err(FolderError::UnsupportedProvider);
+        }
+        let client = client_id
+            .filter(|id| {
+                id.len() <= 255
+                    && id.ends_with(".apps.googleusercontent.com")
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+            })
+            .ok_or(FolderError::InvalidLocation)?;
+        let base64url = |value: &str| {
+            value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        };
+        if callback.scheme() != "http"
+            || callback.host_str() != Some("127.0.0.1")
+            || !callback.port().is_some_and(|port| port > 0)
+            || callback.path() != "/vaultor/drive-folder"
+            || !callback.username().is_empty()
+            || callback.password().is_some()
+            || callback.query().is_some()
+            || callback.fragment().is_some()
+            || !(32..=128).contains(&state.len())
+            || !base64url(&state)
+            || challenge.len() != 43
+            || !base64url(challenge)
+        {
+            return Err(FolderError::InvalidLocation);
+        }
+        let mut url = Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
+            .expect("fixed Google authorization endpoint");
+        url.query_pairs_mut()
+            .append_pair("client_id", client)
+            .append_pair("redirect_uri", callback.as_str())
+            .append_pair("response_type", "code")
+            .append_pair("scope", FULL_DRIVE_SCOPE)
+            .append_pair("access_type", "offline")
+            .append_pair("prompt", "select_account consent")
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("code_challenge", challenge)
+            .append_pair("state", &state);
+        Ok((Self { callback, state }, url))
+    }
+
+    /// A callback with the right state that explicitly denies access is clean cancellation.
+    /// The native token exchange must independently verify the granted scope.
+    pub fn finish(self, response: &Url) -> Result<Option<String>, FolderError> {
+        let mut address = response.clone();
+        address.set_query(None);
+        if address != self.callback || response.as_str().len() > 8192 {
+            return Err(FolderError::InvalidResponse);
+        }
+        let mut values = HashMap::new();
+        for (key, value) in response.query_pairs() {
+            if values.insert(key, value).is_some() {
+                return Err(FolderError::InvalidResponse);
+            }
+        }
+        if values.get("state").map(|state| state.as_ref()) != Some(&self.state) {
+            return Err(FolderError::InvalidResponse);
+        }
+        if values.get("error").map(|error| error.as_ref()) == Some("access_denied")
+            && !values.contains_key("code")
+        {
+            return Ok(None);
+        }
+        if values.contains_key("error") {
+            return Err(FolderError::InvalidResponse);
+        }
+        let code = values
+            .remove("code")
+            .filter(|code| {
+                !code.is_empty() && code.len() <= 4096 && !code.chars().any(char::is_control)
+            })
+            .ok_or(FolderError::InvalidResponse)?;
+        Ok(Some(code.into_owned()))
+    }
+}
+
+#[cfg(test)]
+mod authorization_tests {
+    use super::*;
+
+    #[test]
+    fn folder_read_authorization_has_no_picker_or_implicit_scope_upgrade() {
+        let callback = Url::parse("http://127.0.0.1:51517/vaultor/drive-folder").unwrap();
+        let start = |enabled, acknowledged| {
+            FolderAuthorization::prepare(
+                Some("example.apps.googleusercontent.com"),
+                enabled,
+                acknowledged,
+                callback.clone(),
+                "a".repeat(32),
+                &"b".repeat(43),
+            )
+        };
+        assert!(start(false, true).is_err());
+        assert!(start(true, false).is_err());
+        let (attempt, consent) = start(true, true).unwrap();
+        let parameters: HashMap<_, _> = consent.query_pairs().collect();
+        assert_eq!(parameters["scope"], FULL_DRIVE_SCOPE);
+        assert_eq!(parameters["code_challenge_method"], "S256");
+        assert!(!parameters.contains_key("trigger_onepick"));
+        let mut response = callback.clone();
+        response
+            .query_pairs_mut()
+            .append_pair("state", &"a".repeat(32))
+            .append_pair("error", "access_denied");
+        assert!(attempt.finish(&response).unwrap().is_none());
+
+        let (attempt, _) = start(true, true).unwrap();
+        response.set_query(None);
+        response
+            .query_pairs_mut()
+            .append_pair("state", "wrong-state")
+            .append_pair("code", "fixture-code");
+        assert!(attempt.finish(&response).is_err());
+
+        let (attempt, _) = start(true, true).unwrap();
+        response.set_query(None);
+        response
+            .query_pairs_mut()
+            .append_pair("state", &"a".repeat(32))
+            .append_pair("code", "fixture-code");
+        assert_eq!(
+            attempt.finish(&response).unwrap().as_deref(),
+            Some("fixture-code")
+        );
+    }
+}
