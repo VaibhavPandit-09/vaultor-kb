@@ -42,6 +42,144 @@ impl FullDriveGrant {
     }
 }
 
+/// Setup browses folder metadata only. Markdown reads begin after choosing a location.
+pub struct DriveFolderPicker<T> {
+    transport: T,
+    grant: FullDriveGrant,
+    account: String,
+    root: String,
+    choices: HashSet<String>,
+    continuation: Option<(String, String)>,
+    page_tokens: HashSet<String>,
+}
+
+impl<T: DriveGet> DriveFolderPicker<T> {
+    pub fn open(mut transport: T, grant: FullDriveGrant) -> Result<Self, FolderError> {
+        let account = drive_account(&mut transport)?;
+        let meta = json_get(
+            &mut transport,
+            &api("files/root?fields=id,mimeType,trashed,driveId"),
+        )?;
+        let root = meta["id"]
+            .as_str()
+            .filter(|id| drive_id(id))
+            .ok_or(FolderError::InvalidLocation)?;
+        if meta["mimeType"].as_str() != Some(FOLDER)
+            || meta["trashed"].as_bool() != Some(false)
+            || !meta["driveId"].is_null()
+        {
+            return Err(FolderError::InvalidLocation);
+        }
+        Ok(Self {
+            transport,
+            grant,
+            account,
+            root: root.to_owned(),
+            choices: HashSet::from([root.to_owned()]),
+            continuation: None,
+            page_tokens: HashSet::new(),
+        })
+    }
+
+    pub fn root_id(&self) -> &str {
+        &self.root
+    }
+
+    /// A continuation is kept in the native session and can resume only the same folder.
+    pub fn folders(
+        &mut self,
+        parent: &str,
+        next: bool,
+    ) -> Result<(Vec<FolderEntry>, bool), FolderError> {
+        if !self.choices.contains(parent) {
+            return Err(FolderError::InvalidLocation);
+        }
+        let mut url = api("files");
+        url.query_pairs_mut()
+            .append_pair(
+                "q",
+                &format!("'{parent}' in parents and mimeType = '{FOLDER}' and trashed = false"),
+            )
+            .append_pair("pageSize", "100")
+            .append_pair(
+                "fields",
+                "nextPageToken,incompleteSearch,files(id,name,parents,mimeType,driveId,trashed)",
+            );
+        if next {
+            if self.page_tokens.len() >= 128 {
+                return Err(FolderError::IncompleteListing);
+            }
+            let (_, previous) = self
+                .continuation
+                .as_ref()
+                .filter(|(id, _)| id == parent)
+                .ok_or(FolderError::InvalidLocation)?;
+            url.query_pairs_mut().append_pair("pageToken", previous);
+        }
+        let response = json_get(&mut self.transport, &url)?;
+        let rows = response["files"]
+            .as_array()
+            .ok_or(FolderError::InvalidResponse)?;
+        if rows.iter().any(|row| {
+            row["mimeType"].as_str() != Some(FOLDER)
+                || !row["id"].as_str().is_some_and(drive_id)
+                || !row["driveId"].is_null()
+                || row["trashed"].as_bool() != Some(false)
+        }) {
+            return Err(FolderError::InvalidResponse);
+        }
+        let scope = LibraryLocation {
+            provider: StorageProvider::GoogleDrive,
+            account_id: self.account.clone(),
+            drive_id: self.account.clone(),
+            folder_id: parent.to_owned(),
+            name: String::new(),
+        };
+        let entries = decode_children(&scope, &response)?.entries;
+        let following = match &response["nextPageToken"] {
+            Value::Null => None,
+            Value::String(token)
+                if !token.is_empty()
+                    && token.len() <= 4096
+                    && !token.chars().any(char::is_control)
+                    && (!next || !self.page_tokens.contains(token)) =>
+            {
+                Some((parent.to_owned(), token.clone()))
+            }
+            _ => return Err(FolderError::InvalidResponse),
+        };
+        if self.choices.len().saturating_add(entries.len()) > 10_000 {
+            return Err(FolderError::IncompleteListing);
+        }
+        self.choices
+            .extend(entries.iter().map(|row| row.id.clone()));
+        if !next {
+            self.page_tokens.clear();
+        }
+        if let Some((_, token)) = &following {
+            self.page_tokens.insert(token.clone());
+        }
+        self.continuation = following;
+        Ok((entries, self.continuation.is_some()))
+    }
+
+    pub fn select(self, folder_id: &str) -> Result<DriveFolder<T>, FolderError> {
+        if !self.choices.contains(folder_id) {
+            return Err(FolderError::InvalidLocation);
+        }
+        DriveFolder::open(self.transport, self.grant, folder_id, Some(&self.account))
+    }
+}
+
+fn drive_account(transport: &mut impl DriveGet) -> Result<String, FolderError> {
+    let account = json_get(transport, &api("about?fields=user(permissionId)"))?;
+    account["user"]["permissionId"]
+        .as_str()
+        .filter(|id| drive_id(id))
+        .map(str::to_owned)
+        .ok_or(FolderError::InvalidResponse)
+}
+
 pub struct DriveFolder<T> {
     transport: T,
     root: LibraryLocation,
@@ -57,10 +195,7 @@ impl<T: DriveGet> DriveFolder<T> {
         folder_id: &str,
         expected_account: Option<&str>,
     ) -> Result<Self, FolderError> {
-        let account = json_get(&mut transport, &api("about?fields=user(permissionId)"))?;
-        let account = account["user"]["permissionId"]
-            .as_str()
-            .ok_or(FolderError::InvalidResponse)?;
+        let account = drive_account(&mut transport)?;
         if expected_account.is_some_and(|expected| expected != account) {
             return Err(FolderError::InvalidLocation);
         }
@@ -81,8 +216,8 @@ impl<T: DriveGet> DriveFolder<T> {
             .ok_or(FolderError::InvalidLocation)?;
         let root = LibraryLocation {
             provider: StorageProvider::GoogleDrive,
-            account_id: account.into(),
-            drive_id: account.into(),
+            account_id: account.clone(),
+            drive_id: account,
             folder_id: folder_id.into(),
             name: name.into(),
         };
@@ -234,14 +369,17 @@ fn api(path: &str) -> Url {
     Url::parse(&format!("{API}/{path}")).expect("validated Drive API path")
 }
 
-fn item(id: &str, fields: &str) -> Result<Url, FolderError> {
-    if id.is_empty()
-        || id.len() > 255
-        || id == "root"
-        || !id
+fn drive_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 255
+        && id != "root"
+        && id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    {
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn item(id: &str, fields: &str) -> Result<Url, FolderError> {
+    if !drive_id(id) {
         return Err(FolderError::InvalidLocation);
     }
     let mut url = api(&format!("files/{id}"));
@@ -318,6 +456,55 @@ mod tests {
             };
             serde_json::to_vec(&value).map_err(|_| FolderError::InvalidResponse)
         }
+    }
+
+    struct PickerWire;
+
+    impl DriveGet for PickerWire {
+        fn get(&mut self, url: &Url, _: usize) -> Result<Vec<u8>, FolderError> {
+            let row = |id: &str| json!({"id":id,"name":"Folder","parents":["my-root"],"mimeType":FOLDER,"trashed":false});
+            let body = match url.path() {
+                "/drive/v3/about" => json!({"user":{"permissionId":"signed-in"}}),
+                "/drive/v3/files/root" => row("my-root"),
+                "/drive/v3/files/second" => row("second"),
+                "/drive/v3/files" if url.query_pairs().any(|(key, value)| key == "q" && value == format!("'my-root' in parents and mimeType = '{FOLDER}' and trashed = false")) => {
+                    if url.query_pairs().any(|(key, value)| key == "pageToken" && value == "fixture-page") {
+                        json!({"files":[row("second")]})
+                    } else {
+                        json!({"files":[row("first")], "nextPageToken":"fixture-page"})
+                    }
+                }
+                _ => panic!("unexpected selector request: {}", url.path()),
+            };
+            Ok(serde_json::to_vec(&body).unwrap())
+        }
+    }
+
+    #[test]
+    fn folder_picker_lists_metadata_with_native_paging_then_pins_the_chosen_identity() {
+        let start = || {
+            DriveFolderPicker::open(
+                PickerWire,
+                FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true).unwrap(),
+            )
+            .unwrap()
+        };
+        let mut picker = start();
+        assert_eq!(picker.root_id(), "my-root");
+        assert!(picker.folders("my-root", true).is_err());
+        assert!(picker.folders("unseen", false).is_err());
+        let (first, more) = picker.folders("my-root", false).unwrap();
+        assert_eq!(first[0].id, "first");
+        assert!(more);
+        assert!(picker.folders("first", true).is_err());
+        let (second, more) = picker.folders("my-root", true).unwrap();
+        assert_eq!(second[0].id, "second");
+        assert!(!more);
+        assert!(start().select("second").is_err());
+        assert_eq!(
+            picker.select("second").unwrap().root().account_id,
+            "signed-in"
+        );
     }
 
     #[test]
