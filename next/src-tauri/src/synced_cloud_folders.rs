@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use url::Url;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StorageProvider {
     Github,
@@ -21,6 +21,27 @@ pub struct LibraryLocation {
     pub drive_id: String,
     pub folder_id: String,
     pub name: String,
+}
+
+/// Scope for a native cache or outbox. Renaming a folder does not move its edits.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryScope<'a> {
+    pub provider: StorageProvider,
+    pub account_id: &'a str,
+    pub drive_id: &'a str,
+    pub folder_id: &'a str,
+}
+
+impl LibraryLocation {
+    pub fn scope(&self) -> LibraryScope<'_> {
+        LibraryScope {
+            provider: self.provider,
+            account_id: &self.account_id,
+            drive_id: &self.drive_id,
+            folder_id: &self.folder_id,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -279,6 +300,19 @@ mod tests {
 
     fn location(provider: StorageProvider) -> LibraryLocation {
         LibraryLocation {provider, account_id:"user1".into(), drive_id:"drive1".into(), folder_id:"root1".into(), name:"Notes".into()}
+    }
+
+    #[test]
+    fn scope_ignores_display_rename_but_retains_provider_drive_and_account() {
+        let original = location(StorageProvider::OneDrive);
+        let renamed = LibraryLocation { name: "Journal".into(), ..original.clone() };
+        assert_eq!(renamed.scope(), original.scope());
+        assert_ne!(LibraryLocation { account_id: "other".into(), ..original.clone() }.scope(), original.scope());
+        assert_ne!(LibraryLocation { drive_id: "other".into(), ..original.clone() }.scope(), original.scope());
+        assert_ne!(LibraryLocation { folder_id: "other".into(), ..original.clone() }.scope(), original.scope());
+        assert_ne!(LibraryLocation { provider: StorageProvider::GoogleDrive, ..original.clone() }.scope(), original.scope());
+        assert_eq!(serde_json::to_value(original.scope()).unwrap(),
+            json!({"provider":"oneDrive","accountId":"user1","driveId":"drive1","folderId":"root1"}));
     }
 
     #[test]

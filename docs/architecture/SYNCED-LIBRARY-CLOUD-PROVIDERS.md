@@ -1,6 +1,6 @@
 # Drive and OneDrive for Synced Library
 
-Synced Library has one setup, folder view, editor, offline search and conflict workflow. Provider differences stay in sign-in, choosing storage and Connection settings. Persist scope by provider, account, drive and folder identifiers. Display names and paths never identify the authorization or pending edit queue.
+Synced Library has one setup, folder view, editor, offline search and conflict workflow. Provider differences stay in sign-in, choosing storage and Connection settings. Persist the shared `LibraryScope` by provider, account, drive and folder identifiers. Its serialized fields are `provider`, `accountId`, `driveId` and `folderId`. Android and Windows keep the display name separate so a rename cannot redirect pending edits.
 
 ## Initial adapter checkpoint
 
