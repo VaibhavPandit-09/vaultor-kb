@@ -19,6 +19,7 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
     private val deletedReview = AtomicBoolean()
 
     private val granted = AtomicBoolean()
+    private val prepared = AtomicBoolean()
 
     override fun grantSelectedAccess() { granted.set(true) }
     override fun removeWriteAccess(enabled: Boolean) { writeRemoved.set(enabled) }
@@ -37,14 +38,29 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
             "github.com" -> oauth(request)
             "api.github.com" -> when (url.encodedPath) {
                 "/graphql" -> graph(request)
+                "/repos/fixture-owner/empty-library/contents/Welcome.md" -> {
+                    check(granted.get() && !writeRemoved.get())
+                    check(request.method == "PUT" && request.body?.isOneShot() == true && request.url.query == null)
+                    check(request.header("Authorization") == "Bearer ghu_setup_rotated")
+                    check(request.header("X-GitHub-Api-Version") == "2026-03-10")
+                    val body = JSONObject(read(request))
+                    check(body.keys().asSequence().toSet() == setOf("message", "content"))
+                    check(String(android.util.Base64.decode(body.getString("content"), android.util.Base64.DEFAULT))
+                        .startsWith("# Welcome to your Synced Library"))
+                    check(prepared.compareAndSet(false, true))
+                    return response(request, 201, "{}")
+                }
                 else -> rest(request)
             }
             else -> error("Unexpected fixture host")
         }
-        return Response.Builder()
-            .request(request).protocol(Protocol.HTTP_1_1).code(200).message("Fixture response")
-            .body(reply.toResponseBody("application/json".toMediaType())).build()
+        return response(request, 200, reply)
     }
+
+    private fun response(request: Request, status: Int, reply: String) =
+        Response.Builder()
+            .request(request).protocol(Protocol.HTTP_1_1).code(status).message("Fixture response")
+            .body(reply.toResponseBody("application/json".toMediaType())).build()
 
     private fun read(request: Request): String =
         Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8()
@@ -101,8 +117,9 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
                 val rows = if (page == "1") listOf(
                     repo(104, "private-notes", "R_vaultor_disposable_notes", "private", !writeRemoved.get()),
                 ) + (110..113).map { repo(it, "read-only-$it", "R_read_$it", "private", false) }
-                else listOf(repo(105, "public-notes", "R_vaultor_public_notes", "public", true))
-                """{"total_count":6,"repositories":[${rows.joinToString(",")}]}"""
+                else listOf(repo(105, "public-notes", "R_vaultor_public_notes", "public", true),
+                    repo(106, "empty-library", "R_vaultor_empty_library", "private", !writeRemoved.get()))
+                """{"total_count":7,"repositories":[${rows.joinToString(",")}]}"""
             }
             else -> error("Unexpected GitHub fixture REST path")
         }
@@ -114,11 +131,16 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
         val payload = JSONObject(read(request))
         val variables = payload.getJSONObject("variables")
         val node = variables.getString("repo")
-        check(node in setOf("R_vaultor_disposable_notes", "R_vaultor_public_notes"))
+        check(node in setOf("R_vaultor_disposable_notes", "R_vaultor_public_notes", "R_vaultor_empty_library"))
         val visibility = if (node == "R_vaultor_public_notes") "PUBLIC" else "PRIVATE"
         val identity = """"id":"$node","visibility":"$visibility","viewerPermission":"WRITE""""
         return when {
             payload.getString("query").startsWith("query SyncedSetup") -> {
+                if (node == "R_vaultor_empty_library") {
+                    val default = if (prepared.get()) """{"name":"main"}""" else "null"
+                    val branches = if (prepared.get()) """{"name":"main","prefix":"refs/heads/"}""" else ""
+                    return """{"data":{"viewer":{"login":"fixture-account"},"node":{$identity,"nameWithOwner":"fixture-owner/empty-library","defaultBranchRef":$default,"refs":{"nodes":[$branches],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}"""
+                }
                 val first = variables.isNull("after")
                 check(first || variables.getString("after") == "fixture-page-two")
                 val branch = if (first) "main" else "review"

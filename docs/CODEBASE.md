@@ -531,6 +531,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-18 — Prepare empty private Synced Libraries in Vaultor
+
+The native setup service revalidates the selected private repository grant and checks repository identity and available locations. An explicit Prepare library action creates Welcome.md with GitHub’s create-only Contents endpoint, then re-reads the location list, including after a lost response. Existing locations are returned without writing, and public, renamed or out-of-grant repositories are rejected. GitHub still hosts creation and consent. Eleven controlled Rust provider tests verified initialization, lost-response reconciliation, access and existing synchronization boundaries.
+
+
 ### 2026-12-07 — Keep background refresh attached to its workspace
 
 A completed workspace switch invalidates pending background snapshots before they update workspace metadata, recovery lists or sources. The renderer example delays a hosted-change refresh, switches workspaces and verifies that only the current workspace can update the Library. Help, catalogue and storage are unchanged.

@@ -62,6 +62,24 @@ internal class GitHubSetupHttps(
         }
     }
 
+    fun createStarterNote(owner: String, name: String, body: ByteArray, access: ByteArray): ByteArray? {
+        try {
+            if (!networkAvailable() || !isAccessToken(access) || !owner.matches(OWNER) ||
+                !name.matches(REPOSITORY) || name == "." || name == ".." || body.size !in 1..512) return null
+            val url = REPOSITORIES_URL.newBuilder().addPathSegment(owner).addPathSegment(name)
+                .addPathSegment("contents").addPathSegment("Welcome.md").build()
+            return calls.execute(Request.Builder().url(url)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Vaultor-Android")
+                .header("Authorization", "Bearer ${access.decodeToString()}")
+                .header("X-GitHub-Api-Version", "2026-03-10")
+                .put(GitHubHttpsCall.oneShot(body, JSON)).build(), 4096)
+        } finally {
+            access.fill(0)
+            body.fill(0)
+        }
+    }
+
     fun graph(json: ByteArray, access: ByteArray, maximum: Int): ByteArray? =
         try {
             if (networkAvailable() && isAccessToken(access)) GitHubGraphqlHttps.post(calls, access.decodeToString(), json, maximum)
@@ -84,6 +102,10 @@ internal class GitHubSetupHttps(
         private val PAGE = Regex("page=([1-9]|1[0-9]|20)&per_page=5")
         private val INSTALLATION_ID = Regex("[1-9][0-9]{0,19}")
         private val ACCESS_TOKEN = Regex("ghu_[A-Za-z0-9_]{1,512}")
+        private val REPOSITORIES_URL = "https://api.github.com/repos".toHttpUrl()
+        private val OWNER = Regex("[A-Za-z0-9-]{1,255}")
+        private val REPOSITORY = Regex("[A-Za-z0-9_.-]{1,255}")
+        private val JSON = "application/json".toMediaType()
         private val FORM = "application/x-www-form-urlencoded".toMediaType()
 
         private fun isAccessToken(access: ByteArray?): Boolean =

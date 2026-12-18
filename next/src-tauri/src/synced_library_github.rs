@@ -40,6 +40,10 @@ const COMMIT: &str = r#"mutation SyncedWrite($input: CreateCommitOnBranchInput!)
     }
 }"#;
 
+/// A first editable note for a newly initialized library.
+pub const STARTER_NOTE_REQUEST: &str =
+    r#"{"message":"Prepare Vaultor Synced Library","content":"IyBXZWxjb21lIHRvIHlvdXIgU3luY2VkIExpYnJhcnkKCkVkaXQgdGhpcyBub3RlIG9uIGFueSBjb25uZWN0ZWQgZGV2aWNlLiBTYXZlIGNoYW5nZXMgb24geW91ciBkZXZpY2UsIHRoZW4gY2hvb3NlIFN5bmMgbm93IHRvIHNlbmQgdGhlbSB0byB5b3VyIGxpYnJhcnkuCg=="}"#;
+
 const DIRECTORY: u32 = 0o040000;
 const PLAIN_FILE: u32 = 0o100644;
 const MAX_RESPONSE: usize = 1024 * 1024;
@@ -67,6 +71,11 @@ pub enum Error {
 /// https://api.github.com/graphql, without redirects, replay or logging of request bodies.
 pub trait GraphqlHttp {
     fn post(&mut self, json: &[u8], max_response: usize) -> Result<HttpResponse, HttpError>;
+
+    /// One create-only Contents request for the fixed starter note.
+    fn create_starter_note(&mut self, _owner: &str, _name: &str) -> Result<u16, HttpError> {
+        Err(HttpError::Interrupted)
+    }
 }
 
 pub struct HttpResponse {
@@ -204,16 +213,51 @@ impl<T: GraphqlHttp> Github<T> {
 
     /// Use only inside the native authorization callback. No writes or outbox changes.
     pub fn setup(http: T, repository_id: String) -> Result<SetupCatalog, Error> {
+        Self::new(http, repository_id, "main".into())?.read_catalog()
+    }
+
+    /// Requires the caller to have revalidated the exact selected private repository grant.
+    /// Re-read after an uncertain response so a retry never writes a second starter note.
+    pub fn prepare_empty_library(http: T, repository_id: String, name: &str) -> Result<SetupCatalog, Error> {
+        let (owner, repo) = name.split_once('/').filter(|(owner, repo)| {
+            !owner.is_empty() && owner.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                && !repo.is_empty() && *repo != "." && *repo != ".."
+                && repo.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+        }).ok_or(Error::WrongScope)?;
         let mut provider = Self::new(http, repository_id, "main".into())?;
+        let before = provider.read_private_catalog(name)?;
+        if !before.branches.is_empty() {
+            return Ok(before);
+        }
+        let result = provider.http.create_starter_note(owner, repo);
+        let after = provider.read_private_catalog(name)?;
+        if !after.branches.is_empty() {
+            return Ok(after);
+        }
+        match result {
+            Ok(401 | 403 | 404) => Err(Error::AccessDenied),
+            _ => Err(Error::Unavailable),
+        }
+    }
+
+    fn read_private_catalog(&mut self, name: &str) -> Result<SetupCatalog, Error> {
+        let catalog = self.read_catalog()?;
+        if catalog.repository != name || catalog.visibility != "PRIVATE" {
+            return Err(Error::WrongScope);
+        }
+        Ok(catalog)
+    }
+
+    fn read_catalog(&mut self) -> Result<SetupCatalog, Error> {
         let mut after: Option<String> = None;
         let mut cursors = HashSet::new();
         let mut branches = Vec::new();
         let mut seen = HashSet::new();
         let mut identity = None;
         for _ in 0..10 {
-            let data = provider.query(SETUP, json!({"repo":provider.repository_id, "after":after}))?;
+            let data = self.query(SETUP, json!({"repo":self.repository_id, "after":after}))?;
             let repo = &data["node"];
-            provider.verify_repository(repo)?;
+            self.verify_repository(repo)?;
             let account = label(&data["viewer"]["login"])?;
             let repository = label(&repo["nameWithOwner"])?;
             let visibility = label(&repo["visibility"])?;
@@ -691,6 +735,19 @@ mod windows_http {
     }
 
     impl GraphqlHttp for WindowsGithubHttp {
+        fn create_starter_note(&mut self, owner: &str, name: &str) -> Result<u16, HttpError> {
+            self.client
+                .put(format!("https://api.github.com/repos/{owner}/{name}/contents/Welcome.md"))
+                .header(header::AUTHORIZATION, self.authorization.clone())
+                .header(header::ACCEPT, "application/vnd.github+json")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("X-GitHub-Api-Version", "2026-03-10")
+                .body(super::STARTER_NOTE_REQUEST)
+                .send()
+                .map(|response| response.status().as_u16())
+                .map_err(|_| HttpError::Interrupted)
+        }
+
         fn post(&mut self, json: &[u8], max_response: usize) -> Result<HttpResponse, HttpError> {
             let response = self
                 .client
