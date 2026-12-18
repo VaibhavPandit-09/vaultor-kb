@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -38,42 +37,42 @@ class CloudLibraryFixtureTest {
         assumeTrue(BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE)
         ActivityScenario.launch(MainActivity::class.java).use {
             openSetup()
-            click("Connect test account")
-            click("Cancel test sign-in")
-            waitFor("Sign-in cancelled.")
-            click("Connect test account")
-            click("Approve test account")
+            clickInCloudLibrary("Connect test account")
+            clickInCloudLibrary("Cancel test sign-in")
+            showCloudLabel("Sign-in cancelled.")
+            clickInCloudLibrary("Connect test account")
+            clickInCloudLibrary("Approve test account")
             assertReadableLabel("Apps/Vaultor")
             capture("destination")
             compose.onNodeWithText("Back to Library").performTouchInput { click() }
             openSetup()
-            click("Open library")
-            click("Journal/")
-            click("From another tool.md")
-            waitFor("Available offline")
+            clickInCloudLibrary("Open library")
+            clickInCloudLibrary("Journal/")
+            clickInCloudLibrary("From another tool.md")
+            showCloudLabel("Available offline")
             assertReadableLabel("Journal/From another tool.md")
             compose.onNodeWithTag("cloud-markdown").assert(hasText("An external tool wrote this Markdown file.", substring = true))
             capture("external-file")
             compose.onNodeWithTag("cloud-markdown").performTextReplacement("# Saved in the Android fixture")
-            click("Save locally")
-            waitFor("Saved locally. Changes waiting to sync.")
-            click("Back to files")
-            click("Work offline")
+            clickInCloudLibrary("Save locally")
+            showCloudLabel("Saved locally. Changes waiting to sync.")
+            clickInCloudLibrary("Back to files")
+            clickInCloudLibrary("Work offline")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
             openSetup()
-            click("Open saved library")
-            click("Reconnect test account")
-            click("Return with a different account")
-            waitFor("This is a different account. Connect the original account to refresh this library.")
+            clickInCloudLibrary("Open saved library")
+            clickInCloudLibrary("Reconnect test account")
+            clickInCloudLibrary("Return with a different account")
+            showCloudLabel("This is a different account. Connect the original account to refresh this library.")
             compose.onNodeWithTag("cloud-search").performTextReplacement("Saved in the Android fixture")
-            click("Search")
+            clickInCloudLibrary("Search")
             val searchHit = "Journal/From another tool.md"
             clickInCloudLibrary(searchHit)
-            waitFor("Saved locally. Changes waiting to sync.")
+            showCloudLabel("Saved locally. Changes waiting to sync.")
             compose.onNodeWithTag("cloud-markdown").assert(hasText("# Saved in the Android fixture"))
             capture("offline-restored")
-            click("Back to files")
+            clickInCloudLibrary("Back to files")
             clickInCloudLibrary("Reconnect test account")
             clickInCloudLibrary("Approve test account")
             showCloudLabel("Test account connected")
@@ -89,14 +88,10 @@ class CloudLibraryFixtureTest {
         compose.onNodeWithContentDescription("Library options").performClick()
         waitFor("Synced Library")
         compose.onNodeWithText("Synced Library").performClick()
-        click("OneDrive")
-        click("Continue")
+        clickInCloudLibrary("OneDrive")
+        clickInCloudLibrary("Continue")
     }
 
-    private fun click(label: String) {
-        waitFor(label)
-        compose.onNodeWithText(label).performScrollTo().performClick()
-    }
 
     private fun clickInCloudLibrary(label: String) {
         showCloudLabel(label)
