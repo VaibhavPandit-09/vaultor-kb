@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.vaultor.next.nativebridge.VaultorRust
+import com.vaultor.next.ui.theme.LocalVaultorColors
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,14 @@ import org.json.JSONObject
 
 @Composable
 internal fun CloudLibraryFixtureScreen(lease: Long, onBack: () -> Unit, openGitHub: () -> Unit) {
+    val colors = LocalVaultorColors.current
+    Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
+        CloudLibraryFixtureContent(lease, onBack, openGitHub)
+    }
+}
+
+@Composable
+private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitHub: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val database = remember(context) { File(context.filesDir, "cloud-provider-fixture.sqlite").absolutePath }
