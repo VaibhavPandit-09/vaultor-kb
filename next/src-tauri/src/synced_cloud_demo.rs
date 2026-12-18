@@ -354,3 +354,43 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod native_browse_tests {
+    use super::*;
+    use crate::synced_onedrive_browse::{personal_root, Browse};
+
+    #[test]
+    fn cached_real_reader_path_reopens_without_requests_and_refuses_a_different_root() {
+        let directory = tempfile::tempdir().unwrap();
+        let db = directory.path().join("browse.sqlite");
+        let root = personal_root("demo-drive".into(), "apps-vaultor".into()).unwrap();
+        let mut session = Session::offline(db.clone(), "workspace".into(), root.clone());
+        let other = personal_root("other-drive".into(), "other-root".into()).unwrap();
+        let wrong = PersonalOneDrive::open(DemoGraph { changed_revision:false, downloaded:false }, DEMO_ACCOUNT).unwrap();
+        assert!(session.execute_with_provider(Request::OpenLibrary, &other, wrong).is_err());
+        let mut browse = Browse::new(db.clone(), "workspace".into(), root.clone());
+        let open = browse.execute(Request::OpenLibrary, || Ok(DemoGraph { changed_revision:false, downloaded:false })).unwrap();
+        assert!(serde_json::to_value(open).unwrap()["paths"].as_array().unwrap().len() > 1);
+        let old = browse.execute(Request::Open { path:"Journal/From another tool.md".into() },
+            || panic!("Opening cached content must not request a token")).unwrap();
+        let id = serde_json::from_value(serde_json::to_value(old).unwrap()["file"]["editor"].clone()).unwrap();
+        browse.execute(Request::Save { editor:id, markdown:"# Kept locally".into() },
+            || panic!("Local save must not request a token")).unwrap();
+        drop(browse);
+
+        let mut browse = Browse::<DemoGraph>::new(db, "workspace".into(), root);
+        browse.execute(Request::OpenLibrary, || panic!("Cached reopen must not request a token")).unwrap();
+        let reopened = browse.execute(Request::Open { path:"Journal/From another tool.md".into() },
+            || panic!("Cached open must not request a token")).unwrap();
+        let note = serde_json::to_value(reopened).unwrap();
+        assert_eq!(note["file"]["markdown"], "# Kept locally");
+        assert_eq!(note["file"]["pending"], true);
+        assert_eq!(note["online"], false);
+        browse.execute(Request::CloseFile, || panic!("Close must not request a token")).unwrap();
+        assert!(browse.execute(Request::Refresh, || Err("Reconnect")).is_err());
+        let file = browse.execute(Request::Open { path:"Journal/From another tool.md".into() },
+            || panic!("Failed refresh must not break a cached note")).unwrap();
+        assert_eq!(serde_json::to_value(file).unwrap()["file"]["markdown"], "# Kept locally");
+    }
+}

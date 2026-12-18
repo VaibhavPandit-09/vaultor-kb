@@ -20,7 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.vaultor.next.BuildConfig
+import com.vaultor.next.nativebridge.VaultorRust
+import com.vaultor.next.ui.screens.CloudLibraryFixtureScreen
 import java.util.UUID
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -31,13 +37,38 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
             UUID.fromString(BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT) to
                 UUID.fromString(intent.getStringExtra("workspace"))
         }.getOrNull()
-        if (!BuildConfig.DEBUG || !BuildConfig.CLOUD_NATIVE_AUTH || ids == null) {
+        val lease = intent.getLongExtra("lease", 0L)
+        if (!BuildConfig.DEBUG || !BuildConfig.CLOUD_NATIVE_AUTH || ids == null || lease == 0L) {
             finish()
             return
         }
         var status by mutableStateOf("Ready for disposable Microsoft sign-in.")
         var busy by mutableStateOf(false)
         var auth: OneDriveNativeAuth? = null
+        var showFiles by mutableStateOf(false)
+        val database = File(noBackupFilesDir, "onedrive-native-qualification.sqlite").absolutePath
+
+        suspend fun requestFiles(request: String): JSONObject {
+            val active = auth ?: OneDriveNativeAuth.open(applicationContext, ids.first, ids.second)
+                .also { auth = it }
+            val root = active.boundRoot() ?: error("Connect a disposable OneDrive account first.")
+            suspend fun browse(binding: OneDriveRoot, requestJson: String, wire: OneDriveReadTransport? = null): JSONObject =
+                withContext(Dispatchers.IO) {
+                    val response = VaultorRust.nativeOneDriveBrowse(lease, database, binding.drive, binding.root, requestJson, wire)
+                    VaultorRust.unwrapOk(response).getJSONObject("ok")
+                }
+            val needsRead = when (JSONObject(request).getString("op")) {
+                "refresh" -> true
+                "openLibrary" -> !browse(root, """{"op":"status"}""").getBoolean("hasSavedFiles")
+                else -> false
+            }
+            if (!needsRead) return browse(root, request)
+            return try {
+                active.readOnline { verified, wire -> browse(verified, request, wire) }
+            } catch (_: OneDriveAuthFailure) {
+                error("Reconnect to refresh. Saved files remain on this device.")
+            }
+        }
         fun run(action: suspend (OneDriveNativeAuth) -> OneDriveAuthStatus) {
             if (busy) return
             busy = true
@@ -64,7 +95,10 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showFiles) {
+                        CloudLibraryFixtureScreen(lease, ids.second.toString(), onBack = { showFiles = false },
+                            openGitHub = {}, nativeReader = ::requestFiles)
+                    } else Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("OneDrive qualification", style = MaterialTheme.typography.titleLarge)
                         Text(status)
                         Button(enabled = !busy, onClick = { run { it.connect(this@OneDriveQualificationActivity, false) } }) {
@@ -74,6 +108,7 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                             Text("Request consent again")
                         }
                         TextButton(enabled = !busy, onClick = { run { it.refresh() } }) { Text("Refresh native grant") }
+                        TextButton(enabled = !busy, onClick = { showFiles = true }) { Text("Browse OneDrive files") }
                         TextButton(onClick = { finish() }) { Text("Back to library") }
                     }
                 }

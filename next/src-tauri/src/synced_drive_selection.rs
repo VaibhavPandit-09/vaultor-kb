@@ -136,7 +136,7 @@ fn valid_file_id(value: &str) -> bool {
 }
 
 pub trait DriveGet {
-    /// Native transport attaches the current drive.file grant only to this API origin.
+    /// Native transport attaches the explicitly verified Drive grant only to this API origin.
     /// Redirects must be disabled and the response read must respect the limit.
     fn get(&mut self, url: &Url, limit: usize) -> Result<Vec<u8>, FolderError>;
 }

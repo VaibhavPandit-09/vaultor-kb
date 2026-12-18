@@ -84,7 +84,7 @@ pub fn first_children_url(location: &LibraryLocation) -> Result<Url, FolderError
             url.query_pairs_mut()
                 .append_pair("q", &format!("'{}' in parents and trashed = false", location.folder_id))
                 .append_pair("pageSize", "100")
-                .append_pair("fields", "nextPageToken,incompleteSearch,files(id,name,parents,mimeType,headRevisionId)");
+                .append_pair("fields", "nextPageToken,incompleteSearch,files(id,name,parents,mimeType,headRevisionId,driveId,trashed)");
             Ok(url)
         }
         StorageProvider::OneDrive if identifier(&location.drive_id) => {
@@ -129,7 +129,7 @@ pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<F
                 .and_then(Value::as_str) != Some(location.folder_id.as_str()) {
                 return Err(FolderError::InvalidResponse);
             }
-            if kind == "application/vnd.google-apps.shortcut" { continue; }
+            if kind.starts_with("application/vnd.google-apps.") && kind != "application/vnd.google-apps.folder" { continue; }
             (kind == "application/vnd.google-apps.folder", &row["headRevisionId"])
         } else {
             if row["parentReference"]["id"].as_str() != Some(location.folder_id.as_str()) ||

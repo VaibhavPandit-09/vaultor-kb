@@ -32,8 +32,8 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
   }
   if (!cloudPreview || (confirmed && provider === 'github')) return <SyncedLibraryFixture {...props}/>;
   if (confirmed && provider === 'oneDrive') {
-    return <CloudLibrary close={props.close} onBlockingChange={props.onBlockingChange}
-      request={(request: CloudRequest) => invoke('cloud_provider_fixture',{workspace:props.workspace,request})}/>;
+    return <CloudLibrary nativeReader={nativeAvailable} close={props.close} onBlockingChange={props.onBlockingChange}
+      request={(request: CloudRequest) => invoke(nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request})}/>;
   }
   return <AppModal open title="Synced Library" description="Choose where this library is stored." onClose={() => {
     if (nativeBusy === 'connect') void nativeAction('cancel');
@@ -42,7 +42,7 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
     <div className="next-sync-setup-stack">
       <SyncedLibraryStoragePicker available={githubAvailable ? ['github','oneDrive'] : ['oneDrive']}
         selected={provider} choose={value => {if (value !== 'googleDrive') setProvider(value);}}/>
-      <p>OneDrive uses a disposable example in this build.</p>
+      <p>{nativeAvailable && provider === 'oneDrive' ? "OneDrive reading is available only in this disposable build. Changes stay on this device." : "OneDrive uses a disposable example in this build."}</p>
       {nativeAvailable && provider === 'oneDrive' && <div className="next-sync-setup-stack">
         <button type="button" className="library-button" disabled={!!nativeBusy}
           onClick={() => void nativeAction('connect')}>Verify native OneDrive sign-in</button>

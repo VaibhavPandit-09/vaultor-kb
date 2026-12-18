@@ -622,3 +622,6 @@ mod github_library;
 
 #[cfg(feature = "synced-library-fixture")]
 mod cloud_provider_fixture;
+
+#[cfg(feature = "synced-library-fixture")]
+mod onedrive_browse;

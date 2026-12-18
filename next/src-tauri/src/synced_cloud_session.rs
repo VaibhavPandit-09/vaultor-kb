@@ -68,7 +68,7 @@ pub struct Session<T> {
     db: PathBuf,
     workspace: String,
     root: LibraryLocation,
-    transport: T,
+    transport: Option<T>,
     opened: bool,
     editor: Option<(Uuid, String, EditorNote)>,
 }
@@ -79,10 +79,49 @@ impl<T: FolderTransport> Session<T> {
             db,
             workspace,
             root,
-            transport,
+            transport: Some(transport),
             opened: false,
             editor: None,
         }
+    }
+
+    /// Reopen the local cache from a previously verified native account binding.
+    pub fn offline(db: PathBuf, workspace: String, root: LibraryLocation) -> Self {
+        Self { db, workspace, root, transport: None, opened: false, editor: None }
+    }
+
+    pub fn location(&self) -> &LibraryLocation {
+        &self.root
+    }
+
+    pub fn needs_provider(&self, request: &Request) -> Result<bool, &'static str> {
+        match request {
+            Request::Refresh => Ok(self.opened && self.editor.is_none()),
+            Request::OpenLibrary => {
+                let mut db = Connection::open(&self.db).map_err(|_| "The offline library is unavailable.")?;
+                let library = synced_cloud_cache::open_local(&mut db, &self.workspace, &self.root)
+                    .map_err(cache_error)?;
+                Ok(library.snapshot_version().map_err(local_error)?.is_none())
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// The transport owns a short-lived access credential and is dropped after
+    /// this explicit network operation, including when refresh fails.
+    pub fn execute_with_provider(
+        &mut self,
+        request: Request,
+        location: &LibraryLocation,
+        transport: T,
+    ) -> Result<View, &'static str> {
+        if self.root.scope() != location.scope() {
+            return Err("This account does not match the saved library.");
+        }
+        self.transport = Some(transport);
+        let result = self.execute(request, true);
+        self.transport = None;
+        result
     }
 
     pub fn execute(&mut self, request: Request, online: bool) -> Result<View, &'static str> {
@@ -224,8 +263,9 @@ impl<T: FolderTransport> Session<T> {
         if self.editor.is_some() {
             return Err("Close the file before refreshing to keep its editing session intact.");
         }
-        synced_cloud_cache::refresh(db, &self.workspace, &self.root, &mut self.transport)
-            .map_err(cache_error)
+        let transport = self.transport.as_mut()
+            .ok_or("Connect before refreshing the online library.")?;
+        synced_cloud_cache::refresh(db, &self.workspace, &self.root, transport).map_err(cache_error)
     }
 }
 

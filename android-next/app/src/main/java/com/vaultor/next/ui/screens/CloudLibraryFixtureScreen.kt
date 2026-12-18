@@ -32,15 +32,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit) {
+internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)? = null) {
     val colors = LocalVaultorColors.current
     Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
-        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub)
+        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader)
     }
 }
 
 @Composable
-private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit) {
+private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)?) {
     val screenContext = LocalContext.current
     val context = screenContext.applicationContext
     val scope = rememberCoroutineScope()
@@ -62,7 +62,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         message = null
         scope.launch {
             try {
-                val response = withContext(Dispatchers.IO) {
+                val response = nativeReader?.invoke(request) ?: withContext(Dispatchers.IO) {
                     VaultorRust.unwrapOk(VaultorRust.nativeCloudProviderFixture(lease, database, request)).getJSONObject("ok")
                 }
                 view = response
@@ -84,6 +84,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         else onBack()
     }
 
+    LaunchedEffect(lease) { if (nativeReader != null) run("status") }
     BackHandler { back() }
 
     LazyColumn(
@@ -98,6 +99,16 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         }
         view?.takeIf { file == null }?.let { current ->
             item(key = "connection") {
+                if (nativeReader != null) {
+                    Text(current.getString("location"), style = MaterialTheme.typography.titleMedium)
+                    Text("OneDrive sync is unavailable. Local edits stay on this device.")
+                    if (!current.optBoolean("opened")) {
+                        Button(onClick = { run("openLibrary") }, enabled = !busy) {
+                            Text(if (current.optBoolean("hasSavedFiles")) "Open saved files" else "Download files")
+                        }
+                    }
+                    return@item
+                }
                 val pending = current.optString("pendingReturn").takeUnless { current.isNull("pendingReturn") }
                 val online = current.optBoolean("online")
                 val opened = current.optBoolean("opened")
@@ -132,14 +143,14 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             }
         }
         when {
-            view == null -> item(key = "choose-storage") {
+            view == null && nativeReader == null -> item(key = "choose-storage") {
                 SyncedLibraryStoragePicker(listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive), storage) { storage = it }
                 Text("OneDrive uses a disposable example in this build.")
                 if (BuildConfig.CLOUD_NATIVE_AUTH && BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()) {
                     TextButton(onClick = {
                         screenContext.startActivity(Intent().setClassName(
                             screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
-                        ).putExtra("workspace", workspaceId))
+                        ).putExtra("workspace", workspaceId).putExtra("lease", lease))
                     }) { Text("Verify native OneDrive sign-in") }
                 }
                 Button(onClick = { if (storage == SyncedStorage.GitHub) openGitHub() else run("status") },
@@ -151,7 +162,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 Text(when {
                     dirty -> "Unsaved changes"
                     file.optBoolean("protected") -> "Protected draft"
-                    file.optBoolean("pending") -> "Saved locally. Changes waiting to sync."
+                    file.optBoolean("pending") -> if (nativeReader == null) "Saved locally. Changes waiting to sync." else "Saved locally. OneDrive sync is unavailable."
                     else -> "Available offline"
                 })
                 OutlinedTextField(value = text, onValueChange = { text = it }, enabled = !busy,
@@ -182,7 +193,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                     TextButton(onClick = { run("search") { put("query", query) } }, enabled = !busy) { Text("Search") }
                     if (matches != null) TextButton(onClick = { query = ""; run("search") { put("query", "") } }, enabled = !busy) { Text("Clear search") }
                     TextButton(onClick = { query = ""; run("refresh") },
-                        enabled = !busy && view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true) {
+                        enabled = !busy && (nativeReader != null || (view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true))) {
                         Text("Refresh files")
                     }
                     if (matches == null && current.isNotEmpty()) {

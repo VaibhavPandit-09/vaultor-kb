@@ -91,6 +91,22 @@ internal class OneDriveNativeAuth(
         }
     }
 
+    suspend fun boundRoot(): OneDriveRoot? = lock.withLock {
+        read()?.let { OneDriveRoot(it.getString("drive"), it.getString("root")) }
+    }
+
+    suspend fun <T> readOnline(action: suspend (OneDriveRoot, OneDriveReadTransport) -> T): T = lock.withLock {
+        val previous = read() ?: throw OneDriveAuthFailure(OneDriveAuthStatus.RECONNECT)
+        val account = previous.getString("account")
+        val grant = try {
+            sdk.refresh(account).also { saveVerified(it, previous) }
+        } catch (failure: OneDriveAuthFailure) {
+            if (failure.status == OneDriveAuthStatus.RECONNECT) sdk.forget(account)
+            throw failure
+        }
+        action(OneDriveRoot(previous.getString("drive"), previous.getString("root")), OneDriveReadTransport(grant.bearer))
+    }
+
     private suspend fun read(): JSONObject? = withContext(Dispatchers.IO) {
         val plaintext = binding.readBytes() ?: return@withContext null
         try {

@@ -222,6 +222,60 @@ fn onedrive_native_available(app: tauri::AppHandle) -> bool {
 }
 
 #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+static ONEDRIVE_GRANT_OPERATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[tauri::command]
+async fn onedrive_native_library(
+    app: tauri::AppHandle,
+    workspace: String,
+    request: vaultor_next::synced_cloud_session::Request,
+    owner: tauri::State<'_, DesktopOwner>,
+) -> Result<vaultor_next::synced_onedrive_browse::BrowseView, String> {
+    use std::sync::{Mutex, OnceLock};
+    use vaultor_next::{
+        synced_onedrive::windows::Https,
+        synced_onedrive_auth::windows,
+        synced_onedrive_browse::{personal_root, Browse},
+    };
+    static BROWSER: OnceLock<Mutex<Option<(uuid::Uuid, Browse<Https>)>>> = OnceLock::new();
+    let client = onedrive_qualification_client(&app).ok_or("Native qualification is unavailable.")?;
+    let (identity, root) = owner.active_info();
+    let id = identity.ok_or("Open a workspace first.")?;
+    let path = root.as_ref().ok_or("Open a workspace first.")?;
+    if !path.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
+        return Err("The active workspace changed.".into());
+    }
+    let data = app.path().app_data_dir().map_err(|_| "The cache is unavailable.")?;
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let mut browser = BROWSER.get_or_init(|| Mutex::new(None)).lock()
+            .map_err(|_| "The library is unavailable.")?;
+        let _operation = ONEDRIVE_GRANT_OPERATION.try_lock()
+            .map_err(|_| "Finish the current OneDrive connection operation first.")?;
+        let mut auth = windows::session(client, id, &data).map_err(|_| "The saved account is unavailable.")?;
+        let account = auth.bound_account().map_err(|_| "The saved account is unavailable.")?
+            .ok_or("Connect a disposable OneDrive account first.")?;
+        let location = personal_root(account.drive.clone(), account.root.clone())?;
+        if browser.as_ref().is_none_or(|(known, browse)| *known != id || browse.location() != &location) {
+            std::fs::create_dir_all(&data).map_err(|_| "The cache is unavailable.")?;
+            *browser = Some((id, Browse::new(data.join("personal-onedrive-qualification.sqlite"),
+                id.to_string(), location)));
+        }
+        browser.as_mut().expect("browse initialized").1.execute(request, || {
+            let (verified, access) = auth.refresh().map_err(|_| "Reconnect to refresh. Saved files remain available.")?;
+            if verified != account {
+                return Err("Connect the original account to refresh this library.");
+            }
+            Https::new(&access).map_err(|_| "Could not open the online library.")
+        }).map_err(str::to_owned)
+    }).await.map_err(|_| "The library is unavailable.")?;
+    if owner.active_info() != (identity, root) {
+        return Err("The active workspace changed.".into());
+    }
+    result
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum OneDriveNativeAction {
@@ -273,6 +327,7 @@ async fn onedrive_native_auth(
             }
         }
         let _release = Release;
+        let _operation = ONEDRIVE_GRANT_OPERATION.try_lock().map_err(|_| Error::Unavailable)?;
         let mut auth = windows::session(client, id, &data)?;
         match action {
             OneDriveNativeAction::Connect => windows::authorize(&mut auth, || cancelled.load(Ordering::Acquire)),
@@ -1152,6 +1207,8 @@ fn main() {
             onedrive_native_available,
             #[cfg(all(windows, feature = "cloud-provider-qualification"))]
             onedrive_native_auth,
+            #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+            onedrive_native_library,
             synced_library_setup_available,
             #[cfg(windows)]
             synced_library_setup,

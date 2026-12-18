@@ -22,8 +22,9 @@ export type CloudRequest =
   | { op: 'open'; path: string }
   | { op: 'save'; editor: string; markdown: string };
 
-export default function CloudLibrary({ request, close, onBlockingChange }: {
+export default function CloudLibrary({ request, close, onBlockingChange, nativeReader = false }: {
   request: (request: CloudRequest) => Promise<View>;
+  nativeReader?: boolean;
   close: () => void;
   onBlockingChange: (blocked: boolean) => void;
 }) {
@@ -57,8 +58,8 @@ export default function CloudLibrary({ request, close, onBlockingChange }: {
     let active = true;
     initialRequest.current({op: 'status'}).then(initial => {
       if (active) setView(initial);
-    }).catch(() => {
-      if (active) setError('Connection status could not be loaded.');
+    }).catch(failure => {
+      if (active) setError(typeof failure === 'string' ? failure : 'Connection status could not be loaded.');
     });
     return () => { active = false; };
   }, []);
@@ -82,7 +83,14 @@ export default function CloudLibrary({ request, close, onBlockingChange }: {
         ? <button type="button" className="library-button" disabled={busy}
             onClick={() => void execute({op: 'status'})}>Retry connection status</button>
         : <p role="status">Checking connection…</p>)}
-      {view && !view.file && <section className="next-sync-setup-stack" aria-label="Connection">
+      {view && nativeReader && !view.file && <section className="next-sync-setup-stack" aria-label="Library location">
+        <h3>{view.location}</h3>
+        <p>OneDrive sync is unavailable. Local edits are kept on this device.</p>
+        {view.connectionNotice && <p role="status">{view.connectionNotice}</p>}
+        {!view.opened && <button type="button" className="library-button library-button-primary" disabled={busy}
+          onClick={() => void execute({op:'openLibrary'})}>{view.hasSavedFiles ? 'Open saved files' : 'Download files'}</button>}
+      </section>}
+      {view && !nativeReader && !view.file && <section className="next-sync-setup-stack" aria-label="Connection">
         {view.pendingReturn ? <>
           <h3>Test account approval</h3>
           <button type="button" className="library-button library-button-primary" disabled={busy}
@@ -114,7 +122,7 @@ export default function CloudLibrary({ request, close, onBlockingChange }: {
           <button type="submit" className="library-button" disabled={busy}>Search</button>
           <button type="button" className="library-button" disabled={busy}
             onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>
-          <button type="button" className="library-button" disabled={busy || !view.online || !!view.pendingReturn}
+          <button type="button" className="library-button" disabled={busy || (!nativeReader && (!view.online || !!view.pendingReturn))}
             onClick={() => {setQuery(''); void execute({op:'refresh'});}}>Refresh files</button>
         </form>
         <SyncedFiles paths={view.paths} matches={view.matches} root="" disabled={busy}
@@ -125,7 +133,7 @@ export default function CloudLibrary({ request, close, onBlockingChange }: {
           onClick={() => void execute({op:'closeFile'})}>Back to files</button>
         <h3>{view.file.path}</h3>
         <p role="status">{dirty ? 'Unsaved changes' : view.file.protected ? 'Protected draft' :
-          view.file.pending ? 'Saved locally. Changes waiting to sync.' : 'Available offline.'}</p>
+          view.file.pending ? (nativeReader ? 'Saved locally. OneDrive sync is unavailable.' : 'Saved locally. Changes waiting to sync.') : 'Available offline.'}</p>
         <textarea aria-label="Markdown" rows={8} value={text} readOnly={!view.file.editable}
           onChange={event => setText(event.target.value)} disabled={busy}/>
         <button type="button" className="library-button library-button-primary" disabled={busy || !dirty}

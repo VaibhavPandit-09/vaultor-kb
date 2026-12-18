@@ -227,6 +227,16 @@ impl<W: Wire, V: Vault> Auth<W, V> {
         Ok((account, access))
     }
 
+    /// The sealed binding can identify cached data while offline or after revocation.
+    pub fn bound_account(&mut self) -> Result<Option<Account>, Error> {
+        self.saved()?.map(|saved| {
+            if !saved.account.valid() {
+                return Err(Error::Storage);
+            }
+            Ok(saved.account.clone())
+        }).transpose()
+    }
+
     fn saved(&mut self) -> Result<Option<Saved>, Error> {
         self.vault
             .load(&self.key)
