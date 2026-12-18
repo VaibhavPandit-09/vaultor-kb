@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == '5ddecf5df534dba07bf00fd745072f67be836b83' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == 'b5ea9a8bbae261a2ee21e94148cc757848876703' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -111,7 +111,7 @@ jobs:
           }
           GRADLE
           kotlin_marker='https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom'
-          curl --fail --silent --show-error --retry 3 --retry-max-time 120 --max-time 20 --output /dev/null "$kotlin_marker"
+          curl --fail --silent --show-error --retry 4 --retry-delay 25 --retry-max-time 150 --max-time 20 --output /dev/null "$kotlin_marker"
           mobile/android/gradlew -p android-next --no-daemon --info :app:help
       - name: Build the debug Synced Library fixture
         run: |
