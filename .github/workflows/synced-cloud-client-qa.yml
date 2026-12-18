@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'ef777dd3e6ba7bca6e90e5c1ae653de6d99667fb' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'a2302c7e6443155f741b7c2c19253c76469b2453' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=12711482a528e429c7e27d675609f0ae92fbc9c4
+          pin=5d8f23502159422a54725bdb7ca2a56d3f0287fa
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -124,7 +124,7 @@ jobs:
           export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
           VAULTOR_GOOGLE_DRIVE_FOLDER_QUALIFICATION=verified cargo +"$RUST_VERSION" build --locked --manifest-path next/vaultor-android-jni/Cargo.toml --target x86_64-linux-android --release --features synced-library-fixture
           install -D next/vaultor-android-jni/target/x86_64-linux-android/release/libvaultor_android.so android-next/app/src/main/jniLibs/x86_64/libvaultor_android.so
-          bash mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true -PvaultorCloudProviderFixture=true -PvaultorCloudNativeAuth=true -PvaultorGoogleDriveQualification=true :app:assembleDebug
+          bash mobile/android/gradlew -p android-next --no-daemon -PabiFilters=x86_64 -PvaultorSyncedLibraryFixture=true -PvaultorCloudProviderFixture=true -PvaultorCloudNativeAuth=true -PvaultorGoogleDriveQualification=true :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify the exact disposable APK identity
         run: |
           apk=android-next/app/build/outputs/apk/debug/app-debug.apk
@@ -154,15 +154,46 @@ jobs:
           PYMANIFEST
           PYTHONDONTWRITEBYTECODE=1 python3 docs/desktop/synced-library-qualification/test_onedrive_conditional_probe.py
 
+      - name: Exercise the Library entry and offline files in Android
+        run: |
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager emulator "$ANDROID_IMAGE"
+          emulator -accel-check
+          avdmanager create avd --name vaultor-cloud-library --package "$ANDROID_IMAGE" <<< no
+          emulator -avd vaultor-cloud-library -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect > "$RUNNER_TEMP/cloud-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb install android-next/app/build/outputs/apk/debug/app-debug.apk
+          adb install -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          output="$RUNNER_TEMP/cloud-journey.txt"
+          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#openSaveAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
+          grep -F 'OK (1 test)' "$output"
+          mkdir -p "$RUNNER_TEMP/android-cloud-captures"
+          for name in destination external-file offline-restored; do
+            timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name.png" > "$RUNNER_TEMP/android-cloud-captures/$name.png"
+            python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name.png"
+          done
+      - name: Retain only synthetic Android screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-synced-cloud-ui
+          path: ${{ runner.temp }}/android-cloud-captures/*.png
+          retention-days: 2
+
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '2baffc73d65be457e627f42ba696842ca5a938e2' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'a2302c7e6443155f741b7c2c19253c76469b2453' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: 2baffc73d65be457e627f42ba696842ca5a938e2
+      PRODUCT_SHA: 5d8f23502159422a54725bdb7ca2a56d3f0287fa
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -183,6 +214,7 @@ jobs:
           git merge-base --is-ancestor $env:PRODUCT_SHA HEAD
           git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           npm.cmd ci --prefix frontend
+          npm.cmd exec --prefix frontend vitest -- run src/next/GoogleDriveSetup.test.tsx --root frontend
           npm.cmd ci --prefix next
           $base = Get-Content next/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
           if ($base.identifier -cne 'com.vaultor.next.experimental' -or $base.bundle.active) { throw 'Expected the unpackaged experimental app' }
