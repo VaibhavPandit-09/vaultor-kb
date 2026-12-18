@@ -295,6 +295,8 @@ export default function SyncedLibraryFixture({
           aria-expanded={showConnection} disabled={locked} onClick={() => setShowConnection(!showConnection)}>
           Connection settings
         </button>}
+        {production && (!view?.branch || !hasGrant || showConnection) &&
+          <p>GitHub sync in this release is configured for @VaibhavPandit-09. Use that account to connect.</p>}
         {(!production || !view?.branch || !hasGrant || showConnection) && <div className="next-sync-fixture-actions">
           <button type="button" className="library-button"
             disabled={locked || !!device || hasGrant}

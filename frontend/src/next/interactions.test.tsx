@@ -184,6 +184,7 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
   setup();
   fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  expect(dialog.getByText(/configured for @VaibhavPandit-09/)).toBeTruthy();
   fireEvent.click(await dialog.findByRole('button',{name:'Connect GitHub'}));
   fireEvent.click(await dialog.findByRole('button',{name:'Open GitHub device approval'}));
   expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:'https://github.com/login/device'}});

@@ -1,6 +1,6 @@
 Vaultor Next 0.33.0 for Windows
 
-Open Synced Library from Library to connect an existing GitHub repository or create a private one in your browser. Grant Vaultor access to just that repository. Refresh files to browse, search and edit them offline.
+GitHub sync in this release is configured for @VaibhavPandit-09. Open Synced Library from Library and sign in with that account to connect an existing repository or create a private one in your browser. Grant Vaultor access to just that repository. Refresh files to browse, search and edit them offline.
 
 Save keeps edits on this device. Choose Sync now when you are ready to send your changes. If the online file changed, Vaultor lets you review both versions before choosing what to keep. Check your repository’s visibility before syncing. Changes sent to a public repository are public.
 
