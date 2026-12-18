@@ -1,0 +1,85 @@
+name: Stage unpublished Android 0.2.7 draft
+on:
+  push:
+    branches: [release/android-next]
+    paths: [.github/workflows/android-027-draft.yml]
+permissions: {}
+jobs:
+  draft:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/release/android-next' &&
+      github.event.before == '554c4681e00c161a20e3e7f451c54fffa5fbf7fa' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check current policy and reserve only the unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_CLIENT_ID: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID }}
+          APP_ID: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID }}
+          APP_SLUG: ${{ vars.VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess, urllib.request
+          repo = 'VaibhavPandit-09/vaultor-kb'
+          source = 'b2859fae656690a031a6176fdb5c8fe687d97d39'
+          tag = 'android-next-v0.2.7'
+          notes_sha = 'bc6d62c3912b391a0da3e5da2a8eba4eab3857ac30e50595acef8eaf9a20eb88'
+          def api(path, *options, payload=None):
+              return subprocess.check_output(['gh','api',*options,'repos/'+repo+path],input=payload)
+          def read(path):
+              return json.loads(api(path))
+          def require(ok, msg):
+              if not ok:
+                  raise SystemExit(msg)
+          def policy_read(path):
+              req = urllib.request.Request('https://api.github.com/repos/'+repo+path,
+                  headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'X-GitHub-Api-Version':'2022-11-28','Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  return json.load(r), r.headers.get('Link')
+          identity = '\n'.join(os.environ[k] for k in ('APP_CLIENT_ID','APP_ID','APP_SLUG'))
+          require(hashlib.sha256(identity.encode()).hexdigest() ==
+              'c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840',
+              'Repository production App identity did not match review')
+          env = '/environments/Vaultor_Android_Release'
+          policy, _ = policy_read(env)
+          branches, links = policy_read(env+'/deployment-branch-policies?per_page=100')
+          require(policy['name']=='Vaultor_Android_Release' and policy['id']==30890847818
+              and [r['type'] for r in policy['protection_rules']]==['branch_policy']
+              and policy['deployment_branch_policy']=={'custom_branch_policies':True,'protected_branches':False}
+              and not links and branches['total_count']==len(branches['branch_policies'])==1
+              and branches['branch_policies'][0]['name']=='release/android-next'
+              and branches['branch_policies'][0]['type']=='branch','Signing policy drifted')
+          require(read('/git/ref/heads/master')['object']['sha']=='bbd8554973bf150c2b83c665168e09cd4a3e665e','Master drifted')
+          latest = read('/releases/latest')
+          require(latest['id']==487839647 and latest['tag_name']=='v0.33.1' and any(
+              a['name']=='vaultor-next-windows-update.json' and a['digest']=='sha256:50367142d40ff7c3178f2a522810e7d36a4ac32f5b4e6bf6de590cb655c1a512'
+              for a in latest['assets']),'Stable feed drifted')
+          require(not read('/git/matching-refs/tags/'+tag),'Version tag exists')
+          headers=['-H','Accept: application/vnd.github.raw+json']
+          baseline=read('/releases/tags/android-next-v0.2.6')
+          require(baseline['id']==487839700 and not baseline['draft'] and not baseline['prerelease']
+              and baseline['target_commitish']=='1538bd58f60b2880f8c36ee47d62eee50b98ff7a'
+              and any(a['name']=='vaultor-android-next.apk' and a['size']==93185672
+                  and a['digest']=='sha256:7ea38edde7fee91436694a67cd472f2ded7a65732753b5b563cb7da925fc60a1'
+                  for a in baseline['assets']),'Android 0.2.6 baseline drifted')
+          notes=api('/contents/docs/android/releases/0.2.7.md?ref='+source,*headers)
+          require(hashlib.sha256(notes).hexdigest()==notes_sha,'Candidate notes drifted')
+          inventory=json.loads(api('/releases?per_page=100','--paginate','--slurp'))
+          matches=[r for page in inventory for r in page if r['tag_name']==tag]
+          require(not matches,'A candidate release already exists')
+          data=json.dumps(dict(tag_name=tag,target_commitish=source,name='Vaultor Android 0.2.7',
+              body=notes.decode(),draft=True,prerelease=False)).encode()
+          draft=json.loads(api('/releases','-X','POST','--input','-',payload=data))
+          state=read('/releases/'+str(draft['id']))
+          require(state['draft'] is True and state['prerelease'] is False and state['target_commitish']==source
+              and state['tag_name']==tag and state['body'].encode()==notes and not state['assets'],'Unexpected draft state')
+          require(not read('/git/matching-refs/tags/'+tag) and read('/releases/latest')['id']==487839647,
+              'Draft affected public state')
+          print(json.dumps(dict(draft=state['id'],source=source,environmentId=policy['id'],notesSHA256=notes_sha,assets=0)))
+          PY
