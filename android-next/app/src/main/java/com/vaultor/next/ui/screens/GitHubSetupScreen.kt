@@ -2,7 +2,12 @@ package com.vaultor.next.ui.screens
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontFamily
+import com.vaultor.next.ui.theme.LocalVaultorColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +55,14 @@ private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() e
 
 @Composable
 internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> Unit) {
+    val colors = LocalVaultorColors.current
+    Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
+        GitHubSetupContent(lease, disposable, onBack)
+    }
+}
+
+@Composable
+private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -282,7 +295,24 @@ internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> U
                     when {
                         pending != null -> {
                             Text("Waiting for approval")
-                            Text(pending.getString("userCode"), style = MaterialTheme.typography.titleMedium)
+                            val colors = LocalVaultorColors.current
+                            Surface(
+                                color = colors.subtleSurface,
+                                contentColor = colors.primaryText,
+                                shape = MaterialTheme.shapes.medium,
+                            ) {
+                                key(pending.getString("id")) {
+                                    SelectionContainer {
+                                        Text(
+                                            pending.getString("userCode"),
+                                            modifier = Modifier.padding(12.dp),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = colors.primaryText,
+                                        )
+                                    }
+                                }
+                            }
                             if (!disposable && pending.optString("verificationUri") == VERIFICATION_URI) {
                                 TextButton(onClick = { openBrowser(VERIFICATION_URI) }) { Text("Open GitHub device approval") }
                             }

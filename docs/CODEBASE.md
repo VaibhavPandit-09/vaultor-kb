@@ -1741,3 +1741,7 @@ Android 0.2.2 gains the Synced Library local-workspace entry, repository-scoped 
 ### 2026-12-18 — Synced Library Android onboarding integration
 
 The Library menu opens the common folders-and-files experience. The Android GitHub connection panel offers browser-owned device approval, repository creation and selected access. The reviewed App slug constrains the installation URL. Returning to the app uses the existing verified grant discovery. The Android debug fixture now includes a Library-entry instrumentation case for create, grant and resume. Packaged execution is pending on Android CI.
+
+### Android GitHub sign-in readability
+
+GitHubSetupScreen supplies semantic canvas and primary text colors for Synced Library. The approval code uses a separate subtle surface and selectable monospace text. Selection resets when the authorization request changes. No automatic clipboard writes or authorization state persistence were added.
