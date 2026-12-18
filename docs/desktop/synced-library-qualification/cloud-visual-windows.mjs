@@ -164,11 +164,20 @@ const capture = async name => {
   const result = await send('Page.captureScreenshot',{format:'png'});
   await writeFile(join(fixture, name+'.png'),Buffer.from(result.data,'base64'));
 };
-async function enter() {
+async function enter(offline = false) {
   await tap(opener,'Synced Library entry point');
   await tap(`[...document.querySelectorAll('[role="dialog"] label')].find(el=>el.textContent.trim()==='OneDrive')`,'OneDrive choice');
   await tap(button('Continue'),'Continue');
-  await tap(button('Find library location'),'Find library location');
+  if (offline) {
+    await tap(button('Open saved library'),'Open saved library without account return');
+    await visibleText('Offline. Saved files are available.');
+    return;
+  }
+  await tap(button('Connect test account'),'Start test account approval');
+  await tap(button('Cancel test sign-in'),'Cancel test account approval');
+  await visibleText('Sign-in cancelled.');
+  await tap(button('Connect test account'),'Restart test account approval');
+  await tap(button('Approve test account'),'Approved test account returned');
   await visibleText('Apps/Vaultor');
   await capture('windows-destination');
   await tap(button('Open library'),'Open library');
@@ -190,12 +199,21 @@ try {
   await visibleText('Saved locally. Changes waiting to sync.');
   await quit(true);
   await launch();
-  await enter();
+  await enter(true);
+  await tap(button('Reconnect test account'),'Reconnect after restart');
+  await tap(button('Return with a different account'),'Wrong account returned');
+  await visibleText('This is a different account.');
   await tap(label('Open folder Journal'),'Journal reopened');
   await tap(button('From another tool.md'),'External file reopened');
   await eventually(() => evaluate(`${editor}?.value === '# Saved in the Windows fixture'`),'Exact offline edit after restart');
   await visibleText('Saved locally. Changes waiting to sync.');
   await capture('windows-offline-restored');
+  await tap(button('Back to files'),'Return to offline library');
+  await tap(button('Reconnect test account'),'Retry account connection');
+  await tap(button('Approve test account'),'Original account returned');
+  await visibleText('Test account connected');
+  await tap(button('Refresh files'),'Refresh only after explicit action');
+  await visibleText('Files refreshed.');
   await quit(true);
   assert(!credentialInLogs);
   console.log(JSON.stringify({sourceCommit,foregroundView:'Synced Library',offlineSaveRestored:true,protocol:'controlled Graph responses'}));

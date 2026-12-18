@@ -93,6 +93,41 @@ private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitH
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (busy) Text("Working…")
         }
+        view?.takeIf { file == null }?.let { current ->
+            item(key = "connection") {
+                val pending = current.optString("pendingReturn").takeUnless { current.isNull("pendingReturn") }
+                val online = current.optBoolean("online")
+                val opened = current.optBoolean("opened")
+                val cached = current.optBoolean("hasSavedFiles")
+                if (pending != null) {
+                    fun finish(outcome: String) = run("fixtureReturn") {
+                        put("state", pending)
+                        put("outcome", outcome)
+                    }
+                    Text("Test account approval", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { finish("approved") }, enabled = !busy) { Text("Approve test account") }
+                    TextButton(onClick = { finish("differentAccount") }, enabled = !busy) { Text("Return with a different account") }
+                    TextButton(onClick = { finish("cancelled") }, enabled = !busy) { Text("Cancel test sign-in") }
+                } else if (online) {
+                    Text(if (opened) "Test account connected" else "Library destination", style = MaterialTheme.typography.titleMedium)
+                    Text(current.optString("location"))
+                    if (opened) {
+                        TextButton(onClick = { run("workOffline") }, enabled = !busy) { Text("Work offline") }
+                    } else {
+                        Button(onClick = { run("openLibrary") }, enabled = !busy) { Text("Open library") }
+                    }
+                } else {
+                    if (cached) Text("Offline. Saved files are available.")
+                    Button(onClick = { run("beginFixtureSignIn") }, enabled = !busy) {
+                        Text(if (cached) "Reconnect test account" else "Connect test account")
+                    }
+                    if (!opened && cached) TextButton(onClick = { run("openLibrary") }, enabled = !busy) {
+                        Text("Open saved library")
+                    }
+                }
+                if (!current.isNull("connectionNotice")) Text(current.getString("connectionNotice"))
+            }
+        }
         when {
             view == null -> item(key = "choose-storage") {
                 SyncedLibraryStoragePicker(listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive), storage) { storage = it }
@@ -100,11 +135,7 @@ private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitH
                 Button(onClick = { if (storage == SyncedStorage.GitHub) openGitHub() else run("status") },
                     enabled = storage != null && !busy) { Text("Continue") }
             }
-            view?.optBoolean("opened") != true -> item(key = "destination") {
-                Text("Library destination", style = MaterialTheme.typography.titleMedium)
-                Text(view?.optString("location").orEmpty())
-                Button(onClick = { run("openLibrary") }, enabled = !busy) { Text("Open library") }
-            }
+            view?.optBoolean("opened") != true -> Unit
             file != null -> item(key = "file:" + file.getString("editor")) {
                 Text(file.getString("path"), style = MaterialTheme.typography.titleMedium)
                 Text(when {
@@ -140,7 +171,10 @@ private fun CloudLibraryFixtureContent(lease: Long, onBack: () -> Unit, openGitH
                         label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth().testTag("cloud-search"))
                     TextButton(onClick = { run("search") { put("query", query) } }, enabled = !busy) { Text("Search") }
                     if (matches != null) TextButton(onClick = { query = ""; run("search") { put("query", "") } }, enabled = !busy) { Text("Clear search") }
-                    TextButton(onClick = { query = ""; run("refresh") }, enabled = !busy) { Text("Refresh files") }
+                    TextButton(onClick = { query = ""; run("refresh") },
+                        enabled = !busy && view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true) {
+                        Text("Refresh files")
+                    }
                     if (matches == null && current.isNotEmpty()) {
                         TextButton(onClick = { folder = current.substringBeforeLast('/', "") }, enabled = !busy) { Text("Parent folder") }
                         Text(current)

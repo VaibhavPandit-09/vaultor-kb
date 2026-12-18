@@ -103,22 +103,28 @@ impl DesktopPicker {
                 !code.is_empty() && code.len() <= 4096 && !code.chars().any(char::is_control)
             })
             .ok_or(PickerError::InvalidResponse)?;
-        let mut file_ids = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for id in get("picked_file_ids")
-            .ok_or(PickerError::InvalidResponse)?
-            .split(',')
-        {
-            if !valid_file_id(id) || !seen.insert(id) || file_ids.len() == MAX_SELECTION {
-                return Err(PickerError::InvalidResponse);
-            }
-            file_ids.push(id.to_owned());
-        }
+        let file_ids =
+            parse_picked_file_ids(get("picked_file_ids").ok_or(PickerError::InvalidResponse)?)?;
         Ok(PickerSelection {
             code: code.to_owned(),
             file_ids,
         })
     }
+}
+
+/// Parse the same picked_file_ids value from a verified desktop or Android
+/// Picker return. The selection is an explicit set of files, without a
+/// folder grant or implicit enumeration.
+pub fn parse_picked_file_ids(value: &str) -> Result<Vec<String>, PickerError> {
+    let mut file_ids = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for id in value.split(',') {
+        if !valid_file_id(id) || !seen.insert(id) || file_ids.len() == MAX_SELECTION {
+            return Err(PickerError::InvalidResponse);
+        }
+        file_ids.push(id.to_owned());
+    }
+    Ok(file_ids)
 }
 
 fn base64_url_character(byte: u8) -> bool {
@@ -296,6 +302,28 @@ mod tests {
         assert_eq!(
             picker().0.finish(&broad).err(),
             Some(PickerError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn mobile_picker_selection_has_the_same_file_id_boundary() {
+        assert_eq!(
+            parse_picked_file_ids("page_A,page-B").unwrap(),
+            ["page_A", "page-B"]
+        );
+        for rejected in ["", "a,a", "a,", "folder/child", "a, b"] {
+            assert_eq!(
+                parse_picked_file_ids(rejected),
+                Err(PickerError::InvalidResponse)
+            );
+        }
+        let too_many = (0..=MAX_SELECTION)
+            .map(|i| format!("id{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            parse_picked_file_ids(&too_many),
+            Err(PickerError::InvalidResponse)
         );
     }
 

@@ -36,11 +36,16 @@ class CloudLibraryFixtureTest {
     @Test fun openSaveAndRestoreExternalMarkdown() {
         assumeTrue(BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE)
         ActivityScenario.launch(MainActivity::class.java).use {
-            openDestination()
+            openSetup()
+            click("Connect test account")
+            click("Cancel test sign-in")
+            waitFor("Sign-in cancelled.")
+            click("Connect test account")
+            click("Approve test account")
             assertReadableLabel("Apps/Vaultor")
             capture("destination")
             compose.onNodeWithText("Back to Library").performTouchInput { click() }
-            openDestination()
+            openSetup()
             click("Open library")
             click("Journal/")
             click("From another tool.md")
@@ -51,20 +56,31 @@ class CloudLibraryFixtureTest {
             compose.onNodeWithTag("cloud-markdown").performTextReplacement("# Saved in the Android fixture")
             click("Save locally")
             waitFor("Saved locally. Changes waiting to sync.")
+            click("Back to files")
+            click("Work offline")
         }
         ActivityScenario.launch(MainActivity::class.java).use {
-            openDestination()
-            click("Open library")
+            openSetup()
+            click("Open saved library")
+            click("Reconnect test account")
+            click("Return with a different account")
+            waitFor("This is a different account. Connect the original account to refresh this library.")
             compose.onNodeWithTag("cloud-search").performTextReplacement("Saved in the Android fixture")
             click("Search")
             click("Journal/From another tool.md")
             waitFor("Saved locally. Changes waiting to sync.")
             compose.onNodeWithTag("cloud-markdown").assert(hasText("# Saved in the Android fixture"))
             capture("offline-restored")
+            click("Back to files")
+            click("Reconnect test account")
+            click("Approve test account")
+            waitFor("Test account connected")
+            click("Refresh files")
+            waitFor("Files refreshed.")
         }
     }
 
-    private fun openDestination() {
+    private fun openSetup() {
         compose.waitUntil(20_000) {
             runCatching { compose.onNodeWithContentDescription("Library options").fetchSemanticsNode() }.isSuccess
         }
@@ -73,7 +89,6 @@ class CloudLibraryFixtureTest {
         compose.onNodeWithText("Synced Library").performClick()
         click("OneDrive")
         click("Continue")
-        waitFor("Apps/Vaultor")
     }
 
     private fun click(label: String) {

@@ -146,6 +146,22 @@ fn inventory(
     Ok(files)
 }
 
+// Keep the immutable file and parent binding distinct from the revision digest
+// so replay can reject a different item with identical bytes at the same path.
+fn file_identity(file: &File) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(serde_json::json!([file.parent.folder_id, file.entry.id]).to_string())
+    )
+}
+
+fn matches_base(edit: &crate::synced_library::QueuedEdit, file: &File) -> bool {
+    edit.base_blob
+        .as_deref()
+        .and_then(|blob| blob.split_once(':'))
+        .is_some_and(|(identity, _)| identity == file_identity(file))
+}
+
 /// Stage a complete inventory, check the listed revisions again, and only then
 /// replace cached notes under the captured local generation. The manifest
 /// digest identifies this local snapshot and is never sent as a write precondition.
@@ -189,7 +205,11 @@ fn replace_cache(
             format!("{:x}", Sha256::digest(&reply.bytes))
         ]);
         downloaded.push((
-            format!("{:x}", Sha256::digest(identity.to_string())),
+            format!(
+                "{}:{:x}",
+                file_identity(file),
+                Sha256::digest(identity.to_string())
+            ),
             reply.bytes,
         ));
     }
@@ -227,12 +247,16 @@ pub fn sync_existing(
     let mut library = open_local(db, workspace, root)?;
     let (revision, files) = replace_cache(&mut library, root, transport)?;
     let file = files.iter().find(|file| file.path == path);
-    if file.is_none()
-        && library
-            .queued_edit(path)?
-            .is_some_and(|edit| edit.base_blob.is_none())
-    {
+    let Some(queued) = library.queued_edit(path)? else {
+        return Ok(SyncStatus::Idle);
+    };
+    if queued.base_blob.is_none() {
         return Err(CacheError::ExistingFileRequired);
+    }
+    if file.is_some_and(|file| !matches_base(&queued, file)) {
+        return Ok(SyncStatus::Conflict(
+            crate::synced_library::Conflict::RemoteChanged,
+        ));
     }
     let Some((edit, plan)) = library.plan(path)? else {
         return Ok(SyncStatus::Idle);
@@ -254,7 +278,20 @@ pub fn sync_existing(
             if reply != Publish::Applied {
                 return Ok(SyncStatus::RefreshRequired);
             }
-            replace_cache(&mut library, root, transport)?;
+            let (_, verified) = replace_cache(&mut library, root, transport)?;
+            match verified.iter().find(|file| file.path == path) {
+                Some(published) if matches_base(&edit, published) => {}
+                Some(_) => {
+                    return Ok(SyncStatus::Conflict(
+                        crate::synced_library::Conflict::RemoteChanged,
+                    ))
+                }
+                None => {
+                    return Ok(SyncStatus::Conflict(
+                        crate::synced_library::Conflict::RemoteDeleted,
+                    ))
+                }
+            }
         }
     }
     if library.acknowledge(path, &edit.operation)? {
@@ -275,13 +312,21 @@ mod tests {
         revision: u64,
     }
 
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum WriteBoundary {
+        BeforeSession,
+        AfterSession,
+        AfterStaging,
+        BeforePublication,
+    }
+
     struct FixtureCloud {
         provider: StorageProvider,
         reads: usize,
         change_on_recheck: bool,
         notes: std::collections::BTreeMap<&'static str, FixtureNote>,
         writes: usize,
-        competing_write: bool,
+        competing_write: Option<WriteBoundary>,
         lose_next_reply: bool,
     }
 
@@ -357,7 +402,7 @@ mod tests {
                     },
                 )]),
                 writes: 0,
-                competing_write: false,
+                competing_write: None,
                 lose_next_reply: false,
             }
         }
@@ -373,15 +418,28 @@ mod tests {
             assert_eq!(parent.folder_id, "journal");
             let note = self.notes.get_mut(file.id.as_str()).unwrap();
             self.writes += 1;
-            if self.competing_write {
-                note.markdown = b"# Competitor kept\n".to_vec();
-                note.revision += 1;
-                self.competing_write = false;
-            }
-            if file.revision.as_deref() != Some(note.revision.to_string().as_str()) {
+            let frozen = file.revision.as_deref();
+            let change = self.competing_write.take();
+            let compete = |note: &mut FixtureNote, boundary| {
+                if change == Some(boundary) {
+                    note.markdown = b"# Competitor kept\n".to_vec();
+                    note.revision += 1;
+                }
+            };
+            compete(note, WriteBoundary::BeforeSession);
+            if frozen != Some(note.revision.to_string().as_str()) {
                 return Ok(Publish::HeadChanged);
             }
-            note.markdown = markdown.to_vec();
+            // Model Graph's deferred staging: holding the bytes privately does
+            // not update the item. Only an explicit conditional commit can.
+            compete(note, WriteBoundary::AfterSession);
+            let staged = markdown.to_vec();
+            compete(note, WriteBoundary::AfterStaging);
+            compete(note, WriteBoundary::BeforePublication);
+            if frozen != Some(note.revision.to_string().as_str()) {
+                return Ok(Publish::HeadChanged);
+            }
+            note.markdown = staged;
             note.revision += 1;
             if std::mem::take(&mut self.lose_next_reply) {
                 return Ok(Publish::OutcomeUnknown);
@@ -470,7 +528,7 @@ mod tests {
 ",
                 )
                 .unwrap();
-            online.competing_write = true;
+            online.competing_write = Some(WriteBoundary::BeforePublication);
             assert_eq!(
                 sync_existing(&mut db, "local", &root, &mut online, path).unwrap(),
                 SyncStatus::RefreshRequired
@@ -495,6 +553,70 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn onedrive_fixture_rechecks_the_frozen_revision_at_each_publication_boundary() {
+        let root = root(StorageProvider::OneDrive);
+        let path = "Journal/Page.md";
+        for boundary in [
+            WriteBoundary::BeforeSession,
+            WriteBoundary::AfterSession,
+            WriteBoundary::AfterStaging,
+            WriteBoundary::BeforePublication,
+        ] {
+            let mut db = Connection::open_in_memory().unwrap();
+            let mut remote = FixtureCloud::new(StorageProvider::OneDrive, b"# Original");
+            refresh(&mut db, "local", &root, &mut remote).unwrap();
+            let mut library = open_local(&mut db, "local", &root).unwrap();
+            let mut editor = library.open_editor(path).unwrap();
+            library.save_editor(&mut editor, b"# Offline edit").unwrap();
+            remote.competing_write = Some(boundary);
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut remote, path).unwrap(),
+                SyncStatus::RefreshRequired
+            );
+            assert_eq!(remote.writes, 1);
+            assert_eq!(remote.notes["page"].markdown, b"# Competitor kept\n");
+            assert_eq!(
+                sync_existing(&mut db, "local", &root, &mut remote, path).unwrap(),
+                SyncStatus::Conflict(crate::synced_library::Conflict::RemoteChanged)
+            );
+            assert!(open_local(&mut db, "local", &root)
+                .unwrap()
+                .queued_edit(path)
+                .unwrap()
+                .is_some());
+        }
+    }
+
+    #[test]
+    fn onedrive_replay_cannot_acknowledge_an_identical_replacement_at_the_same_path() {
+        let root = root(StorageProvider::OneDrive);
+        let path = "Journal/Page.md";
+        let mut db = Connection::open_in_memory().unwrap();
+        let mut remote = FixtureCloud::new(StorageProvider::OneDrive, b"# Original");
+        refresh(&mut db, "local", &root, &mut remote).unwrap();
+        let mut library = open_local(&mut db, "local", &root).unwrap();
+        let mut editor = library.open_editor(path).unwrap();
+        library.save_editor(&mut editor, b"# Offline edit").unwrap();
+        remote.lose_next_reply = true;
+        assert_eq!(
+            sync_existing(&mut db, "local", &root, &mut remote, path).unwrap(),
+            SyncStatus::RefreshRequired
+        );
+        let replacement = remote.notes.remove("page").unwrap();
+        remote.notes.insert("different-id", replacement);
+        assert_eq!(
+            sync_existing(&mut db, "local", &root, &mut remote, path).unwrap(),
+            SyncStatus::Conflict(crate::synced_library::Conflict::RemoteChanged)
+        );
+        assert!(open_local(&mut db, "local", &root)
+            .unwrap()
+            .queued_edit(path)
+            .unwrap()
+            .is_some());
+        assert_eq!(remote.writes, 1);
     }
 
     #[test]

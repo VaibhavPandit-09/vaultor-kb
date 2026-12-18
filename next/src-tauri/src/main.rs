@@ -177,7 +177,7 @@ async fn cloud_provider_fixture(
     workspace: String,
     request: vaultor_next::synced_cloud_session::Request,
     owner: tauri::State<'_, DesktopOwner>,
-) -> Result<vaultor_next::synced_cloud_session::View, String> {
+) -> Result<vaultor_next::synced_cloud_demo::FixtureView, String> {
     use std::sync::{Mutex, OnceLock};
     use vaultor_next::synced_cloud_demo::Demo;
     static SESSIONS: OnceLock<Mutex<Option<(uuid::Uuid, Demo)>>> = OnceLock::new();

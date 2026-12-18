@@ -1,10 +1,12 @@
 //! Disposable Microsoft Graph responses for the packaged provider walkthrough.
 use crate::synced_cloud_folders::FolderError;
-use crate::synced_cloud_session::{Request, Session, View};
+use crate::synced_cloud_session::{FixtureOutcome, Request, Session, View};
 use crate::synced_onedrive::{Authorization, Get, PersonalOneDrive};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use url::Url;
+use uuid::Uuid;
 
 const DEMO_ACCOUNT: &str = "demo-account";
 const ORIGINAL: &str = "# Reading list\n\nA pre-existing Markdown file.\n";
@@ -93,6 +95,19 @@ fn bounded(bytes: Vec<u8>, limit: usize) -> Result<Vec<u8>, FolderError> {
 
 pub struct Demo {
     session: Session<PersonalOneDrive<DemoGraph>>,
+    online: bool,
+    pending_return: Option<Uuid>,
+    notice: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixtureView {
+    #[serde(flatten)]
+    library: View,
+    online: bool,
+    pending_return: Option<Uuid>,
+    connection_notice: Option<&'static str>,
 }
 
 impl Demo {
@@ -108,11 +123,51 @@ impl Demo {
         let root = transport.root().clone();
         Ok(Self {
             session: Session::new(db, workspace, root, transport),
+            online: false,
+            pending_return: None,
+            notice: None,
         })
     }
 
-    pub fn execute(&mut self, request: Request) -> Result<View, &'static str> {
-        self.session.execute(request)
+    pub fn execute(&mut self, request: Request) -> Result<FixtureView, &'static str> {
+        let request = match request {
+            Request::BeginFixtureSignIn => {
+                self.pending_return = Some(Uuid::new_v4());
+                self.notice = None;
+                Request::Status
+            }
+            Request::FixtureReturn { state, outcome } => {
+                if self.pending_return != Some(state) {
+                    return Err("This account return expired. Start a new connection.");
+                }
+                self.pending_return = None;
+                self.online = matches!(outcome, FixtureOutcome::Approved);
+                self.notice = match outcome {
+                    FixtureOutcome::Approved => None,
+                    FixtureOutcome::Cancelled => Some("Sign-in cancelled."),
+                    FixtureOutcome::DifferentAccount => Some("This is a different account. Connect the original account to refresh this library."),
+                };
+                Request::Status
+            }
+            Request::WorkOffline => {
+                self.pending_return = None;
+                self.online = false;
+                self.notice = None;
+                Request::Status
+            }
+            request => request,
+        };
+        let refresh = matches!(request, Request::Refresh);
+        let library = self.session.execute(request, self.online)?;
+        if refresh {
+            self.notice = Some("Files refreshed.");
+        }
+        Ok(FixtureView {
+            library,
+            online: self.online,
+            pending_return: self.pending_return,
+            connection_notice: self.notice,
+        })
     }
 }
 
@@ -130,6 +185,16 @@ mod tests {
         let preview = serde_json::to_value(demo.execute(Request::Status).unwrap()).unwrap();
         assert_eq!(preview["location"], "Apps/Vaultor");
         assert_eq!(preview["opened"], false);
+        let state = demo
+            .execute(Request::BeginFixtureSignIn)
+            .unwrap()
+            .pending_return
+            .unwrap();
+        demo.execute(Request::FixtureReturn {
+            state,
+            outcome: FixtureOutcome::Approved,
+        })
+        .unwrap();
         let opened = serde_json::to_value(demo.execute(Request::OpenLibrary).unwrap()).unwrap();
         assert_eq!(
             opened["paths"],
@@ -167,6 +232,91 @@ mod tests {
                 markdown: "Stale".into()
             })
             .is_err());
+    }
+
+    #[test]
+    fn fixture_reconnect_rejects_stale_and_wrong_account_returns_without_dropping_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut demo = Demo::new(dir.path().join("library.sqlite"), "workspace".into()).unwrap();
+        assert!(demo.execute(Request::OpenLibrary).is_err());
+        let stale = demo
+            .execute(Request::BeginFixtureSignIn)
+            .unwrap()
+            .pending_return
+            .unwrap();
+        let next = demo
+            .execute(Request::BeginFixtureSignIn)
+            .unwrap()
+            .pending_return
+            .unwrap();
+        assert!(demo
+            .execute(Request::FixtureReturn {
+                state: stale,
+                outcome: FixtureOutcome::Approved
+            })
+            .is_err());
+        assert!(
+            demo.execute(Request::FixtureReturn {
+                state: next,
+                outcome: FixtureOutcome::Approved
+            })
+            .unwrap()
+            .online
+        );
+        demo.execute(Request::OpenLibrary).unwrap();
+        demo.execute(Request::WorkOffline).unwrap();
+        assert!(demo.execute(Request::Refresh).is_err());
+        let state = demo
+            .execute(Request::BeginFixtureSignIn)
+            .unwrap()
+            .pending_return
+            .unwrap();
+        let wrong = demo
+            .execute(Request::FixtureReturn {
+                state,
+                outcome: FixtureOutcome::DifferentAccount,
+            })
+            .unwrap();
+        assert!(!wrong.online);
+        assert!(wrong
+            .connection_notice
+            .unwrap()
+            .contains("different account"));
+        let current = serde_json::to_value(wrong).unwrap();
+        assert_eq!(current["paths"].as_array().unwrap().len(), 2);
+        assert!(demo
+            .execute(Request::FixtureReturn {
+                state,
+                outcome: FixtureOutcome::Approved
+            })
+            .is_err());
+        let state = demo
+            .execute(Request::BeginFixtureSignIn)
+            .unwrap()
+            .pending_return
+            .unwrap();
+        let cancelled = demo
+            .execute(Request::FixtureReturn {
+                state,
+                outcome: FixtureOutcome::Cancelled,
+            })
+            .unwrap();
+        assert!(!cancelled.online);
+        assert!(cancelled.connection_notice.unwrap().contains("cancelled"));
+        let state = demo
+            .execute(Request::BeginFixtureSignIn)
+            .unwrap()
+            .pending_return
+            .unwrap();
+        assert!(
+            demo.execute(Request::FixtureReturn {
+                state,
+                outcome: FixtureOutcome::Approved
+            })
+            .unwrap()
+            .online
+        );
+        demo.execute(Request::Refresh).unwrap();
     }
 
     #[test]

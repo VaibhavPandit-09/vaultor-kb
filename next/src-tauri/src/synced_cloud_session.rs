@@ -11,12 +11,33 @@ use uuid::Uuid;
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Request {
     Status,
+    BeginFixtureSignIn,
+    FixtureReturn {
+        state: Uuid,
+        outcome: FixtureOutcome,
+    },
+    WorkOffline,
     OpenLibrary,
     Refresh,
-    Search { query: String },
-    Open { path: String },
-    Save { editor: Uuid, markdown: String },
+    Search {
+        query: String,
+    },
+    Open {
+        path: String,
+    },
+    Save {
+        editor: Uuid,
+        markdown: String,
+    },
     CloseFile,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub enum FixtureOutcome {
+    Approved,
+    Cancelled,
+    DifferentAccount,
 }
 
 #[derive(Serialize)]
@@ -37,6 +58,7 @@ pub struct FileView {
 pub struct View {
     location: String,
     opened: bool,
+    has_saved_files: bool,
     paths: Vec<String>,
     matches: Option<Vec<String>>,
     file: Option<FileView>,
@@ -63,7 +85,7 @@ impl<T: FolderTransport> Session<T> {
         }
     }
 
-    pub fn execute(&mut self, request: Request) -> Result<View, &'static str> {
+    pub fn execute(&mut self, request: Request, online: bool) -> Result<View, &'static str> {
         let mut db =
             Connection::open(&self.db).map_err(|_| "The offline library is unavailable.")?;
         db.busy_timeout(std::time::Duration::from_millis(1500))
@@ -71,11 +93,17 @@ impl<T: FolderTransport> Session<T> {
         let mut matches = None;
         match request {
             Request::Status => {}
+            Request::BeginFixtureSignIn | Request::FixtureReturn { .. } | Request::WorkOffline => {
+                return Err("Connection actions require the test account driver.");
+            }
             Request::OpenLibrary => {
                 let cached = synced_cloud_cache::open_local(&mut db, &self.workspace, &self.root)
                     .and_then(|library| Ok(library.snapshot_version()?.is_some()))
                     .map_err(cache_error)?;
                 if !cached {
+                    if !online {
+                        return Err("Connect before downloading this library for offline use.");
+                    }
                     self.refresh(&mut db)?;
                 }
                 self.opened = true;
@@ -85,6 +113,9 @@ impl<T: FolderTransport> Session<T> {
                     return Err("Open the library first.");
                 }
                 if matches!(request, Request::Refresh) {
+                    if !online {
+                        return Err("Reconnect to refresh files. Saved files and local edits are still available.");
+                    }
                     self.refresh(&mut db)?;
                 } else {
                     let mut library =
@@ -182,6 +213,7 @@ impl<T: FolderTransport> Session<T> {
         Ok(View {
             location: self.root.name.clone(),
             opened: self.opened,
+            has_saved_files: library.snapshot_version().map_err(local_error)?.is_some(),
             paths,
             matches,
             file,
