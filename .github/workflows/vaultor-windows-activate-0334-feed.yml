@@ -9,10 +9,10 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'aff5acd49744bb772b5c7ef8d019098d34ea5254' &&
+      github.event.before == '4a09a446b956e92ab8947fbc1baa6fa893e278ca' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     environment: Vaultor_windows_release
     permissions:
       contents: write
@@ -27,7 +27,7 @@ jobs:
       - name: Verify public assets before enabling stock update discovery
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, re, urllib.error, urllib.request
+          import hashlib, json, os, pathlib, re, time, urllib.error, urllib.request
 
           repo = 'VaibhavPandit-09/vaultor-kb'
           source = '6b266d70d029debc4fc5e1be355c6e38a09619e9'
@@ -40,8 +40,26 @@ jobs:
               if not ok:
                   raise SystemExit(message)
 
+          retry_deadline = time.monotonic() + 330
+          def public_request(url):
+              request = urllib.request.Request(url, headers={'User-Agent':'Vaultor-public-update-verification'})
+              for attempt in range(3):
+                  try:
+                      return urllib.request.urlopen(request, timeout=30)
+                  except urllib.error.HTTPError as error:
+                      reset = error.headers.get('x-ratelimit-reset', '')
+                      remaining = error.headers.get('x-ratelimit-remaining', '')
+                      if attempt == 2 or error.code not in (403, 429) or remaining != '0' or not reset.isdecimal():
+                          raise
+                      delay = max(2, int(reset) - int(time.time()) + 2)
+                      if time.monotonic() + delay > retry_deadline:
+                          raise
+                      log_identity_status(error)
+                      print(f'GitHub anonymous rate limit reached. Retrying the same request in {delay}s.', flush=True)
+                      time.sleep(delay)
+
           def get(url, limit=1_000_000):
-              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Vaultor-public-update-verification'}), timeout=30) as response:
+              with public_request(url) as response:
                   require(response.geturl().startswith('https://'), 'Unexpected non-HTTPS public response')
                   return response.read(limit+1)
 
@@ -66,9 +84,7 @@ jobs:
               print(json.dumps(fields), flush=True)
 
           try:
-              with urllib.request.urlopen(urllib.request.Request(
-                      'https://api.github.com/user',
-                      headers={'User-Agent':'Vaultor-public-update-verification'}), timeout=30) as response:
+              with public_request('https://api.github.com/user') as response:
                   log_identity_status(response)
           except urllib.error.HTTPError as error:
               log_identity_status(error)
