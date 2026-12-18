@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-library-drive-providers-windows-bootstrap
+  group: synced-library-drive-providers-android-contrast
   cancel-in-progress: false
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'fb7558fb5e9d5354c49e7f503aab9f7a283c08f0' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '8598d3702e93ca283e809f0c84d1d59ca6e65c9e' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=e6bf525665ca6886ea08e0b3b732c351c5573df4
+          pin=03c23e2dd5217dbc8617926331842191111fcb0a
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
