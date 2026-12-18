@@ -1,6 +1,7 @@
 //! Initial folder adapters for Synced Library. Transport and credentials stay native.
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashSet;
 use url::Url;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -37,6 +38,8 @@ pub enum FolderError {
     InvalidResponse,
     AmbiguousName,
     UnsupportedProvider,
+    ReadFailed,
+    IncompleteListing,
 }
 
 pub struct FolderPage {
@@ -91,8 +94,8 @@ pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<F
     let rows = response[if drive { "files" } else { "value" }].as_array()
         .filter(|rows| rows.len() <= 100).ok_or(FolderError::InvalidResponse)?;
     let mut entries = Vec::new();
-    let mut names = std::collections::HashSet::new();
-    let mut ids = std::collections::HashSet::new();
+    let mut names = HashSet::new();
+    let mut ids = HashSet::new();
     for row in rows {
         let id = string(&row["id"])?;
         let name = string(&row["name"])?;
@@ -149,6 +152,41 @@ pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<F
     Ok(FolderPage { entries, next })
 }
 
+/// Read a bounded complete folder listing. Callers can replace cached entries
+/// only after success. A returned listing is not a pinned snapshot of file bytes.
+pub fn list_complete_folder(
+    location: &LibraryLocation,
+    mut read: impl FnMut(&Url) -> Result<Value, FolderError>,
+) -> Result<Vec<FolderEntry>, FolderError> {
+    const MAX_PAGES: usize = 500;
+    let mut url = first_children_url(location)?;
+    let mut visited = HashSet::new();
+    let mut names = HashSet::new();
+    let mut ids = HashSet::new();
+    let mut entries = Vec::new();
+
+    for _ in 0..MAX_PAGES {
+        if !visited.insert(url.clone()) {
+            return Err(FolderError::IncompleteListing);
+        }
+        let page = decode_children(location, &read(&url)?)?;
+        for entry in page.entries {
+            if !ids.insert(entry.id.clone()) {
+                return Err(FolderError::IncompleteListing);
+            }
+            if !names.insert(entry.name.to_lowercase()) {
+                return Err(FolderError::AmbiguousName);
+            }
+            entries.push(entry);
+        }
+        match page.next {
+            None => return Ok(entries),
+            Some(next) => url = Url::parse(&next).map_err(|_| FolderError::InvalidResponse)?,
+        }
+    }
+    Err(FolderError::IncompleteListing)
+}
+
 /// A lost write reply cannot be replayed until the exact file has been read again.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Replay {
@@ -198,6 +236,42 @@ mod tests {
                         "https://graph.microsoft.com/v1.0/drives/drive1/items/other/children?$skiptoken=1"] {
             assert_eq!(decode_children(&scope,&json!({"value":[note.clone()],"@odata.nextLink":invalid})).err(),Some(FolderError::InvalidResponse));
         }
+    }
+
+    #[test]
+    fn full_drive_listing_rejects_cross_page_collisions_and_read_failures() {
+        let scope = location(StorageProvider::GoogleDrive);
+        fn file(id: &str, name: &str) -> Value {
+            json!({"id":id,"name":name,"parents":["root1"],"mimeType":"text/markdown","headRevisionId":"r1"})
+        }
+        let list = |name: &str, id: &str| {
+            list_complete_folder(&scope, |url| {
+                if url.query_pairs().any(|(key, value)| key == "pageToken" && value == "two") {
+                    if id.is_empty() { return Err(FolderError::ReadFailed); }
+                    return Ok(json!({"files":[file(id,name)]}));
+                }
+                Ok(json!({"files":[file("a","One.md")],"nextPageToken":"two"}))
+            })
+        };
+        let entries = list("Two.md", "b").unwrap();
+        assert_eq!(entries.iter().map(|entry| entry.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(list("one.md", "b"), Err(FolderError::AmbiguousName));
+        assert_eq!(list("Two.md", "a"), Err(FolderError::IncompleteListing));
+        assert_eq!(list("Two.md", ""), Err(FolderError::ReadFailed));
+    }
+
+    #[test]
+    fn full_graph_listing_stops_at_a_repeated_continuation() {
+        let scope = location(StorageProvider::OneDrive);
+        let mut continuation = first_children_url(&scope).unwrap();
+        continuation.query_pairs_mut().append_pair("$skiptoken", "same");
+        let mut requests = 0;
+        let result = list_complete_folder(&scope, |_| {
+            requests += 1;
+            Ok(json!({"value":[],"@odata.nextLink":continuation.as_str()}))
+        });
+        assert_eq!(result, Err(FolderError::IncompleteListing));
+        assert_eq!(requests, 2);
     }
 
     #[test]
