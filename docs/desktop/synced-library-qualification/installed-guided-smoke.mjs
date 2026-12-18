@@ -131,7 +131,7 @@ const invoke = (command, args = {}) => evaluate(
   'window.__TAURI_INTERNALS__.invoke(' + JSON.stringify(command) + ',' + JSON.stringify(args) + ')'
 );
 const label = text => 'document.querySelector(' + JSON.stringify('button[aria-label="' + text + '"]') + ')';
-const opener = label('Open Synced Library');
+const opener = label('Set up Synced Library');
 
 async function tap(expression, stage) {
   const point = await eventually(() => evaluate(`(()=>{const el=${expression};
@@ -193,6 +193,7 @@ try {
   assert.equal(await evaluate("!!document.querySelector('[aria-label=\"GitHub repository setup\"]')"), false);
   assert.equal(view.selectedRepository, null);
   assert.deepEqual(view.paths, []);
+  assert.equal(await evaluate("!!document.querySelector('.next-synced-location')"), false);
   assert.equal(await evaluate("Boolean([...document.querySelectorAll('.next-sync-fixture button')].find(button => button.textContent.trim() === 'Connect GitHub'))"), true);
   await quit(true);
   assert(!credentialInLogs, 'credential-shaped material in local app output');
