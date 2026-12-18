@@ -18,9 +18,11 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
     private val writeRemoved = AtomicBoolean()
     private val deletedReview = AtomicBoolean()
 
+    private val deviceApproved = AtomicBoolean()
     private val granted = AtomicBoolean()
     private val prepared = AtomicBoolean()
 
+    override fun approveDevice() { deviceApproved.set(true) }
     override fun grantSelectedAccess() { granted.set(true) }
     override fun removeWriteAccess(enabled: Boolean) { writeRemoved.set(enabled) }
     override fun removeReviewHead(enabled: Boolean) { deletedReview.set(enabled) }
@@ -82,6 +84,7 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
                 "urn:ietf:params:oauth:grant-type:device_code" -> {
                     check(form.keys == setOf("client_id", "device_code", "grant_type"))
                     check(form["device_code"] == "fixture_setup_device")
+                    if (!deviceApproved.get()) return """{"error":"authorization_pending"}"""
                     """{"access_token":"ghu_setup_first","refresh_token":"ghr_setup_first","expires_in":25,"refresh_token_expires_in":600,"token_type":"bearer"}"""
                 }
                 "refresh_token" -> {

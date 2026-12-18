@@ -1,5 +1,9 @@
 package com.vaultor.next.ui.screens
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.key
@@ -10,6 +14,8 @@ import androidx.compose.ui.text.font.FontFamily
 import com.vaultor.next.ui.theme.LocalVaultorColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +40,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -52,7 +61,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-private const val CREATE_REPOSITORY_URI = "https://github.com/new"
+private const val CREATE_REPOSITORY_URI = "https://github.com/new?visibility=private"
 private const val MANAGE_INSTALLATIONS_URI = "https://github.com/settings/installations"
 private const val VERIFICATION_URI = "https://github.com/login/device"
 
@@ -100,6 +109,15 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
     val repositoryName = selectedRepo?.stringOrNull("name")
     val installationUrl = response?.stringOrNull("installationUrl")
     var repositories by remember(lease) { mutableStateOf<List<JSONObject>?>(null) }
+    var selectedChoice by remember(lease, repositoryName) { mutableStateOf<String?>(null) }
+    var alternateLocation by remember(lease, repositoryName) { mutableStateOf<String?>(null) }
+    var showLocations by remember(lease, repositoryName) { mutableStateOf(false) }
+    var canCreateRepository by remember(lease, handle) { mutableStateOf(false) }
+    var newLibraryName by remember(lease) { mutableStateOf("") }
+    var firstRefresh by remember(lease) { mutableStateOf(false) }
+    var copiedMessage by remember(pending?.stringOrNull("id")) { mutableStateOf<String?>(null) }
+    val locations = catalog?.optJSONArray("branches").strings()
+    val destination = alternateLocation ?: catalog?.stringOrNull("defaultBranch") ?: locations.firstOrNull()
     var loadedRepositories by remember(lease) { mutableStateOf<String?>(null) }
     var loadedLocations by remember(lease) { mutableStateOf<String?>(null) }
     var waitingForConsent by remember(lease) { mutableStateOf(false) }
@@ -121,10 +139,11 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
         val request = JSONObject().put("op", op)
         when (op) {
             "poll", "cancel" -> request.put("id", pending?.stringOrNull("id") ?: return)
-            "listRepositories", "selectRepository", "selectFolder", "resolve", "listBranches", "prepareEmptyLibrary", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
+            "listRepositories", "createPrivateRepository", "selectRepository", "selectFolder", "resolve", "listBranches", "prepareEmptyLibrary", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
         }
         when (op) {
             "selectRepository" -> request.put("choice", argument ?: return)
+            "createPrivateRepository" -> request.put("name", argument ?: return)
             "selectBranch" -> request.put("branch", argument ?: return)
             "prepareEmptyLibrary" -> request.put("repository", argument ?: return)
             "selectFolder" -> request.put("folder", argument ?: return)
@@ -135,6 +154,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
         }
         if (op == "saveNote") request.put("markdown", markdown)
         if (op == "listRepositories") {
+            selectedChoice = null
             waitingForConsent = false
             refreshAfterReturn = false
         }
@@ -165,6 +185,11 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                 response = value
                 message = value.stringOrNull("message")
                 notice = value.stringOrNull("notice")
+                if (!value.isNull("canCreateRepository")) canCreateRepository = value.optBoolean("canCreateRepository")
+                if (op == "selectBranch" && branch == null && value.stringOrNull("branch") != null && message == null) {
+                    firstRefresh = true
+                    showConnection = false
+                }
                 val newCatalog = value.optJSONObject("catalog")
                 val newHandle = value.getJSONObject("authorization").stringOrNull("connectionHandle")
                 if (op in setOf("selectFolder", "selectRepository") && message == null) query = ""
@@ -201,6 +226,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
         waitingForConsent = checkOnReturn
         if (disposable) {
             if (checkOnReturn) fixture?.grantSelectedAccess()
+            if (url == VERIFICATION_URI) fixture?.approveDevice()
             return
         }
         try {
@@ -230,6 +256,13 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                 loadedLocations = repositoryName
                 send("listBranches")
             }
+        }
+    }
+
+    LaunchedEffect(firstRefresh, busy, branch, handle) {
+        if (firstRefresh && !busy && branch != null && handle != null) {
+            firstRefresh = false
+            send("pull")
         }
     }
 
@@ -341,7 +374,8 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                 item {
                     when {
                         pending != null -> {
-                            Text("Waiting for approval")
+                            Text("Approve this device", style = MaterialTheme.typography.titleMedium)
+                            Text("Copy the code and paste it on GitHub. Vaultor will continue when you approve.")
                             val colors = LocalVaultorColors.current
                             Surface(
                                 color = colors.subtleSurface,
@@ -360,9 +394,22 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                                     }
                                 }
                             }
-                            if (!disposable && pending.optString("verificationUri") == VERIFICATION_URI) {
-                                Button(onClick = { openBrowser(VERIFICATION_URI) }) { Text("Continue on GitHub") }
+                            if (pending.optString("verificationUri") == VERIFICATION_URI) {
+                                Button(onClick = {
+                                    val copied = runCatching {
+                                        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+                                        val clip = ClipData.newPlainText("GitHub approval code", pending.getString("userCode"))
+                                        clip.description.extras = PersistableBundle().apply {
+                                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                        }
+                                        clipboard.setPrimaryClip(clip)
+                                    }.isSuccess
+                                    copiedMessage = if (copied) "Code copied. Paste it on GitHub to continue."
+                                        else "Select and copy the code shown above."
+                                    openBrowser(VERIFICATION_URI)
+                                }) { Text("Copy code & open GitHub") }
                             }
+                            Text(copiedMessage ?: "Waiting for approval")
                             TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
                         }
                         handle != null -> {
@@ -370,7 +417,14 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                                 selectedRepo != null && !showConnection -> {
                                     when {
                                         catalog == null && message == null -> Text("Checking your library location…")
-                                        catalog?.optJSONArray("branches").strings().isNotEmpty() -> Text("Choose where to sync")
+                                        destination != null -> {
+                                            Text("Ready to connect", style = MaterialTheme.typography.titleMedium)
+                                            Text("$repositoryName · $destination · All folders")
+                                            if (locations.size > 1) TextButton(onClick = { showLocations = !showLocations }, enabled = !busy) {
+                                                Text(if (showLocations) "Hide sync locations" else "Change sync location")
+                                            }
+                                            Button(onClick = { send("selectBranch", destination) }, enabled = !busy) { Text("Open library") }
+                                        }
                                         catalog?.optString("visibility") == "PRIVATE" -> {
                                             Text("This private repository is empty. Vaultor will add a starter note so you can begin syncing.")
                                             Button(enabled = !busy, onClick = {
@@ -390,6 +444,12 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                                 Button(onClick = { openBrowser(installationUrl.orEmpty(), checkOnReturn = true) },
                                     enabled = !busy) { Text(label) }
                                 if (repositories?.isEmpty() == true || showConnection) {
+                                    if (canCreateRepository) {
+                                        OutlinedTextField(newLibraryName, { newLibraryName = it }, label = { Text("Name for your private library") },
+                                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                                        Button(onClick = { send("createPrivateRepository", newLibraryName.trim()) },
+                                            enabled = !busy && newLibraryName.isNotBlank()) { Text("Create private library") }
+                                    }
                                     Text("Create an empty private repository on GitHub. Return here, grant access to that repository, then choose Prepare library.")
                                     TextButton(onClick = { openBrowser(CREATE_REPOSITORY_URI) }, enabled = !busy) {
                                         Text("Create a private repository on GitHub")
@@ -428,22 +488,37 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                             }
                         }
                         response != null -> {
-                            Button(onClick = { send("connect") }, enabled = !busy) { Text("Connect GitHub") }
+                            val expired = auth?.optString("status") == "expired"
+                            if (expired) Text("The approval code expired. Get a new code to continue.")
+                            if (auth?.optString("status") == "revoked") Text("GitHub approval ended. Try connecting again.")
+                            Button(onClick = { send("connect") }, enabled = !busy) { Text(if (expired) "Get a new code" else "Connect GitHub") }
                         }
                         busy -> Text("Opening Synced Library…")
                     }
                 }
                 if (handle != null) {
-                    items(if (selectedRepo == null || showConnection) repositories.orEmpty() else emptyList(), key = { "repo:" + it.getString("choice") }) { item ->
-                        val label = item.getJSONObject("label")
+                    val choices = if (selectedRepo == null || showConnection) repositories.orEmpty() else emptyList()
+                    items(choices, key = { "repo:" + it.getString("choice") }) { option ->
+                        val label = option.getJSONObject("label")
+                        val choice = option.getString("choice")
+                        val selected = choice == selectedChoice
                         val visibility = if (label.getBoolean("public")) "Public" else "Private"
-                        TextButton(onClick = { send("selectRepository", item.getString("choice")) }, enabled = !busy) {
+                        Row(Modifier.fillMaxWidth().selectable(selected, enabled = !busy, role = Role.RadioButton,
+                            onClick = { selectedChoice = choice }).padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selected, onClick = null)
                             Text(label.getString("name") + " · " + visibility)
                         }
                     }
-                    val branches = catalog?.optJSONArray("branches").strings()
-                    items(branches, key = { "branch:$it" }) { option ->
-                        TextButton(onClick = { send("selectBranch", option) }, enabled = !busy) {
+                    if (choices.isNotEmpty()) item {
+                        Button(onClick = { send("selectRepository", selectedChoice) },
+                            enabled = !busy && choices.any { it.getString("choice") == selectedChoice }) { Text("Use repository") }
+                    }
+                    items(if (showConnection || showLocations) locations else emptyList(), key = { "branch:$it" }) { option ->
+                        TextButton(onClick = {
+                            if (branch == null) { alternateLocation = option; showLocations = false }
+                            else send("selectBranch", option)
+                        }, enabled = !busy) {
                             Text(if (option == catalog?.stringOrNull("defaultBranch")) "$option (default)" else option)
                         }
                     }

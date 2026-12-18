@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == 'c22c848f3b39f46ba62d247675985edd4e624938' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == '4f5eb8f98f4f381de90849204e2ea447f07ffe60' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -38,7 +38,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=b2859fae656690a031a6176fdb5c8fe687d97d39
+          pin=7ac07fd2a383953b1e1dc685408262bba66c11a1
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/android-synced-library-onboarding-qa.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -138,6 +138,8 @@ jobs:
           timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
+          adb shell cmd overlay enable --user 0 com.android.internal.display.cutout.emulation.tall
+          adb shell cmd overlay list --user 0 android | grep -F '[x] com.android.internal.display.cutout.emulation.tall'
           adb shell settings put system font_scale 1.25
           test "$(adb shell settings get system font_scale | tr -d '\r')" = 1.25
           adb install android-next/app/build/outputs/apk/debug/app-debug.apk
@@ -146,3 +148,14 @@ jobs:
           timeout 240 adb shell am instrument -w -r -e class com.vaultor.next.SyncedLibraryFixtureTest com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (2 tests)' "$output"
           grep -F firstRunGuidesRepositoryAccessAndResumesFromLibrary "$output"
+          mkdir -p "$RUNNER_TEMP/onboarding-captures"
+          for name in approval-oled picker-oled destination-oled; do
+            timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/onboarding-captures/$name.png" > "$RUNNER_TEMP/onboarding-captures/$name.png"
+            python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/onboarding-captures/$name.png"
+          done
+      - name: Retain only synthetic onboarding screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-synced-library-ui
+          path: ${{ runner.temp }}/onboarding-captures/*.png
+          retention-days: 2
