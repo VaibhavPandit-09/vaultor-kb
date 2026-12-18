@@ -519,6 +519,71 @@ mod tests {
     }
 
     #[test]
+    fn chosen_drive_location_uses_the_shared_library_and_reopens_its_offline_edit() {
+        use crate::synced_cloud_session::{Request, Session};
+        let path = "Nested/Externally added.md";
+        let folder = DriveFolder::open(
+            Wire {
+                added: true,
+                bad_bytes: false,
+            },
+            FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true).unwrap(),
+            "chosen",
+            Some("fixture-account"),
+        )
+        .unwrap();
+        let location = folder.root().clone();
+        let scratch = tempfile::tempdir().unwrap();
+        let db = scratch.path().join("vaultor.sqlite");
+        let mut session =
+            Session::offline(db.clone(), "fixture-workspace".into(), location.clone());
+        let opened = session
+            .execute_with_provider(Request::OpenLibrary, &location, folder)
+            .unwrap();
+        let opened = serde_json::to_value(opened).unwrap();
+        assert_eq!(opened["paths"], json!([path, "Nested/Original.md"]));
+
+        let file = session
+            .execute(Request::Open { path: path.into() }, false)
+            .unwrap();
+        let file = serde_json::to_value(file).unwrap();
+        assert_eq!(file["file"]["markdown"], "ordinary nested Markdown");
+        let editor = serde_json::from_value(file["file"]["editor"].clone()).unwrap();
+        session
+            .execute(
+                Request::Save {
+                    editor,
+                    markdown: "A protected local Drive edit.".into(),
+                },
+                false,
+            )
+            .unwrap();
+        drop(session);
+
+        let mut reopened =
+            Session::<DriveFolder<Wire>>::offline(db, "fixture-workspace".into(), location);
+        reopened.execute(Request::OpenLibrary, false).unwrap();
+        let search = reopened
+            .execute(
+                Request::Search {
+                    query: "protected local".into(),
+                },
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(search).unwrap()["matches"],
+            json!([path])
+        );
+        let file = reopened
+            .execute(Request::Open { path: path.into() }, false)
+            .unwrap();
+        let file = serde_json::to_value(file).unwrap();
+        assert_eq!(file["file"]["markdown"], "A protected local Drive edit.");
+        assert_eq!(file["file"]["pending"], true);
+    }
+
+    #[test]
     fn imports_external_descendants_without_per_file_selection_and_rejects_bad_bytes() {
         let grant = FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true).unwrap();
         let mut drive = DriveFolder::open(
