@@ -108,6 +108,10 @@ pub trait Http {
         form: &[(&str, &str)],
         access: Option<&str>,
     ) -> Result<Reply, Error>;
+
+    fn create_private_repository(&mut self, _body: &[u8], _access: &str) -> Result<Reply, Error> {
+        Err(Error::Denied)
+    }
 }
 
 pub trait Vault {
