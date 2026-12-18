@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {createPortal} from 'react-dom';
 import AppModal from '../components/modals/AppModal';
 import type { JSONContent } from '@tiptap/core';
 import SyncedNotePane from './SyncedNotePane';
@@ -25,8 +26,11 @@ export type CloudRequest =
   | { op: 'save'; editor: string; markdown: string }
   | { op: 'saveDocument'; editor: string; content: JSONContent };
 
-export default function CloudLibrary({ request, close, onBlockingChange, nativeReader = false, openOnMount = false }: {
+export type CloudMounts = { sidebar: HTMLElement | null; editor: HTMLElement | null };
+
+export default function CloudLibrary({ request, close, onBlockingChange, mounts, nativeReader = false, openOnMount = false }: {
   request: (request: CloudRequest) => Promise<View>;
+  mounts?: CloudMounts;
   nativeReader?: boolean;
   openOnMount?: boolean;
   close: () => void;
@@ -34,13 +38,12 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
 }) {
   const [view, setView] = useState<View>();
   const [query, setQuery] = useState('');
-  const [text, setText] = useState('');
   const [document, setDocument] = useState<JSONContent>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const initialRequest = useRef(request);
-  const dirty = Boolean(view?.file && (nativeReader ? document : text !== view.file.markdown));
+  const dirty = Boolean(view?.file && document);
 
   async function execute(action: CloudRequest) {
     if (running.current) return;
@@ -50,7 +53,6 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
     try {
       const next = await request(action);
       setView(next);
-      setText(next.file?.markdown ?? '');
       setDocument(undefined);
     } catch (failure) {
       setError(typeof failure === 'string' ? failure : 'Synced Library could not complete this step.');
@@ -88,14 +90,28 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
     if (view?.pendingReturn) void execute({op: 'fixtureReturn', state: view.pendingReturn, outcome});
   };
 
-  return <AppModal open title="Synced Library" description="Browse saved files and edit them offline." widthClassName="max-w-2xl"
-    onClose={() => {
-      if (running.current) return;
-      if (dirty) { setError('Save locally before closing this file.'); return; }
-      close();
-    }}>
-    <div className="next-sync-fixture">
-      {!view && (error
+  const browser = view?.opened && !view.file && <>
+        <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions"
+          onSubmit={event => {event.preventDefault(); void execute({op:'search',query});}}>
+          <input aria-label="Search files offline" type="search" value={query} disabled={busy} onChange={event => setQuery(event.target.value)}/>
+          <button type="submit" className="library-button" disabled={busy}>Search</button>
+          <button type="button" className="library-button" disabled={busy}
+            onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>
+          <button type="button" className="library-button" disabled={busy || (!nativeReader && (!view.online || !!view.pendingReturn))}
+            onClick={() => {setQuery(''); void execute({op:'refresh'});}}>Refresh files</button>
+        </form>
+        <SyncedFiles paths={view.paths} matches={view.matches} root="" disabled={busy}
+          onOpen={path => void execute({op:'open',path})}/>
+      </>;
+  const pane = view?.file && <SyncedNotePane key={view.file.editor}
+        id={view.file.editor} path={view.file.path} markdown={view.file.markdown}
+        content={view.file.content} readOnlyReason={view.file.readOnlyReason}
+        busy={busy} dirty={dirty} pending={view.file.pending} connection={false}
+        error={error} conflict={view.file.conflict} onlineMarkdown={view.file.onlineMarkdown}
+        changed={content => setDocument(JSON.stringify(content) === JSON.stringify(view.file?.content) ? undefined : content)}
+        save={() => { if (document && view.file) void execute({op:'saveDocument',editor:view.file.editor,content:document}); }}
+        close={() => void execute({op:'closeFile'})}/>;
+  const connection = <>{!view && (error
         ? <button type="button" className="library-button" disabled={busy}
             onClick={() => void execute({op: openOnMount ? 'openLibrary' : 'status'})}>{openOnMount ? 'Retry opening library' : 'Retry connection status'}</button>
         : <p role="status">{openOnMount ? 'Opening library…' : 'Checking connection…'}</p>)}
@@ -130,45 +146,32 @@ export default function CloudLibrary({ request, close, onBlockingChange, nativeR
             onClick={() => void execute({op: 'openLibrary'})}>Open saved library</button>}
         </>}
         {view.connectionNotice && <p role="status">{view.connectionNotice}</p>}
-      </section>}
-      {view?.opened && !view.file && <>
-        <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions"
-          onSubmit={event => {event.preventDefault(); void execute({op:'search',query});}}>
-          <input aria-label="Search files offline" type="search" value={query} disabled={busy} onChange={event => setQuery(event.target.value)}/>
-          <button type="submit" className="library-button" disabled={busy}>Search</button>
-          <button type="button" className="library-button" disabled={busy}
-            onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>
-          <button type="button" className="library-button" disabled={busy || (!nativeReader && (!view.online || !!view.pendingReturn))}
-            onClick={() => {setQuery(''); void execute({op:'refresh'});}}>Refresh files</button>
-        </form>
-        <SyncedFiles paths={view.paths} matches={view.matches} root="" disabled={busy}
-          onOpen={path => void execute({op:'open',path})}/>
-      </>}
-      {nativeReader && view?.file && <SyncedNotePane key={view.file.editor}
-        id={view.file.editor} path={view.file.path} markdown={view.file.markdown}
-        content={view.file.content} readOnlyReason={view.file.readOnlyReason}
-        busy={busy} dirty={dirty} pending={view.file.pending} connection={false}
-        error="" conflict={view.file.conflict} onlineMarkdown={view.file.onlineMarkdown}
-        changed={content => setDocument(JSON.stringify(content) === JSON.stringify(view.file?.content) ? undefined : content)}
-        save={() => { if (document && view.file) void execute({op:'saveDocument',editor:view.file.editor,content:document}); }}
-        close={() => void execute({op:'closeFile'})}/>}
-      {!nativeReader && view?.file && <section className="next-sync-setup-stack">
-        <button type="button" className="library-button" disabled={busy || dirty}
-          onClick={() => void execute({op:'closeFile'})}>Back to files</button>
-        <h3>{view.file.path}</h3>
-        <p role="status">{dirty ? 'Unsaved changes' : view.file.protected ? 'Protected draft' :
-          view.file.pending ? (nativeReader ? 'Saved locally. Sync is unavailable.' : 'Saved locally. Changes waiting to sync.') : 'Available offline.'}</p>
-        <textarea aria-label="Markdown" rows={8} value={text} readOnly={!view.file.editable}
-          onChange={event => setText(event.target.value)} disabled={busy}/>
-        <button type="button" className="library-button library-button-primary" disabled={busy || !dirty}
-          onClick={() => view.file && void execute({op:'save',editor:view.file.editor,markdown:text})}>Save locally</button>
-        {view.file.conflict && <section aria-label="Review conflicting changes">
-          <h4>Review conflicting changes</h4><p>{view.file.conflict}</p>
-          {view.file.onlineMarkdown && <pre aria-label="Online version">{view.file.onlineMarkdown}</pre>}
-        </section>}
-      </section>}
-      {busy && <p role="status">Working…</p>}
-      {error && <p role="alert">{error}</p>}
+      </section>}</>;
+  const feedback = <>{busy && <p role="status">Working…</p>}
+    {error && !view?.file && <p role="alert">{error}</p>}</>;
+  if (view?.opened && mounts?.sidebar && mounts.editor) {
+    return <>
+      {createPortal(<details open className="next-synced-location">
+        <summary>{view.location}</summary>
+        {connection}
+        {browser}
+        {feedback}
+        <button type="button" className="library-button" disabled={busy || dirty} onClick={close}>Close synced library</button>
+      </details>, mounts.sidebar)}
+      {pane && createPortal(pane, mounts.editor)}
+    </>;
+  }
+  return <AppModal open title="Synced Library" description="Browse saved files and edit them offline." widthClassName="max-w-2xl"
+    onClose={() => {
+      if (running.current) return;
+      if (dirty) { setError('Save locally before closing this file.'); return; }
+      close();
+    }}>
+    <div className="next-sync-fixture">
+      {connection}
+      {browser}
+      {pane}
+      {feedback}
     </div>
   </AppModal>;
 }

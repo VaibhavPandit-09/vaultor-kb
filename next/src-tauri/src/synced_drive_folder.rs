@@ -34,7 +34,7 @@ impl FullDriveGrant {
         )
     }
 
-    fn check(enabled: bool, scopes: &str, acknowledged: bool) -> Result<Self, FolderError> {
+    pub(crate) fn check(enabled: bool, scopes: &str, acknowledged: bool) -> Result<Self, FolderError> {
         if !enabled || !acknowledged || !scopes.split_ascii_whitespace().eq([FULL_DRIVE_SCOPE]) {
             return Err(FolderError::UnsupportedProvider);
         }

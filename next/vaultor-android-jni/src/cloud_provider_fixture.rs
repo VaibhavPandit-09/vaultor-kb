@@ -6,9 +6,9 @@ use jni::{
 };
 use std::{path::PathBuf, sync::Mutex};
 use uuid::Uuid;
-use vaultor_next::{synced_cloud_demo::Demo, synced_cloud_session::Request};
+use vaultor_next::{synced_cloud_demo::{Demo, DemoProvider}, synced_cloud_session::Request};
 
-static FIXTURE: Mutex<Option<(jlong, Demo)>> = Mutex::new(None);
+static FIXTURE: Mutex<Option<(jlong, DemoProvider, Demo)>> = Mutex::new(None);
 
 fn identity(lease: jlong) -> Option<Uuid> {
     workspaces()
@@ -31,13 +31,21 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeClou
     let result = (|| {
         let workspace = identity(lease).ok_or("The local workspace is no longer open.")?;
         let path = PathBuf::from(get_string(&mut env, database)?);
-        let request: Request = serde_json::from_str(&get_string(&mut env, request)?)
+        let payload = get_string(&mut env, request)?;
+        #[derive(serde::Deserialize)]
+        struct FixtureRequest {
+            #[serde(default)]
+            provider: DemoProvider,
+            #[serde(flatten)]
+            request: Request,
+        }
+        let FixtureRequest { provider, request } = serde_json::from_str(&payload)
             .map_err(|_| "Unknown cloud provider fixture request.")?;
         let mut slot = FIXTURE
             .lock()
             .map_err(|_| "The cloud provider fixture is unavailable.")?;
-        if slot.as_ref().is_none_or(|(known, _)| *known != lease) {
-            *slot = Some((lease, Demo::new(path, workspace.to_string())?));
+        if slot.as_ref().is_none_or(|(known, current, _)| *known != lease || *current != provider) {
+            *slot = Some((lease, provider, Demo::for_provider(path, workspace.to_string(), provider)?));
         }
         if identity(lease) != Some(workspace) {
             return Err("The local workspace changed.".into());
@@ -45,7 +53,7 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeClou
         let view = slot
             .as_mut()
             .expect("workspace established")
-            .1
+            .2
             .execute(request)?;
         if identity(lease) != Some(workspace) {
             return Err("The local workspace changed.".into());

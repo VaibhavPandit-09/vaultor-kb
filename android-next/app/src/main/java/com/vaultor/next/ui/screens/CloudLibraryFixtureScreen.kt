@@ -1,6 +1,7 @@
 package com.vaultor.next.ui.screens
 
 import android.content.Intent
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,26 +55,36 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     val database = remember(context) { File(context.filesDir, "cloud-provider-fixture.sqlite").absolutePath }
     var storage by remember(lease) { mutableStateOf<SyncedStorage?>(null) }
     var view by remember(lease) { mutableStateOf<JSONObject?>(null) }
-    var text by remember(lease) { mutableStateOf("") }
     var query by remember(lease) { mutableStateOf("") }
     var folder by remember(lease) { mutableStateOf("") }
     var message by remember(lease) { mutableStateOf<String?>(null) }
     var busy by remember(lease) { mutableStateOf(false) }
     val file = view?.optJSONObject("file")
-    val dirty = file != null && text != file.getString("markdown")
+    val useInjectedTransport = BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE &&
+        (screenContext as? Activity)?.intent?.getBooleanExtra("vaultor.cloud.qualification", false) == true
+    val oneDriveAvailable = BuildConfig.CLOUD_NATIVE_AUTH && BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()
+    val driveAvailable = BuildConfig.GOOGLE_DRIVE_QUALIFICATION &&
+        runCatching { VaultorRust.nativeGoogleDriveAvailable() }.getOrDefault(false)
+
+    suspend fun exchange(payload: JSONObject): JSONObject {
+        val request = payload.toString()
+        return nativeReader?.invoke(request) ?: withContext(Dispatchers.IO) {
+            VaultorRust.unwrapOk(VaultorRust.nativeCloudProviderFixture(lease, database, request)).getJSONObject("ok")
+        }
+    }
+
+    fun request(op: String) = JSONObject().put("op", op).apply {
+        if (nativeReader == null) put("provider", storage?.wire ?: "oneDrive")
+    }
 
     fun run(op: String, args: JSONObject.() -> Unit = {}) {
         if (busy) return
-        val request = JSONObject().put("op", op).apply(args).toString()
+        val payload = request(op).apply(args)
         busy = true
         message = null
         scope.launch {
             try {
-                val response = nativeReader?.invoke(request) ?: withContext(Dispatchers.IO) {
-                    VaultorRust.unwrapOk(VaultorRust.nativeCloudProviderFixture(lease, database, request)).getJSONObject("ok")
-                }
-                view = response
-                text = response.optJSONObject("file")?.getString("markdown").orEmpty()
+                view = exchange(payload)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -86,16 +97,15 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
 
     fun back() {
         if (busy) return
-        if (dirty) message = "Save locally before closing this file."
-        else if (file != null) run("closeFile")
+        if (file != null) run("closeFile")
         else onBack()
     }
 
     LaunchedEffect(lease) { if (nativeReader != null) run(if (openOnEntry) "openLibrary" else "status") }
     val document = file?.optJSONObject("content")
-    val showNativeEditor = nativeReader != null && document != null && file != null
+    val showNativeEditor = document != null && file != null
     BackHandler(enabled = !showNativeEditor) { back() }
-    if (nativeReader != null && document != null && file != null) {
+    if (document != null && file != null) {
         val pool = remember(context) { EditorWebViewPool(context) }
         val haptics = remember(context) { VaultorNextHaptics(context) }
         val theme = remember(context) { VaultorPreferences(context).themeMode }
@@ -114,8 +124,8 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                     else {
                         busy = true
                         try {
-                            val payload = JSONObject().put("op", "saveDocument").put("editor", editor).put("content", content)
-                            view = nativeReader(payload.toString())
+                            val payload = request("saveDocument").put("editor", editor).put("content", content)
+                            view = exchange(payload)
                             SaveOutcome.Saved(revision + 1, title)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -128,7 +138,13 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 onToggleTag = { _, _, _ -> }, onMoveToTrash = {}, onSaveCopy = { _, _ -> },
                 syncedActions = {
                     Text(path)
-                    Text("Sync is unavailable. Local edits stay on this device.")
+                    Text(if (file.optBoolean("pending")) "Saved locally. Sync is unavailable."
+                        else "Sync is unavailable. Local edits stay on this device.")
+                    file.optString("conflict").takeUnless { file.isNull("conflict") || it.isBlank() }?.let {
+                        Text("Review conflicting changes")
+                        Text(it)
+                        if (!file.isNull("onlineMarkdown")) Text(file.getString("onlineMarkdown"))
+                    }
                 },
             )
         }
@@ -198,26 +214,23 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         when {
             view == null && nativeReader == null -> item(key = "choose-storage") {
                 val available = listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive) +
-                    if (BuildConfig.GOOGLE_DRIVE_QUALIFICATION &&
-                        runCatching { VaultorRust.nativeGoogleDriveAvailable() }.getOrDefault(false)) {
-                        listOf(SyncedStorage.GoogleDrive)
-                    } else emptyList()
+                    if (driveAvailable || useInjectedTransport) listOf(SyncedStorage.GoogleDrive) else emptyList()
                 SyncedLibraryStoragePicker(available, storage) { storage = it }
-                Text("OneDrive uses a disposable example in this build.")
-                if (BuildConfig.CLOUD_NATIVE_AUTH && BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()) {
-                    TextButton(onClick = {
-                        screenContext.startActivity(Intent().setClassName(
-                            screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
-                        ).putExtra("workspace", workspaceId).putExtra("lease", lease))
-                    }) { Text("Verify native OneDrive sign-in") }
-                }
                 Button(onClick = {
                     when (storage) {
                         SyncedStorage.GitHub -> openGitHub()
-                        SyncedStorage.GoogleDrive -> screenContext.startActivity(Intent().setClassName(
-                            screenContext.packageName, "com.vaultor.next.synced.GoogleDriveQualificationActivity",
-                        ).putExtra("lease", lease))
-                        else -> run(if (openOnEntry) "openLibrary" else "status")
+                        SyncedStorage.GoogleDrive -> if (useInjectedTransport) run("status") else
+                            screenContext.startActivity(Intent().setClassName(
+                                screenContext.packageName, "com.vaultor.next.synced.GoogleDriveQualificationActivity",
+                            ).putExtra("lease", lease))
+                        SyncedStorage.OneDrive -> {
+                            if (!useInjectedTransport && oneDriveAvailable) {
+                                screenContext.startActivity(Intent().setClassName(
+                                    screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
+                                ).putExtra("workspace", workspaceId).putExtra("lease", lease))
+                            } else run("status")
+                        }
+                        null -> Unit
                     }
                 },
                     enabled = storage != null && !busy) { Text("Continue") }
@@ -225,17 +238,9 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             view?.optBoolean("opened") != true -> Unit
             file != null -> item(key = "file:" + file.getString("editor")) {
                 Text(file.getString("path"), style = MaterialTheme.typography.titleMedium)
-                Text(when {
-                    dirty -> "Unsaved changes"
-                    file.optBoolean("protected") -> "Protected draft"
-                    file.optBoolean("pending") -> if (nativeReader == null) "Saved locally. Changes waiting to sync." else "Saved locally. Sync is unavailable."
-                    else -> "Available offline"
-                })
-                OutlinedTextField(value = text, onValueChange = { text = it }, enabled = !busy,
-                    readOnly = nativeReader != null || !file.optBoolean("editable"), label = { Text("Markdown") },
-                    modifier = Modifier.fillMaxWidth().testTag("cloud-markdown"), minLines = 5)
-                Button(onClick = { run("save") { put("editor", file.getString("editor")); put("markdown", text) } },
-                    enabled = dirty && !busy) { Text("Save locally") }
+                Text(if (file.optBoolean("pending")) "Saved locally. Sync is unavailable." else "Available offline")
+                Text(file.optString("readOnlyReason", "Available to read offline"))
+                Text(file.getString("markdown"))
                 if (!file.isNull("conflict")) {
                     Text("Review conflicting changes", style = MaterialTheme.typography.titleMedium)
                     Text(file.getString("conflict"))

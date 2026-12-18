@@ -1,13 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState, type ComponentProps } from 'react';
 import AppModal from '../components/modals/AppModal';
-import CloudLibrary, { type CloudRequest } from './CloudLibrary';
+import CloudLibrary, { type CloudRequest, type CloudMounts } from './CloudLibrary';
 import GoogleDriveSetup from './GoogleDriveSetup';
 import SyncedLibraryFixture from './SyncedLibraryFixture';
 import { SyncedLibraryStoragePicker } from './SyncedLibraryStoragePicker';
 
-export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...props }:
-  ComponentProps<typeof SyncedLibraryFixture> & { cloudPreview: boolean; githubAvailable: boolean }) {
+export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, mounts, ...props }:
+  ComponentProps<typeof SyncedLibraryFixture> & { cloudPreview: boolean; githubAvailable: boolean; mounts?: CloudMounts }) {
   const [provider, setProvider] = useState<'github' | 'oneDrive' | 'googleDrive' | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [driveAvailable, setDriveAvailable] = useState(false);
@@ -52,11 +52,11 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
   }
   if (!cloudPreview || (confirmed && provider === 'github')) return <SyncedLibraryFixture {...props}/>;
   if (confirmed && provider === 'googleDrive' && driveAvailable) {
-    return <GoogleDriveSetup workspace={props.workspace} close={props.close} onBlockingChange={props.onBlockingChange}/>;
+    return <GoogleDriveSetup workspace={props.workspace} close={props.close} onBlockingChange={props.onBlockingChange} mounts={mounts}/>;
   }
-  if (confirmed && provider === 'oneDrive') {
-    return <CloudLibrary nativeReader={nativeAvailable === true} openOnMount={nativeAvailable === true} close={props.close} onBlockingChange={props.onBlockingChange}
-      request={(request: CloudRequest) => invoke(nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request})}/>;
+  if (confirmed && (provider === 'oneDrive' || provider === 'googleDrive')) {
+    return <CloudLibrary nativeReader={provider === 'oneDrive' && nativeAvailable === true} openOnMount={provider === 'oneDrive' && nativeAvailable === true} mounts={mounts} close={props.close} onBlockingChange={props.onBlockingChange}
+      request={(request: CloudRequest) => invoke(provider === 'oneDrive' && nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request,provider})}/>;
   }
   const oneDriveSetup = nativeAvailable && provider === 'oneDrive';
   return <AppModal open title={destination ? 'Library destination' : 'Synced Library'}
@@ -82,7 +82,7 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
           }}>Change storage</button>
         </div>}
       </> : <>
-        <SyncedLibraryStoragePicker available={[...(githubAvailable ? ['github' as const] : []), 'oneDrive', ...(driveAvailable ? ['googleDrive' as const] : [])]}
+        <SyncedLibraryStoragePicker available={[...(githubAvailable ? ['github' as const] : []), 'oneDrive', 'googleDrive']}
           selected={provider} choose={choice => {
             if (nativeBusy) return;
             setProvider(choice);

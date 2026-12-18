@@ -1,131 +1,179 @@
 package com.vaultor.next
 
+import android.content.Intent
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import com.vaultor.next.ui.MainActivity
+import com.vaultor.next.ui.theme.ThemeMode
+import com.vaultor.next.ui.theme.VaultorPreferences
 import java.io.File
-import kotlin.math.abs
-import org.junit.Assert.assertTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CloudLibraryFixtureTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
 
-    @Test fun openSaveAndRestoreExternalMarkdown() {
+    @Test
+    fun openSaveAndRestoreExternalMarkdown() {
         assumeTrue(BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE)
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openSetup()
-            clickInCloudLibrary("Connect test account")
-            clickInCloudLibrary("Cancel test sign-in")
-            showCloudLabel("Sign-in cancelled.")
-            clickInCloudLibrary("Connect test account")
-            clickInCloudLibrary("Approve test account")
-            assertReadableLabel("Apps/Vaultor")
-            capture("destination")
-            compose.onNodeWithText("Back to Library").performTouchInput { click() }
-            openSetup()
-            clickInCloudLibrary("Open library")
-            clickInCloudLibrary("Journal/")
-            clickInCloudLibrary("From another tool.md")
-            showCloudLabel("Available offline")
-            assertReadableLabel("Journal/From another tool.md")
-            compose.onNodeWithTag("cloud-markdown").assert(hasText("An external tool wrote this Markdown file.", substring = true))
-            capture("external-file")
-            compose.onNodeWithTag("cloud-markdown").performTextReplacement("# Saved in the Android fixture")
-            clickInCloudLibrary("Save locally")
-            showCloudLabel("Saved locally. Changes waiting to sync.")
-            clickInCloudLibrary("Back to files")
-            clickInCloudLibrary("Work offline")
-        }
-        ActivityScenario.launch(MainActivity::class.java).use {
-            openSetup()
-            clickInCloudLibrary("Open saved library")
-            clickInCloudLibrary("Reconnect test account")
-            clickInCloudLibrary("Return with a different account")
-            showCloudLabel("This is a different account. Connect the original account to refresh this library.")
-            compose.onNodeWithTag("cloud-search").performTextReplacement("Saved in the Android fixture")
-            clickInCloudLibrary("Search")
-            val searchHit = "Journal/From another tool.md"
-            clickInCloudLibrary(searchHit)
-            showCloudLabel("Saved locally. Changes waiting to sync.")
-            compose.onNodeWithTag("cloud-markdown").assert(hasText("# Saved in the Android fixture"))
-            capture("offline-restored")
-            clickInCloudLibrary("Back to files")
-            clickInCloudLibrary("Reconnect test account")
-            clickInCloudLibrary("Approve test account")
-            showCloudLabel("Test account connected")
-            clickInCloudLibrary("Refresh files")
-            showCloudLabel("Files refreshed.")
+        val prefs = VaultorPreferences(instrumentation.targetContext)
+        val priorTheme = prefs.themeMode
+        try {
+            prefs.themeMode = ThemeMode.OLED
+            for ((provider, prefix) in listOf("OneDrive" to "onedrive", "Google Drive" to "drive")) {
+                qualify(provider, prefix)
+            }
+        } finally {
+            prefs.themeMode = priorTheme
         }
     }
 
-    private fun openSetup() {
-        compose.waitUntil(20_000) {
-            runCatching { compose.onNodeWithContentDescription("Library options").fetchSemanticsNode() }.isSuccess
+    private fun launch(): ActivityScenario<MainActivity> {
+        val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
+            .putExtra("vaultor.cloud.qualification", true)
+        return ActivityScenario.launch(intent)
+    }
+
+    private fun enter(provider: String) {
+        tap("Library options", description = true)
+        tap("Synced Library")
+        tap(provider, scroll = true)
+        tap("Continue", scroll = true)
+    }
+
+    private fun openNote() {
+        tap("Journal/", scroll = true)
+        tap("From another tool.md", scroll = true)
+        node("Journal/From another tool.md")
+    }
+
+    private fun qualify(provider: String, prefix: String) {
+        var stage = "open the normal Library options"
+        try {
+            launch().use { scenario ->
+                enter(provider)
+                stage = "cancel and return to the same destination chooser"
+                tap("Connect test account", scroll = true)
+                tap("Cancel test sign-in", scroll = true)
+                node("Sign-in cancelled.", scroll = true)
+                tap("Connect test account", scroll = true)
+                tap("Approve test account", scroll = true)
+                node("Library destination", scroll = true)
+                capture("$prefix-destination")
+                tap("Open library", scroll = true)
+                stage = "open the nested Markdown in the regular editor"
+                openNote()
+                waitForEditor(scenario, "An external tool wrote this Markdown file.")
+                node("Bold", description = true)
+                capture("$prefix-editor")
+                scenario.onActivity { activity ->
+                    val editor = requireNotNull(findEditor(activity.window.decorView))
+                    editor.isFocusableInTouchMode = true
+                    check(editor.requestFocusFromTouch())
+                }
+                check(editorJs(scenario, "window.VaultorEditor.setTextSelection(16,16) && window.VaultorEditor.focus()") == "true")
+                stage = "save in the regular editor"
+                check(editorJs(scenario, "document.execCommand('insertText', false, ' local hosted edit ')") == "true")
+                waitForEditor(scenario, "local hosted edit")
+                node("Saved locally. Sync is unavailable.")
+                check(!device.hasObject(By.text("Sync now")))
+                tap("Back", description = true)
+                tap("Work offline", scroll = true)
+                node("Offline. Saved files are available.", scroll = true)
+            }
+            launch().use { scenario ->
+                stage = "reopen the Library and cached edit without sign-in"
+                enter(provider)
+                tap("Open saved library", scroll = true)
+                openNote()
+                waitForEditor(scenario, "local hosted edit")
+                node("Saved locally. Sync is unavailable.")
+                check(!device.hasObject(By.text("Sync now")))
+                capture("$prefix-offline")
+            }
+            println("$provider: regular editor opened from Library, saved locally and reopened offline")
+        } catch (failure: Throwable) {
+            throw AssertionError("$provider qualification stage: $stage", failure)
         }
-        compose.onNodeWithContentDescription("Library options").performClick()
-        waitFor("Synced Library")
-        compose.onNodeWithText("Synced Library").performClick()
-        clickInCloudLibrary("OneDrive")
-        clickInCloudLibrary("Continue")
     }
 
-
-    private fun clickInCloudLibrary(label: String) {
-        showCloudLabel(label)
-        compose.onNodeWithText(label).performClick()
+    private fun tap(text: String, scroll: Boolean = false, description: Boolean = false) {
+        val control = node(text, scroll, description)
+        check(control.isEnabled) { "$text is disabled" }
+        val center = control.visibleCenter
+        check(device.click(center.x, center.y)) { "Could not tap $text" }
     }
 
-    private fun showCloudLabel(label: String) {
-        compose.waitUntil(20_000) {
-            runCatching {
-                compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(label))
-            }.isSuccess
+    private fun node(text: String, scroll: Boolean = false, description: Boolean = false): UiObject2 {
+        val stop = SystemClock.uptimeMillis() + 12_000
+        var attempt = 0
+        do {
+            device.findObject(if (description) By.desc(text) else By.text(text))?.let { return it }
+            if (scroll && attempt > 1) {
+                val x = device.displayWidth / 2
+                val high = device.displayHeight * 3 / 10
+                val low = device.displayHeight * 7 / 10
+                if (attempt % 10 < 7) device.swipe(x, low, x, high, 14)
+                else device.swipe(x, high, x, low, 14)
+            }
+            attempt++
+            Thread.sleep(150)
+        } while (SystemClock.uptimeMillis() < stop)
+        error("Timed out looking for $text")
+    }
+
+    private fun waitForEditor(scenario: ActivityScenario<MainActivity>, expected: String) =
+        until("editor text") {
+            editorJs(scenario, "document.querySelector('.ProseMirror')?.textContent")?.contains(expected) == true
         }
-    }
 
-    private fun waitFor(label: String) {
-        compose.waitUntil(20_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    private fun assertReadableLabel(label: String) {
-        val pixels = compose.onNodeWithText(label).captureToImage().toPixelMap()
-        val background = pixels[0, 0].luminance()
-        val contrastingInk = (0 until pixels.height).any { y ->
-            (0 until pixels.width).any { x -> abs(pixels[x, y].luminance() - background) >= 0.35f }
+    private fun editorJs(scenario: ActivityScenario<MainActivity>, script: String): String? {
+        val finished = CountDownLatch(1)
+        var result: String? = null
+        scenario.onActivity { activity ->
+            val editor = findEditor(activity.window.decorView)
+            if (editor == null) finished.countDown()
+            else editor.evaluateJavascript(script) { result = it; finished.countDown() }
         }
-        assertTrue("Visible text should contrast with its background: " + label, contrastingInk)
+        check(finished.await(4, TimeUnit.SECONDS)) { "Timed out reading the standard note WebView" }
+        return result
+    }
+
+    private fun findEditor(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) for (index in 0 until view.childCount) {
+            findEditor(view.getChildAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun until(expected: String, timeout: Long = 12_000, condition: () -> Boolean) {
+        val stop = SystemClock.uptimeMillis() + timeout
+        do {
+            if (condition()) return
+            Thread.sleep(150)
+        } while (SystemClock.uptimeMillis() < stop)
+        error("Timed out waiting for $expected")
     }
 
     private fun capture(name: String) {
-        // PixelCopy waits for the Compose content to draw before the full display is captured.
-        compose.onRoot().captureToImage()
-        val instrument = InstrumentationRegistry.getInstrumentation()
-        val folder = File(instrument.targetContext.filesDir, "cloud-captures").apply { mkdirs() }
-        val image = requireNotNull(instrument.uiAutomation.takeScreenshot())
-        File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val directory = File(instrumentation.targetContext.filesDir, "cloud-captures").apply { mkdirs() }
+        val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        File(directory, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         image.recycle()
     }
 }

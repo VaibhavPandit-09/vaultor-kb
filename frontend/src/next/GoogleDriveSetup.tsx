@@ -1,13 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import AppModal from '../components/modals/AppModal';
-import CloudLibrary, { type CloudRequest } from './CloudLibrary';
+import CloudLibrary, { type CloudMounts, type CloudRequest } from './CloudLibrary';
 
 type Folder = { id: string; name: string };
 type Page = { folders: Folder[]; more: boolean };
 
-export default function GoogleDriveSetup({ workspace, close, onBlockingChange }: {
-  workspace: string; close: () => void; onBlockingChange: (active: boolean) => void;
+export default function GoogleDriveSetup({ workspace, close, onBlockingChange, mounts }: {
+  workspace: string; mounts?: CloudMounts; close: () => void; onBlockingChange: (active: boolean) => void;
 }) {
   const [consent, setConsent] = useState(false);
   const [saved, setSaved] = useState<string>();
@@ -58,7 +58,7 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange }:
     close();
   }
 
-  if (opened) return <CloudLibrary nativeReader openOnMount close={end} onBlockingChange={onBlockingChange}
+  if (opened) return <CloudLibrary nativeReader openOnMount mounts={mounts} close={end} onBlockingChange={onBlockingChange}
     request={(request: CloudRequest) => invokeDrive({ op: 'library', request })}/>;
 
   return <AppModal open title={trail.length ? "Choose a folder" : "Connect to Google Drive"} onClose={end} description="Use a disposable account in this qualification build.">

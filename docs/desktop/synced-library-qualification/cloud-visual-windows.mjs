@@ -131,7 +131,7 @@ const invoke = (command, args = {}) => evaluate(
   'window.__TAURI_INTERNALS__.invoke(' + JSON.stringify(command) + ',' + JSON.stringify(args) + ')'
 );
 const label = text => 'document.querySelector(' + JSON.stringify('button[aria-label="' + text + '"]') + ')';
-const opener = label('Open Synced Library');
+const opener = '[...document.querySelectorAll(".next-sidebar button")].find(el=>el.textContent.trim()==="Set up synced storage")';
 
 async function tap(expression, stage) {
   const point = await eventually(() => evaluate(`(()=>{const el=${expression};
@@ -164,13 +164,16 @@ const capture = async name => {
   const result = await send('Page.captureScreenshot',{format:'png'});
   await writeFile(join(fixture, name+'.png'),Buffer.from(result.data,'base64'));
 };
-async function enter(offline = false) {
-  await tap(opener,'Synced Library entry point');
-  await tap(`[...document.querySelectorAll('[role="dialog"] label')].find(el=>el.textContent.trim()==='OneDrive')`,'OneDrive choice');
+const sidebarButton = text => `[...document.querySelectorAll('.next-synced-sidebar button')].find(el=>el.textContent.trim()===${JSON.stringify(text)})`;
+const editorButton = text => `[...document.querySelectorAll('.next-synced-workspace button')].find(el=>el.textContent.trim()===${JSON.stringify(text)})`;
+const editor = 'document.querySelector(".next-synced-workspace .ProseMirror[contenteditable=true]")';
+async function enter(provider, prefix, offline = false) {
+  await tap(opener,'Real Library sidebar setup entry');
+  await tap(`[...document.querySelectorAll('[role="dialog"] label')].find(el=>el.textContent.trim()===${JSON.stringify(provider)})`,provider + ' choice');
   await tap(button('Continue'),'Continue');
   if (offline) {
     await tap(button('Open saved library'),'Open saved library without account return');
-    await visibleText('Offline. Saved files are available.');
+    await eventually(() => evaluate('document.querySelector(".next-synced-sidebar")?.textContent.includes("Offline. Saved files are available.")'),'Offline sidebar');
     return;
   }
   await tap(button('Connect test account'),'Start test account approval');
@@ -178,45 +181,41 @@ async function enter(offline = false) {
   await visibleText('Sign-in cancelled.');
   await tap(button('Connect test account'),'Restart test account approval');
   await tap(button('Approve test account'),'Approved test account returned');
-  await visibleText('Apps/Vaultor');
-  await capture('windows-destination');
-  await tap(button('Open library'),'Open library');
+  await visibleText('Library destination');
+  await capture(prefix+'-destination');
+  await tap(button('Open library'),'Open library in the real sidebar');
+  await eventually(() => evaluate('!!document.querySelector(".next-synced-sidebar details") && !document.querySelector("[role=dialog]")'),'Library mounted outside setup');
+}
+async function openNote() {
+  await tap(label('Open folder Journal'),'Expand Journal in the Library sidebar');
+  await tap(sidebarButton('From another tool.md'),'Open the nested file from the sidebar');
 }
 try {
-  const initial = await launch();
-  assert(initial.path);
-  await enter();
-  await tap(label('Open folder Journal'),'Journal folder');
-  await tap(button('From another tool.md'),'External file');
-  const editor = 'document.querySelector("[role=dialog] textarea")';
-  await eventually(() => evaluate(`${editor}?.value.includes('An external tool wrote this Markdown file.')`),'Externally added Markdown loaded');
-  await capture('windows-external-file');
-  await tap(editor,'Focus Markdown editor');
-  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:2});
-  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',windowsVirtualKeyCode:65,modifiers:2});
-  await send('Input.insertText',{text:'# Saved in the Windows fixture'});
-  await tap(button('Save locally'),'Save offline');
-  await visibleText('Saved locally. Changes waiting to sync.');
-  await quit(true);
-  await launch();
-  await enter(true);
-  await tap(button('Reconnect test account'),'Reconnect after restart');
-  await tap(button('Return with a different account'),'Wrong account returned');
-  await visibleText('This is a different account.');
-  await tap(label('Open folder Journal'),'Journal reopened');
-  await tap(button('From another tool.md'),'External file reopened');
-  await eventually(() => evaluate(`${editor}?.value === '# Saved in the Windows fixture'`),'Exact offline edit after restart');
-  await visibleText('Saved locally. Changes waiting to sync.');
-  await capture('windows-offline-restored');
-  await tap(button('Back to files'),'Return to offline library');
-  await tap(button('Reconnect test account'),'Retry account connection');
-  await tap(button('Approve test account'),'Original account returned');
-  await visibleText('Test account connected');
-  await tap(button('Refresh files'),'Refresh only after explicit action');
-  await visibleText('Files refreshed.');
-  await quit(true);
+  for (const [provider,prefix] of [['OneDrive','windows-onedrive'],['Google Drive','windows-drive']]) {
+    const initial = await launch();
+    assert(initial.path);
+    await enter(provider,prefix);
+    await openNote();
+    await eventually(() => evaluate(`${editor}?.textContent.includes('An external tool wrote this Markdown file.')`),'Regular note editor loaded the external Markdown');
+    await capture(prefix+'-editor');
+    await tap(editor,'Focus regular note editor');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'End',code:'End',windowsVirtualKeyCode:35,modifiers:2});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'End',code:'End',windowsVirtualKeyCode:35,modifiers:2});
+    await send('Input.insertText',{text:' Local hosted edit '+prefix});
+    await tap(editorButton('Save locally'),'Save through regular note editor');
+    await eventually(() => evaluate('document.querySelector(".next-synced-workspace")?.textContent.includes("Saved locally · Sync unavailable")'),'Saved offline status');
+    assert.equal(await evaluate(`!!(${editorButton('Sync now')})`),false);
+    await quit(false);
+    await launch();
+    await enter(provider,prefix,true);
+    await openNote();
+    await eventually(() => evaluate(`${editor}?.textContent.includes(${JSON.stringify('Local hosted edit '+prefix)})`),'Exact workspace edit after full process restart');
+    await eventually(() => evaluate('document.querySelector(".next-synced-workspace")?.textContent.includes("Saved locally · Sync unavailable")'),'Pending edit did not claim upload');
+    await capture(prefix+'-offline');
+    await quit(false);
+    console.log(JSON.stringify({sourceCommit,provider,normalSidebar:true,regularEditor:true,offlineSaveRestored:true,providerUpload:false}));
+  }
   assert(!credentialInLogs);
-  console.log(JSON.stringify({sourceCommit,foregroundView:'Synced Library',offlineSaveRestored:true,protocol:'controlled Graph responses'}));
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();

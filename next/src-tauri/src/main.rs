@@ -176,11 +176,12 @@ async fn cloud_provider_fixture(
     app: tauri::AppHandle,
     workspace: String,
     request: vaultor_next::synced_cloud_session::Request,
+    provider: Option<vaultor_next::synced_cloud_demo::DemoProvider>,
     owner: tauri::State<'_, DesktopOwner>,
 ) -> Result<vaultor_next::synced_cloud_demo::FixtureView, String> {
     use std::sync::{Mutex, OnceLock};
-    use vaultor_next::synced_cloud_demo::Demo;
-    static SESSIONS: OnceLock<Mutex<Option<(uuid::Uuid, Demo)>>> = OnceLock::new();
+    use vaultor_next::synced_cloud_demo::{Demo, DemoProvider};
+    static SESSIONS: OnceLock<Mutex<Option<(uuid::Uuid, DemoProvider, Demo)>>> = OnceLock::new();
     if !cloud_provider_fixture_available() {
         return Err("The cloud provider fixture is unavailable.".into());
     }
@@ -190,15 +191,16 @@ async fn cloud_provider_fixture(
     if !path.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
         return Err("The active workspace changed. Reopen Synced Library.".into());
     }
+    let provider = provider.unwrap_or_default();
     let data = app.path().app_data_dir().map_err(|_| "The cache is unavailable.")?;
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         let mut slot = SESSIONS.get_or_init(|| Mutex::new(None)).lock()
             .map_err(|_| "Synced Library is unavailable.")?;
-        if slot.as_ref().is_none_or(|(known, _)| *known != id) {
+        if slot.as_ref().is_none_or(|(known, current, _)| *known != id || *current != provider) {
             std::fs::create_dir_all(&data).map_err(|_| "The cache is unavailable.")?;
-            *slot = Some((id, Demo::new(data.join("cloud-provider-fixture.sqlite"), id.to_string())?));
+            *slot = Some((id, provider, Demo::for_provider(data.join("cloud-provider-fixture.sqlite"), id.to_string(), provider)?));
         }
-        slot.as_mut().expect("workspace established").1.execute(request).map_err(str::to_owned)
+        slot.as_mut().expect("workspace established").2.execute(request).map_err(str::to_owned)
     }).await.map_err(|_| "Synced Library is unavailable.")?;
     if owner.active_info() != (identity, root) {
         return Err("The active workspace changed. Reopen Synced Library.".into());

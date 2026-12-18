@@ -1,8 +1,14 @@
-//! Disposable Microsoft Graph responses for the packaged provider walkthrough.
-use crate::synced_cloud_folders::FolderError;
+//! Injected Graph and Drive responses for the packaged provider walkthrough.
+use crate::{
+    synced_cloud_cache::{FolderTransport, PinnedMarkdown},
+    synced_cloud_folders::{FolderEntry, FolderError, LibraryLocation},
+    synced_drive_folder::{DriveFolder, DriveFolderPicker, FullDriveGrant, FULL_DRIVE_SCOPE},
+    synced_drive_selection::DriveGet,
+};
 use crate::synced_cloud_session::{FixtureOutcome, Request, Session, View};
 use crate::synced_onedrive::{Authorization, Get, PersonalOneDrive};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use url::Url;
@@ -93,8 +99,71 @@ fn bounded(bytes: Vec<u8>, limit: usize) -> Result<Vec<u8>, FolderError> {
     Ok(bytes)
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DemoProvider { #[default] OneDrive, GoogleDrive }
+
+struct DemoDrive;
+
+impl DriveGet for DemoDrive {
+    fn get(&mut self, url: &Url, limit: usize) -> Result<Vec<u8>, FolderError> {
+        if url.host_str() != Some("www.googleapis.com") {
+            return Err(FolderError::InvalidLocation);
+        }
+        let folder = "application/vnd.google-apps.folder";
+        let body = b"# Added from Google Drive\n\nAn external tool wrote this Markdown file.\n";
+        let file = json!({
+            "id":"external","name":"From another tool.md","parents":["journal"],
+            "mimeType":"text/markdown","headRevisionId":"first","trashed":false,
+            "size":body.len().to_string(),"sha256Checksum":format!("{:x}", Sha256::digest(body))
+        });
+        let root = json!({"id":"drive-root","name":"My Drive","mimeType":folder,"trashed":false});
+        let chosen = json!({"id":"drive-library","name":"Vaultor","parents":["drive-root"],"mimeType":folder,"trashed":false});
+        let value = match url.path() {
+            "/drive/v3/about" => json!({"user":{"permissionId":"demo-drive-user"}}),
+            "/drive/v3/files/root" => root,
+            "/drive/v3/files/drive-library" => chosen,
+            "/drive/v3/files/external" if url.query_pairs().any(|(key, value)| key == "alt" && value == "media") => return bounded(body.to_vec(), limit),
+            "/drive/v3/files/external" => file,
+            "/drive/v3/files" => {
+                let filter = url.query_pairs().find(|(key, _)| key == "q").map(|(_, value)| value);
+                match filter.as_deref() {
+                    Some(filter) if filter.starts_with("'drive-root' in parents") => json!({"files":[chosen]}),
+                    Some(filter) if filter.starts_with("'drive-library' in parents") => json!({"files":[{"id":"journal","name":"Journal","parents":["drive-library"],"mimeType":folder,"trashed":false}]}),
+                    Some(filter) if filter.starts_with("'journal' in parents") => json!({"files":[file]}),
+                    _ => return Err(FolderError::InvalidLocation),
+                }
+            }
+            _ => return Err(FolderError::InvalidLocation),
+        };
+        bounded(serde_json::to_vec(&value).map_err(|_| FolderError::InvalidResponse)?, limit)
+    }
+}
+
+enum DemoTransport {
+    OneDrive(PersonalOneDrive<DemoGraph>),
+    GoogleDrive(DriveFolder<DemoDrive>),
+}
+
+impl FolderTransport for DemoTransport {
+    fn list(&mut self, url: &Url) -> Result<Value, FolderError> {
+        match self {
+            Self::OneDrive(wire) => wire.list(url),
+            Self::GoogleDrive(wire) => wire.list(url),
+        }
+    }
+
+    fn read_markdown(&mut self, parent: &LibraryLocation, entry: &FolderEntry, max_bytes: usize)
+        -> Result<PinnedMarkdown, FolderError> {
+        match self {
+            Self::OneDrive(wire) => wire.read_markdown(parent, entry, max_bytes),
+            Self::GoogleDrive(wire) => wire.read_markdown(parent, entry, max_bytes),
+        }
+    }
+}
+
 pub struct Demo {
-    session: Session<PersonalOneDrive<DemoGraph>>,
+    session: Session<DemoTransport>,
     online: bool,
     pending_return: Option<Uuid>,
     notice: Option<&'static str>,
@@ -111,16 +180,30 @@ pub struct FixtureView {
 }
 
 impl Demo {
+    #[cfg(test)]
     pub fn new(db: PathBuf, workspace: String) -> Result<Self, &'static str> {
-        let transport = PersonalOneDrive::open(
-            DemoGraph {
-                changed_revision: false,
-                downloaded: false,
-            },
-            DEMO_ACCOUNT,
-        )
-        .map_err(|_| "The disposable OneDrive app folder is unavailable.")?;
-        let root = transport.root().clone();
+        Self::for_provider(db, workspace, DemoProvider::OneDrive)
+    }
+
+    pub fn for_provider(db: PathBuf, workspace: String, provider: DemoProvider) -> Result<Self, &'static str> {
+        let (root, transport) = match provider {
+            DemoProvider::OneDrive => {
+                let reader = PersonalOneDrive::open(DemoGraph { changed_revision: false, downloaded: false }, DEMO_ACCOUNT)
+                    .map_err(|_| "The disposable app folder is unavailable.")?;
+                (reader.root().clone(), DemoTransport::OneDrive(reader))
+            }
+            DemoProvider::GoogleDrive => {
+                let open = || -> Result<_, FolderError> {
+                    let grant = FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true)?;
+                    let mut picker = DriveFolderPicker::open(DemoDrive, grant)?;
+                    let root = picker.root_id().to_owned();
+                    picker.folders(&root, false)?;
+                    picker.select("drive-library")
+                };
+                let reader = open().map_err(|_| "The disposable folder is unavailable.")?;
+                (reader.root().clone(), DemoTransport::GoogleDrive(reader))
+            }
+        };
         Ok(Self {
             session: Session::new(db, workspace, root, transport),
             online: false,
@@ -176,6 +259,38 @@ mod tests {
     use super::*;
     use crate::synced_cloud_cache;
     use rusqlite::Connection;
+
+    #[test]
+    fn both_provider_fixtures_supply_a_regular_editor_document_and_reopen_local_edits() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("library.sqlite");
+        for provider in [DemoProvider::OneDrive, DemoProvider::GoogleDrive] {
+            let launch = || Demo::for_provider(db.clone(), "workspace".into(), provider).unwrap();
+            let path = "Journal/From another tool.md";
+            let mut demo = launch();
+            let attempt = demo.execute(Request::BeginFixtureSignIn).unwrap().pending_return.unwrap();
+            demo.execute(Request::FixtureReturn { state: attempt, outcome: FixtureOutcome::Cancelled }).unwrap();
+            assert!(demo.execute(Request::OpenLibrary).is_err());
+            let attempt = demo.execute(Request::BeginFixtureSignIn).unwrap().pending_return.unwrap();
+            demo.execute(Request::FixtureReturn { state: attempt, outcome: FixtureOutcome::Approved }).unwrap();
+            demo.execute(Request::OpenLibrary).unwrap();
+            let view = serde_json::to_value(demo.execute(Request::Open { path:path.into() }).unwrap()).unwrap();
+            let editor = Uuid::parse_str(view["file"]["editor"].as_str().unwrap()).unwrap();
+            let mut content = view["file"]["content"].clone();
+            assert_eq!(content["type"],"doc");
+            content["content"][1]["content"][0]["text"] = json!("Local fixture edit.");
+            demo.execute(Request::SaveDocument { editor, content }).unwrap();
+            drop(demo);
+
+            let mut offline = launch();
+            offline.execute(Request::OpenLibrary).unwrap();
+            let view = serde_json::to_value(offline.execute(Request::Open { path:path.into() }).unwrap()).unwrap();
+            assert_eq!(view["file"]["pending"], true);
+            assert_eq!(view["online"], false);
+            assert!(view["file"]["markdown"].as_str().unwrap().contains("Local fixture edit."));
+        }
+    }
+
 
     #[test]
     fn graph_protocol_session_opens_external_markdown_and_restores_local_edit() {

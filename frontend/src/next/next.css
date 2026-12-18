@@ -500,3 +500,15 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-sync-device-code{display:inline-block;padding:6px 10px;margin-block:4px;background:var(--card);border:1px solid var(--border);border-radius:6px;font-size:1.15em;user-select:text}
 
 .next-sync-fixture .next-synced-note{min-height:50vh;width:100%;min-width:0}
+
+.next-synced-sidebar:not(:empty){max-height:45%;overflow:auto;overscroll-behavior:contain}
+.next-synced-location>summary{cursor:pointer;padding:7px 4px;overflow-wrap:anywhere}
+.next-synced-location summary small{color:var(--text-tertiary)}
+.next-synced-location .next-sync-file-list button{max-width:100%;overflow-wrap:anywhere;text-align:left}
+.next-synced-location input{width:100%;min-width:0}
+.next-workspace:has(>.next-synced-workspace:not(:empty)){position:relative}
+.next-workspace:has(>.next-synced-workspace:not(:empty))>:not(.next-synced-workspace){visibility:hidden}
+.next-synced-workspace:empty{display:none}
+.next-synced-workspace:not(:empty){position:absolute;inset:0;display:flex;min-width:0;z-index:2;background:var(--background)}
+.next-synced-note{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}
+.next-synced-note .next-note-actions{flex-wrap:wrap}
