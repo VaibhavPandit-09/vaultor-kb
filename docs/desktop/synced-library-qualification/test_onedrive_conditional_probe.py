@@ -17,6 +17,7 @@ class SimulatedGraph:
         self.commits = 0
         self.frozen = None
         self.ignores_condition = ignores_condition
+        self.wrong_path = False
 
     def send(self, kind, method, url, body=None, headers=None):
         assert probe.approved_url(url, kind)
@@ -41,6 +42,11 @@ class SimulatedGraph:
                 return 200, b"{}"
             assert self.tag != self.frozen
             return 412, b""
+        if "/me/drive/root:/Apps/" in url:
+            return 200, json.dumps({
+                "id": "other-item" if self.wrong_path else "item",
+                "parentReference": {"id": "root", "driveId": "drive"},
+            }).encode()
         if "/special/approot?" in url:
             return 200, json.dumps({"name": probe.FOLDER, "id": "root", "folder": {},
                                     "parentReference": {"driveId": "drive", "driveType": "personal"}}).encode()
@@ -74,6 +80,18 @@ class ProbeTest(unittest.TestCase):
             probe.run_probe(wire.send, "item", "drive", "other-root", wire.competing_edit)
         self.assertIsNone(wire.frozen)
         self.assertEqual(wire.commits, 0)
+
+    def test_path_rebinding_after_staging_stops_before_final_put(self):
+        wire = SimulatedGraph()
+
+        def compete_and_rebind():
+            wire.competing_edit()
+            wire.wrong_path = True
+
+        with self.assertRaises(probe.Refuse):
+            probe.run_probe(wire.send, "item", "drive", "root", compete_and_rebind)
+        self.assertEqual(wire.commits, 0)
+        self.assertEqual(wire.bytes, probe.COMPETITOR)
 
 
 if __name__ == "__main__":

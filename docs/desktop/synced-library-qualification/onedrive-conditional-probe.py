@@ -75,6 +75,17 @@ def run_probe(send, item_id, drive_id, folder_id, pause):
                 "Invalid fixture identifier")
     path = f"/drives/{drive_id}/items/{item_id}"
     item_url = GRAPH + path + "?$select=id,name,parentReference,file,eTag,size,remoteItem,deleted,@microsoft.graph.downloadUrl"
+    final_url = GRAPH + "/me/drive/root:/Apps/" + parse.quote(FOLDER, safe="")
+    named_item_url = final_url + "/" + parse.quote(NOTE, safe="") + "?$select=id,parentReference"
+
+    def verify_named_target():
+        status, body = send("graph", "GET", named_item_url)
+        require(status == 200, f"Named target could not be resolved under the app-folder grant (HTTP {status})")
+        candidate = json.loads(body)
+        parent = candidate.get("parentReference") or {}
+        require(candidate.get("id") == item_id and parent.get("id") == folder_id
+                and parent.get("driveId") == drive_id,
+                "The documented final path does not resolve to the intended immutable fixture item")
 
     def get_item(expected):
         status, body = send("graph", "GET", item_url)
@@ -102,6 +113,7 @@ def run_probe(send, item_id, drive_id, folder_id, pause):
             and parent.get("driveId") == drive_id and parent.get("driveType") == "personal"
             and isinstance(root.get("folder"), dict) and not root.get("deleted") and not root.get("remoteItem"),
             "Only the explicitly selected named Personal qualification app folder is allowed")
+    verify_named_target()
     frozen = get_item(ORIGINAL)
     status, body = send("graph", "POST", GRAPH + path + "/createUploadSession",
                         json.dumps({"deferCommit": True}).encode(),
@@ -122,7 +134,7 @@ def run_probe(send, item_id, drive_id, folder_id, pause):
     # The documented example addresses the parent path and supplies the file
     # name in JSON. This probe checks that this route actually enforces the
     # original file revision for an existing item in the app folder.
-    final_url = GRAPH + "/me/drive/root:/Apps/" + parse.quote(FOLDER, safe="")
+    verify_named_target()
     status, _ = send("graph", "PUT", final_url, json.dumps({
         "name": NOTE,
         "@microsoft.graph.conflictBehavior": "replace",
