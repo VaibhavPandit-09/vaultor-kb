@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '7686df475fe5e2068dab21b1080e0b3bcd07bc14' &&
+      github.event.before == '00c0ac95de6b4e8ba3c36d5e7c1eb5fdaa8e1e60' &&
       github.run_attempt == 1
     strategy:
       fail-fast: false
@@ -96,7 +96,7 @@ jobs:
           }
           $report = Get-Content -LiteralPath (Join-Path $fixture 'verification-manifest.json') -Raw | ConvertFrom-Json
           if ($report.sourceCommit -cne 'c7e14022b1ece7cdc106fe2e20529b09596f218e' -or $report.version -cne '0.33.1' -or
-              $report.activationCommit -cne '7686df475fe5e2068dab21b1080e0b3bcd07bc14' -or $report.runId -ne [long]'50293060495' -or
+              $report.activationCommit -cne '052444a0d01ad802c8f1e1fed5098b5884d28c94' -or $report.runId -ne [long]'50293060495' -or
               $report.signerSHA256 -cne '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b' -or
               $report.installerSHA256 -cne $env:CANDIDATE_SHA256 -or $report.signatureSHA256 -cne $env:SIGNATURE_SHA256 -or
               $report.installerBytes -ne $expected[$candidate][1] -or !$report.installedEditorConversion -or
