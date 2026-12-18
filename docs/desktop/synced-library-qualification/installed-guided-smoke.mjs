@@ -182,7 +182,9 @@ try {
   assert.equal(await evaluate("Boolean(document.querySelector('.next-sync-fixture button.library-button-primary')?.textContent.includes('Connect GitHub'))"), true);
   assert.equal(await evaluate("!document.querySelector('.next-sync-fixture')?.textContent.includes('@VaibhavPandit-09')"), true);
   const view = await checkPublicView();
-  assert.equal(view.authorization.status, 'disconnected');
+  // Auth::resume reports reconnectRequired for a missing vault entry.
+  // This probe owns a fresh profile and has already verified the Connect action.
+  assert.equal(view.authorization.status, 'reconnectRequired');
   assert.equal(view.authorization.connectionHandle, null);
   assert.equal(view.authorization.authorization, null);
   assert.equal(view.simulation, false);

@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'd92f6f09b890f69975cc006b43aef2f1844c6be8' &&
+      github.event.before == 'db4244429d072e2311a7d1b0e9542402e4356da0' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -329,7 +329,7 @@ jobs:
             $syncProbe = Join-Path $fixture 'installed-release-package.mjs'
             node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","../candidate-evidence","show","HEAD:docs/desktop/synced-library-qualification/installed-guided-smoke.mjs"]));' $syncProbe
             if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $syncProbe -Algorithm SHA256).Hash.ToLowerInvariant() -cne
-                'e090bc484221f73548bf40be25275f19521061515d1147b443a922c5feaffc70') {
+                'f8518bdba8b8fd60b7a88bf9424d81557ac647dd075bf624011c21ee247d6e83') {
               throw 'Synced Library smoke probe differs from review'
             }
             $slug = $env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG
