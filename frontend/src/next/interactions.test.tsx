@@ -148,7 +148,7 @@ it('selects a GitHub folder from Library and finds locally cached notes offline'
  }
 });
 
-it('guides first-run Synced Library sign-in, selected access and folder browsing without publishing', async () => {
+it('guides first-run Synced Library sign-in, selected access and folder browsing without publishing queued edits', async () => {
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;
  const installUrl='https://github.com/apps/vaultor-disposable/installations/new';
@@ -158,13 +158,14 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
  let approved=false;
  let granted=false;
  let chosen=false;
+ let prepared=false;
  let branch:string|null=null;
  let paths:string[]=[];
  nativeInvoke.mockImplementation(async(name,args)=>{
   if(name==='synced_library_setup_available')return true;
   if(name==='synced_library_fixture_available')return false;
   if(name!=='synced_library_setup')return fallback(name,args);
-  const request=args?.request as {op:string;choice?:string;branch?:string;path?:string};
+  const request=args?.request as {op:string;choice?:string;branch?:string;path?:string;repository?:string};
   if(request.op==='connect'){auth='awaitingApproval';attempts++;}
   if(request.op==='cancelAuthorization')auth='cancelled';
   if(request.op==='pollAuthorization'&&approved)auth='connected';
@@ -173,10 +174,16 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
    expect(args).toMatchObject({connectionHandle:'grant'});
    chosen=true;
   }
+  if(request.op==='prepareEmptyLibrary'){
+   expect(request.repository).toBe(selected.name);
+   expect(args).toMatchObject({connectionHandle:'grant'});
+   expect(prepared).toBe(false);
+   prepared=true;
+  }
   if(request.op==='selectBranch')branch=request.branch!;
-  if(request.op==='pullBranch')paths=['Work/README.md'];
+  if(request.op==='pullBranch')paths=['Welcome.md'];
   return {repositoryPicker:true,installationUrl:installUrl,selectedRepository:chosen?selected:null,branch,paths,
-   catalog:request.op==='listBranches'?{account:'sample',repository:selected.name,visibility:'PRIVATE',defaultBranch:'main',branches:['main']}:null,
+   catalog:['listBranches','prepareEmptyLibrary'].includes(request.op)?{account:'sample',repository:selected.name,visibility:'PRIVATE',defaultBranch:prepared?'main':null,branches:prepared?['main']:[]}:null,
    repositories:request.op==='listRepositories'?(granted?[{choice:'verified-choice',label:selected}]:[]):null,
    note:request.op==='openNote'?{session:'note',path:request.path,markdown:'# First file',local:'cached',conflict:null}:null,
    authorization:{status:auth,connectionHandle:auth==='connected'?'grant':null,authorization:auth==='awaitingApproval'?
@@ -210,11 +217,14 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
   await dialog.findByRole('option',{name:'sample/private-files (private)'});
   fireEvent.change(dialog.getByRole('combobox',{name:'GitHub repository'}),{target:{value:'verified-choice'}});
   fireEvent.click(dialog.getByRole('button',{name:'Use repository'}));
+  const prepare = await dialog.findByRole('button',{name:'Prepare library'});
+  expect(prepared).toBe(false);
+  fireEvent.click(prepare);
   await dialog.findByRole('option',{name:'main (default)'});
+  expect(dialog.queryByRole('button',{name:'Prepare library'})).toBeNull();
   fireEvent.change(dialog.getByLabelText('Location'),{target:{value:'main'}});
   fireEvent.click(await dialog.findByRole('button',{name:'Refresh files'}));
-  fireEvent.click(await dialog.findByRole('button',{name:'Open folder Work'}));
-  fireEvent.click(dialog.getByRole('button',{name:'README.md'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Welcome.md'}));
   await dialog.findByDisplayValue('# First file');
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {

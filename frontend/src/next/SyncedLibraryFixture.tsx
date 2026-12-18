@@ -18,6 +18,7 @@ type Request =
   | { op: 'pollAuthorization' | 'approveDevice' | 'cancelAuthorization' | 'expireDeviceCode'; id: string }
   | { op: 'selectRepository'; choice: string }
   | { op: 'selectBranch'; branch: string }
+  | { op: 'prepareEmptyLibrary'; repository: string }
   | { op: 'selectFolder'; path: string | null }
   | { op: 'search'; query: string }
   | { op: 'open'; sample: Sample }
@@ -407,7 +408,13 @@ export default function SyncedLibraryFixture({
                     {branch}{branch === catalog.defaultBranch ? ' (default)' : ''}
                   </option>)}
                 </select>
-              </> : <p role="status">This repository has no starting branch. Initialize it on GitHub, then check locations again.</p>}
+              </> : production && view.selectedRepository && !view.selectedRepository.public && catalog.visibility === 'PRIVATE'
+                ? <>
+                  <p>This private repository is empty. Vaultor will add a starter note so you can begin syncing.</p>
+                  <button type="button" className="library-button library-button-primary" disabled={locked}
+                    onClick={() => void perform({ op: 'prepareEmptyLibrary', repository: catalog.repository })}>Prepare library</button>
+                </>
+                : <p role="status">There is no sync location yet. Choose an initialized repository or an empty private repository.</p>}
             </>}
           </>}
           </>}

@@ -17,12 +17,12 @@ export default function GitHubRepositorySetup({ installationUrl, disabled, hasCh
       disabled={disabled} onClick={() => open(installationUrl)}>
       {hasChoices ? 'Grant access to another repository' : 'Choose a repository on GitHub'}
     </button>
-    {!hasChoices && <details>
+    <details>
       <summary>Need a new repository?</summary>
-      <p>Choose Private on GitHub and initialize it with a README so it has a starting branch. Then grant access to that repository.</p>
+      <p>Create an empty private repository on GitHub. Return here, grant access to that repository, then choose Prepare library.</p>
       <button type="button" className="library-button" disabled={disabled}
         onClick={() => open(createRepository)}>Create a private repository on GitHub</button>
-    </details>}
+    </details>
     {settings && <button type="button" className="library-button" disabled={disabled}
       onClick={() => open(manageInstallations)}>Manage access on GitHub</button>}
   </section>;
