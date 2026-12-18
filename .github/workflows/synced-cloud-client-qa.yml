@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-library-drive-providers-android-contrast
+  group: synced-library-drive-providers-reconnect
   cancel-in-progress: false
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '8598d3702e93ca283e809f0c84d1d59ca6e65c9e' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd73d6de667c20ea499c5820cd9050fc8712a81ae' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=03c23e2dd5217dbc8617926331842191111fcb0a
+          pin=d5a3d24b0301ca9317a22b347a160c67dae93ba6
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -162,14 +162,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'fc48337ae38b3f35fbd073c98d5c328ec0396789' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd73d6de667c20ea499c5820cd9050fc8712a81ae' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: fc48337ae38b3f35fbd073c98d5c328ec0396789
+      PRODUCT_SHA: d5a3d24b0301ca9317a22b347a160c67dae93ba6
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
