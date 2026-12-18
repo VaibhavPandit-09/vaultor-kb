@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use url::Url;
 
+const DEMO_ACCOUNT: &str = "demo-account";
 const ORIGINAL: &str = "# Reading list\n\nA pre-existing Markdown file.\n";
 const EXTERNAL: &str = "# Added from OneDrive\n\nAn external tool wrote this Markdown file.\n";
 
@@ -30,15 +31,12 @@ impl Get for DemoGraph {
         limit: usize,
     ) -> Result<Vec<u8>, FolderError> {
         let result = match (authorization, url.host_str(), url.path()) {
-            (Authorization::Graph, Some("graph.microsoft.com"), "/v1.0/me/drive") => {
-                json!({"id":"demo-drive","driveType":"personal","owner":{"user":{"id":"demo-account"}}})
-            }
             (
                 Authorization::Graph,
                 Some("graph.microsoft.com"),
                 "/v1.0/me/drive/special/approot",
             ) => {
-                json!({"id":"apps-vaultor","name":"Vaultor","parentReference":{"driveId":"demo-drive"},"folder":{}})
+                json!({"id":"apps-vaultor","name":"Vaultor","parentReference":{"driveId":"demo-drive","driveType":"personal"},"folder":{}})
             }
             (
                 Authorization::Graph,
@@ -99,10 +97,13 @@ pub struct Demo {
 
 impl Demo {
     pub fn new(db: PathBuf, workspace: String) -> Result<Self, &'static str> {
-        let transport = PersonalOneDrive::open(DemoGraph {
-            changed_revision: false,
-            downloaded: false,
-        })
+        let transport = PersonalOneDrive::open(
+            DemoGraph {
+                changed_revision: false,
+                downloaded: false,
+            },
+            DEMO_ACCOUNT,
+        )
         .map_err(|_| "The disposable OneDrive app folder is unavailable.")?;
         let root = transport.root().clone();
         Ok(Self {
@@ -171,17 +172,23 @@ mod tests {
     #[test]
     fn changed_graph_revision_cannot_replace_a_cached_inventory() {
         let mut db = Connection::open_in_memory().unwrap();
-        let mut stable = PersonalOneDrive::open(DemoGraph {
-            changed_revision: false,
-            downloaded: false,
-        })
+        let mut stable = PersonalOneDrive::open(
+            DemoGraph {
+                changed_revision: false,
+                downloaded: false,
+            },
+            DEMO_ACCOUNT,
+        )
         .unwrap();
         let location = stable.root().clone();
         synced_cloud_cache::refresh(&mut db, "workspace", &location, &mut stable).unwrap();
-        let mut changed = PersonalOneDrive::open(DemoGraph {
-            changed_revision: true,
-            downloaded: false,
-        })
+        let mut changed = PersonalOneDrive::open(
+            DemoGraph {
+                changed_revision: true,
+                downloaded: false,
+            },
+            DEMO_ACCOUNT,
+        )
         .unwrap();
         assert!(
             synced_cloud_cache::refresh(&mut db, "workspace", &location, &mut changed).is_err()

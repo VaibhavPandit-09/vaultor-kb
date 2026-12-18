@@ -32,27 +32,26 @@ pub struct PersonalOneDrive<T> {
 }
 
 impl<T: Get> PersonalOneDrive<T> {
-    pub fn open(mut transport: T) -> Result<Self, FolderError> {
-        let drive = graph(&mut transport, "/me/drive?$select=id,driveType,owner")?;
-        if drive["driveType"].as_str() != Some("personal") {
-            return Err(FolderError::UnsupportedProvider);
-        }
-        let drive_id = drive["id"].as_str().ok_or(FolderError::InvalidLocation)?;
-        // Bind to the immutable OneDrive owner and drive, never a typed account name.
-        let account = drive["owner"]["user"]["id"]
-            .as_str()
-            .ok_or(FolderError::InvalidLocation)?;
+    /// The native grant owner supplies the verified subject from its personal Microsoft session.
+    pub fn open(mut transport: T, account: &str) -> Result<Self, FolderError> {
+        // The drive-wide discovery endpoint needs a separate Files.Read grant.
         let folder = graph(
             &mut transport,
-            "/me/drive/special/approot?$select=id,name,parentReference,folder,remoteItem,deleted",
+            "/me/drive/special/approot?$select=id,parentReference,folder,remoteItem,deleted",
         )?;
+        let parent = &folder["parentReference"];
+        if parent["driveType"].as_str() != Some("personal") {
+            return Err(FolderError::UnsupportedProvider);
+        }
         if !folder["folder"].is_object()
             || !folder["remoteItem"].is_null()
             || !folder["deleted"].is_null()
-            || folder["parentReference"]["driveId"].as_str() != Some(drive_id)
         {
             return Err(FolderError::InvalidLocation);
         }
+        let drive_id = parent["driveId"]
+            .as_str()
+            .ok_or(FolderError::InvalidLocation)?;
         let root = LibraryLocation {
             provider: StorageProvider::OneDrive,
             account_id: account.to_owned(),
