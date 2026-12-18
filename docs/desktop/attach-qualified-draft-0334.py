@@ -32,7 +32,7 @@ def read_draft(draft):
     require(master['object']['sha'] == 'bbd8554973bf150c2b83c665168e09cd4a3e665e', 'Approved master changed')
     latest = json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/releases/latest']))
     require(latest['id'] == 488031849 and latest['tag_name'] == 'v0.33.3'
-            and latest['target_commitish'] == '130cb705ac5d5b505e4f4937a0715dbdee88697d'
+            and latest['target_commitish'] == 'd7b3694f812e9d1a0915521deefa1db7648dc44c'
             and latest['draft'] is False and latest['prerelease'] is False,
             'Approved public baseline changed')
     feed = [asset for asset in latest['assets'] if asset['name'] == 'vaultor-next-windows-update.json']

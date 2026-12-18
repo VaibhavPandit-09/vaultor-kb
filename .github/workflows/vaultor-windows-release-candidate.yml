@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '3b967798541ebcbf189efb431a612ab9fe15858a' &&
+      github.event.before == '657c8ec669fe2a6bfb69ef1aa3488a0c7f5e9ee7' &&
       github.run_attempt == 1
     permissions:
       contents: write
