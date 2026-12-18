@@ -367,7 +367,7 @@ export default function SyncedLibraryFixture({
       description={production ? "Browse files, work offline, and choose when to sync your changes." : "Sample repository using simulated GitHub responses on this device."}
       onClose={dismiss}>
       <div className="next-sync-fixture">
-        {production && (view?.branch || hasGrant) && <button type="button" className="library-button"
+        {production && (view?.branch || hasGrant) && <button type="button" className="library-button next-sync-connection-settings"
           aria-expanded={showConnection} disabled={locked} onClick={() => setShowConnection(!showConnection)}>
           Connection settings
         </button>}
@@ -401,7 +401,7 @@ export default function SyncedLibraryFixture({
         {view?.authorization.status === 'cancelled' && <p role="status">Authorization cancelled.</p>}
         {view && (production || view.repository) && (!device || view.branch) && <div className="next-sync-fixture-actions">
           {(!production || !view.branch || showConnection) && <>
-          {view.selectedRepository && <p>
+          {view.selectedRepository && (!production || !catalog || showConnection) && <p>
             Repository: {view.selectedRepository.name} ({view.selectedRepository.public ? 'public' : 'private'})
             {view.selectedRepository.public && '. Synced edits in this repository will be public.'}
           </p>}
@@ -435,8 +435,9 @@ export default function SyncedLibraryFixture({
               {(!production || showConnection) && <p>{catalog.account} · {catalog.repository}</p>}
               {catalog.visibility === 'PUBLIC' && !view.selectedRepository && <p>Synced edits in this repository will be public.</p>}
               {catalog.branches.length && production && !view.branch ? <section className="next-sync-setup-stack" aria-label="Library destination">
-                <h3>Ready to connect</h3>
+                <h3>Library destination</h3>
                 <p>{catalog.repository} · {destination} · All folders</p>
+                {view.selectedRepository?.public && <p>Anyone can read changes you sync to this public repository.</p>}
                 {catalog.branches.length > 1 && <details>
                   <summary>Change sync location</summary>
                   <label htmlFor="next-sync-advanced-location">Location</label>
@@ -507,11 +508,9 @@ export default function SyncedLibraryFixture({
         {production && view?.branch && view.selectedRepository?.public && !showConnection &&
           <p>This connection is public. Anyone can read changes you sync.</p>}
         {view && <div role="status" className="next-sync-fixture-status">
-          <p>{production
-            ? view.connection === 'connected'
-              ? (view.branch ? 'Connected. Refresh files to get the latest online changes.' : view.selectedRepository ? 'Choose a location to start.' : 'Connected. Choose a repository to continue.')
-              : 'Disconnected. Your local files and saved changes are still available.'
-            : connectionStatus[view.connection]}</p>
+          {!production ? <p>{connectionStatus[view.connection]}</p> : !device && view.branch &&
+            <p>{view.connection === 'connected' ? 'Connected. Refresh files to get the latest online changes.'
+              : 'Disconnected. Your local files and saved changes are still available.'}</p>}
           {production && view.branch && <p>Folder: {view.folder ?? 'All folders'}</p>}
           {matches && <p>{matches.length === 1 ? '1 matching file' : `${matches.length} matching files`}</p>}
           {view.feedback && <p>{view.feedback}</p>}
