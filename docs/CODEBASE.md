@@ -533,7 +533,7 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ### 2026-12-18 — Decode Drive and OneDrive Synced Library folder listings
 
-A shared adapter checkpoint validates the provider, drive and parent on listing. It returns a folder only after all pages succeed and rejects continuation loops and cross-page collisions. Exact file readback is required to classify a lost response. Five focused Rust fixture tests cover listing and replay. It is disconnected from the installed product. See [Drive and OneDrive for Synced Library](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md).
+A shared adapter checkpoint validates the provider, drive and parent on listing. It returns a folder only after all pages succeed and rejects continuation loops and cross-page collisions. Exact file readback is required to classify a lost response. The folder-create planners bind Google receipts to a reserved ID and require user review after an ambiguous OneDrive result. Seven focused Rust fixture tests cover listing, creation and replay. It is disconnected from the installed product. See [Drive and OneDrive for Synced Library](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md).
 
 ### 2026-12-18 — Prepare empty private Synced Libraries in Vaultor
 

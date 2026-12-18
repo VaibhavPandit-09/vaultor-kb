@@ -1,6 +1,6 @@
 //! Initial folder adapters for Synced Library. Transport and credentials stay native.
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use url::Url;
 
@@ -152,6 +152,75 @@ pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<F
     Ok(FolderPage { entries, next })
 }
 
+/// A folder-create request scoped to an already authorized parent.
+pub struct CreateFolder {
+    pub url: Url,
+    pub body: Value,
+    name: String,
+    generated_id: Option<String>,
+    parent: LibraryLocation,
+}
+
+impl CreateFolder {
+    /// The Google ID must come from files.generateIds and be persisted before the
+    /// first create request. Graph currently provides no equivalent ID.
+    pub fn new(
+        parent: LibraryLocation,
+        name: &str,
+        generated_id: Option<&str>,
+    ) -> Result<Self, FolderError> {
+        if name.is_empty() || name.len() > 255 || name.trim() != name
+            || name.chars().any(char::is_control) || name.contains(['/', '\\'])
+            || matches!(name, "." | "..")
+        {
+            return Err(FolderError::InvalidLocation);
+        }
+        let mut url = first_children_url(&parent)?;
+        url.set_query(None);
+        let body = match (parent.provider, generated_id) {
+            (StorageProvider::GoogleDrive, Some(id)) if identifier(id) => {
+                url.query_pairs_mut().append_pair("fields", "id,name,parents,mimeType");
+                json!({"id": id, "name": name, "parents": [&parent.folder_id],
+                    "mimeType": "application/vnd.google-apps.folder"})
+            }
+            (StorageProvider::OneDrive, None) => {
+                if name.contains(['"', '*', ':', '<', '>', '?', '|']) || name.ends_with('.') {
+                    return Err(FolderError::InvalidLocation);
+                }
+                json!({"name": name, "folder": {}, "@microsoft.graph.conflictBehavior": "fail"})
+            }
+            _ => return Err(FolderError::InvalidLocation),
+        };
+        Ok(Self { url, body, name: name.into(), generated_id: generated_id.map(str::to_owned), parent })
+    }
+
+    /// Accept the successful create response only for this requested folder and parent.
+    pub fn verify_receipt(&self, response: &Value) -> Result<FolderEntry, FolderError> {
+        let list = if self.parent.provider == StorageProvider::GoogleDrive {
+            json!({"files": [response]})
+        } else {
+            json!({"value": [response]})
+        };
+        let mut page = decode_children(&self.parent, &list)?;
+        let entry = page.entries.pop().ok_or(FolderError::InvalidResponse)?;
+        if !entry.folder || entry.name != self.name
+            || self.generated_id.as_ref().is_some_and(|id| id != &entry.id)
+        {
+            return Err(FolderError::InvalidResponse);
+        }
+        Ok(entry)
+    }
+
+    /// Recover a Google create only by fetching its exact reserved ID. An
+    /// ambiguous Graph result requires the user to review and select a folder.
+    pub fn recover_reserved_folder(&self, response: &Value) -> Result<FolderEntry, FolderError> {
+        if self.generated_id.is_none() {
+            return Err(FolderError::IncompleteListing);
+        }
+        self.verify_receipt(response)
+    }
+}
+
 /// Read a bounded complete folder listing. Callers can replace cached entries
 /// only after success. A returned listing is not a pinned snapshot of file bytes.
 pub fn list_complete_folder(
@@ -272,6 +341,33 @@ mod tests {
         });
         assert_eq!(result, Err(FolderError::IncompleteListing));
         assert_eq!(requests, 2);
+    }
+
+    #[test]
+    fn drive_create_is_bound_to_a_reserved_id_and_never_adopts_a_namesake() {
+        let scope = location(StorageProvider::GoogleDrive);
+        let plan = CreateFolder::new(scope, "Reading notes", Some("reserved_1")).unwrap();
+        assert_eq!(plan.url.as_str(), "https://www.googleapis.com/drive/v3/files?fields=id%2Cname%2Cparents%2CmimeType");
+        assert_eq!(plan.body["id"], "reserved_1");
+        assert_eq!(plan.body["parents"], json!(["root1"]));
+        let mut receipt = json!({"id":"reserved_1","name":"Reading notes","parents":["root1"],"mimeType":"application/vnd.google-apps.folder"});
+        assert_eq!(plan.recover_reserved_folder(&receipt).unwrap().id, "reserved_1");
+        receipt["id"] = json!("another");
+        assert_eq!(plan.recover_reserved_folder(&receipt), Err(FolderError::InvalidResponse));
+    }
+
+    #[test]
+    fn graph_create_fails_on_name_collision_and_does_not_replay_an_unknown_result() {
+        let scope = location(StorageProvider::OneDrive);
+        assert!(CreateFolder::new(scope.clone(), "../Other", None).is_err());
+        let plan = CreateFolder::new(scope, "Reading notes", None).unwrap();
+        assert_eq!(plan.url.as_str(), "https://graph.microsoft.com/v1.0/drives/drive1/items/root1/children");
+        assert_eq!(plan.body["@microsoft.graph.conflictBehavior"], "fail");
+        let mut receipt = json!({"id":"new1","name":"Reading notes","parentReference":{"id":"root1","driveId":"drive1"},"folder":{}});
+        assert_eq!(plan.verify_receipt(&receipt).unwrap().id, "new1");
+        assert_eq!(plan.recover_reserved_folder(&receipt), Err(FolderError::IncompleteListing));
+        receipt["parentReference"]["id"] = json!("other");
+        assert_eq!(plan.verify_receipt(&receipt), Err(FolderError::InvalidResponse));
     }
 
     #[test]
