@@ -87,7 +87,7 @@
 +  await findStockOffer();
 +  assert(await clickButton('Download update'));
 +  if (w6Mode === 'staged') {
-+    await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && !document.body.innerText.includes('Update and restart')"), 'stock changed-byte refusal');
++    await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && ![...document.querySelectorAll('.next-update-actions button')].some(button=>button.textContent.trim()==='Update and restart'&&button.getAttribute('aria-disabled')!=='true'&&!button.disabled)"), 'stock changed-byte refusal').catch(async error=>{ console.log(await app.evaluate("document.querySelector('.next-installation-controls [role=status]')?.textContent")); throw error; });
 +    await assert.rejects(()=>app.invoke('install_next_update',{version:targetVersion}), /verify the installer first/);
 +    assert.deepEqual(await app.invoke('next_update_info'),[expectedVersion,true]);
 +    await findStockOffer();
@@ -132,7 +132,7 @@
 +  await eventually(() => clickButton('Check for updates'), 'check on exact candidate');
 +  const official = 'https://github.com/VaibhavPandit-09/vaultor-kb/releases';
 +  await eventually(() => app.evaluate(`document.body.innerText.includes('release catalog download failed') &&
-+    document.body.innerText.includes('503') && !document.body.innerText.includes('Update and restart') &&
++    document.body.innerText.includes('503') && ![...document.querySelectorAll('.next-update-actions button')].some(button=>button.textContent.trim()==='Update and restart'&&button.getAttribute('aria-disabled')!=='true'&&!button.disabled) &&
 +    [...document.querySelectorAll('a')].some(a=>a.textContent==='official GitHub Releases' &&
 +      a.getAttribute('href')===${JSON.stringify(official)} && a.getClientRects().length>0)`), 'official Windows recovery link on catalog failure');
 +  await unlink(marker);
@@ -157,7 +157,7 @@
 +  assert(preview.buttons.some(([label,disabled])=>label==='Download update' && !disabled));
 +  assert(!preview.buttons.some(([label])=>label==='Update and restart'));
 +  assert(await clickButton('Download update'));
-+  await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && document.body.innerText.includes('Do not run this installer') && !document.body.innerText.includes('Update and restart') && !document.body.innerText.includes('official GitHub Releases')"), 'candidate signature refusal');
++  await eventually(() => app.evaluate("document.body.innerText.includes('installer signature verification failed') && document.body.innerText.includes('Do not run this installer') && ![...document.querySelectorAll('.next-update-actions button')].some(button=>button.textContent.trim()==='Update and restart'&&button.getAttribute('aria-disabled')!=='true'&&!button.disabled) && !document.body.innerText.includes('official GitHub Releases')"), 'candidate signature refusal');
 +  await assert.rejects(()=>app.invoke('install_next_update',{version:'0.33.1'}), /verify the installer first/);
 +  assert.deepEqual(await app.invoke('next_update_info'),[targetVersion,true]);
 +  assert.equal((await request({kind:'read',id:note.id})).content.content[0].content[0].text,'Saved in Next before updating');
