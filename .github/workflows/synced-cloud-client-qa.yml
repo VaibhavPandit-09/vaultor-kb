@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '8bb9f0c3b23a0bc5a87c4234494534e2b4f11040' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4b4bbb6938271313d1033d0587c8014d052bc57f' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=df6eda9f2b6ae0de2aed66e896c8796194cb3f0d
+          pin=ca4bdc06fad82a974479d620c6dab753197a7983
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -173,8 +173,11 @@ jobs:
           output="$RUNNER_TEMP/cloud-journey.txt"
           timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#openSaveAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (1 test)' "$output"
+          account_log="$RUNNER_TEMP/cloud-msal-callback.txt"
+          timeout 100 adb shell am instrument -w -r -e class com.vaultor.next.synced.OneDriveNativeAuthTest#verifiesQualificationCertificateAndSealedAccountAcrossRevocation com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$account_log"
+          grep -F 'OK (1 test)' "$account_log"
           mkdir -p "$RUNNER_TEMP/android-cloud-captures"
-          for name in destination external-file offline-restored; do
+          for name in onedrive-destination onedrive-editor onedrive-offline drive-destination drive-editor drive-offline; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name.png" > "$RUNNER_TEMP/android-cloud-captures/$name.png"
             python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name.png"
           done
@@ -186,14 +189,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '8bb9f0c3b23a0bc5a87c4234494534e2b4f11040' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4b4bbb6938271313d1033d0587c8014d052bc57f' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: df6eda9f2b6ae0de2aed66e896c8796194cb3f0d
+      PRODUCT_SHA: ca4bdc06fad82a974479d620c6dab753197a7983
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -237,6 +240,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           cargo test --manifest-path next/src-tauri/Cargo.toml --release --locked --lib --features cloud-provider-qualification synced_onedrive_auth::
+          cargo test --manifest-path next/src-tauri/Cargo.toml --release --locked --lib --features cloud-provider-qualification synced_drive_folder::
       - name: Exercise the cloud library in native WebView2
         id: visual
         env:
