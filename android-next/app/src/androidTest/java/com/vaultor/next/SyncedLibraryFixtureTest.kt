@@ -177,14 +177,12 @@ class SyncedLibraryFixtureTest {
                     compose.onNodeWithText("Sync now").assertIsNotEnabled()
                     waitForEditor(scenario, "External")
                     capture("synced-editor-oled")
-                    scenario.onActivity { activity ->
-                        val webView = requireNotNull(findWebView(activity.window.decorView))
-                        webView.isFocusableInTouchMode = true
-                        webView.requestFocusFromTouch()
-                    }
-                    editorJs(scenario, "window.VaultorEditor.setTextSelection(16,16); window.VaultorEditor.focus();")
+                    stage = "focus the loaded Markdown WebView"
+                    focusBodyForKeyboard(scenario)
+                    stage = "type into the synced Markdown body"
                     InstrumentationRegistry.getInstrumentation().sendStringSync(" local fixture ")
                     waitForEditor(scenario, "local fixture")
+                    stage = "acknowledge the protected local edit"
                     waitFor("Changes waiting to sync")
                     stage = "cached reopen after activity restart with emulator networking off"
                     shell("cmd connectivity airplane-mode enable")
@@ -253,6 +251,35 @@ class SyncedLibraryFixtureTest {
         }
         check(done.await(5, TimeUnit.SECONDS)) { "Timed out reading normal note WebView" }
         return value
+    }
+
+    private fun focusBodyForKeyboard(scenario: ActivityScenario<MainActivity>) {
+        scenario.onActivity { activity ->
+            val webView = requireNotNull(findWebView(activity.window.decorView))
+            webView.isFocusableInTouchMode = true
+            check(webView.requestFocusFromTouch()) { "Android could not focus the note WebView" }
+        }
+        val selection = editorJs(scenario,
+            "window.VaultorEditor.setTextSelection(16,16) && window.VaultorEditor.focus()")
+        check(selection == "true") { "The note editor declined the focus or caret request" }
+        compose.waitUntil(5_000) {
+            editorJs(scenario, """
+                (() => {
+                  const editor = document.querySelector('.ProseMirror');
+                  return document.activeElement === editor && editor.isContentEditable
+                    && editor.dataset.noteLoaded === 'true'
+                    && Boolean(document.getSelection()?.isCollapsed);
+                })()
+            """.trimIndent()) == "true"
+        }
+        scenario.onActivity { activity ->
+            val webView = requireNotNull(findWebView(activity.window.decorView))
+            check(webView.hasFocus()) { "The note DOM has focus but its Android WebView does not" }
+            check(webView.onCreateInputConnection(android.view.inputmethod.EditorInfo()) != null) {
+                "The focused note WebView has no Android keyboard input connection"
+            }
+        }
+        println("Synced file: Android view, editable DOM and keyboard connection verified before typing")
     }
 
     private fun waitForEditor(scenario: ActivityScenario<MainActivity>, expected: String) {
