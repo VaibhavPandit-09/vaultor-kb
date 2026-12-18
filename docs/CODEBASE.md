@@ -531,6 +531,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-18 — Isolate Android device approval composition
+
+The device-approval controls have their own stable list item during transitions to and from storage setup. The Android emulator test records the last completed phase before teardown so a disposal crash cannot obscure the original assertion.
+
 ### 2026-12-18 — Simplify first-run Synced Library setup
 
 The setup action copies the device code explicitly and opens GitHub’s documented verification page. Repository selection shows the selected destination. Opening the library checks the default location and loads its files for offline use. Connection settings retain provider-specific controls. The exact narrowed Repository creation grant is compatible with existing sync, while in-app private creation requires the explicit native build flag and verified personal installation. Existing default builds leave creation disabled.

@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == '4f5eb8f98f4f381de90849204e2ea447f07ffe60' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == '7b5287d5965ee2be6893048d90a3fca9ad94b9de' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
