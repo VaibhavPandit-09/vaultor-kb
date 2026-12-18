@@ -54,13 +54,13 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF_TYPE" = branch
           test "$GITHUB_REF" = refs/heads/release/android-next
-          expected_source='8de606b804f7459d81bd6134394cdd6f127b6928'
+          expected_source='1538bd58f60b2880f8c36ee47d62eee50b98ff7a'
           expected_digest='c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840'
           approved_draft='487839700'
           approved_notes='0f4eaaa9b30eb5a78f2e896d560a8aaac8a4b03e53acee1e89166326a36c3f58'
           [[ "$approved_draft" =~ ^[1-9][0-9]*$ && "$approved_notes" =~ ^[a-f0-9]{64}$ ]]
-          run_id='50292234031'
-          job_id='155125008922'
+          run_id='50294479928'
+          job_id='155132602913'
           [[ "$expected_source" =~ ^[a-f0-9]{40}$ && "$expected_digest" =~ ^[a-f0-9]{64}$ ]]
           test "$INPUT_SOURCE" = "$expected_source"
           test "$INPUT_DIGEST" = "$expected_digest"
@@ -72,7 +72,7 @@ jobs:
           api="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$api/actions/workflows/452317233" --jq .state)" = disabled_manually
           gh api "$api/actions/runs/$run_id" |
-            jq -e --arg source "a2a708e0066895d240b8a162880c98977ec61e9e" '
+            jq -e --arg source "c22c848f3b39f46ba62d247675985edd4e624938" '
               .event == "push" and .head_branch == "codex/vaultor-android-sync-onboarding"
               and .head_sha == $source and .path == ".github/workflows/android-synced-library-onboarding-qa.yml"
               and .status == "completed" and .conclusion == "success"
@@ -102,7 +102,14 @@ jobs:
           gh api "$api/actions/runs/49769461212" |
             jq -e '.head_sha == "615ec76d2a04a4916ddfe03f5f3d296d069410bd"
               and .head_branch == "codex/android-arm64-release-qa" and .conclusion == "success"' >/dev/null
-          test "$(gh api "$api/releases/latest" --jq .tag_name)" = v0.33.0
+          gh api "$api/releases/487654574" | jq -e '.tag_name=="v0.33.0" and .draft==false
+            and .target_commitish=="582380141e415ab70938375d702f3c923ee0a292"
+            and any(.assets[]; .name=="vaultor-next-windows-update.json"
+                and .digest=="sha256:73f36eab9b74bddd5381bb878bf7921d842a48ca3ae352ffc6f4aea9ba024df9")' >/dev/null
+          gh api "$api/releases/latest" | jq -e '.draft==false and .prerelease==false and
+            ((.id==487654574 and .tag_name=="v0.33.0")
+            or (.id==487839647 and .tag_name=="v0.33.1"
+                and .target_commitish=="c7e14022b1ece7cdc106fe2e20529b09596f218e"))' >/dev/null
           curl_status() {
             curl --disable --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' "$@"
           }
@@ -448,7 +455,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
-          test "$SOURCE_SHA" = 8de606b804f7459d81bd6134394cdd6f127b6928
+          test "$SOURCE_SHA" = 1538bd58f60b2880f8c36ee47d62eee50b98ff7a
           umask 077
           out="$RUNNER_TEMP/signing-input"
           apk="$out/unsigned.apk"
@@ -635,7 +642,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF_TYPE" = branch
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$SOURCE_SHA" = 8de606b804f7459d81bd6134394cdd6f127b6928
+          test "$SOURCE_SHA" = 1538bd58f60b2880f8c36ee47d62eee50b98ff7a
           [[ "$EXPECTED_SIGNER" =~ ^[a-f0-9]{64}$ ]]
           out="$RUNNER_TEMP/signing-input"
           apk="$out/verified.apk"
