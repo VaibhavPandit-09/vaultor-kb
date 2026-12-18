@@ -33,6 +33,8 @@ pub struct NoteView {
     cached_markdown: Option<String>,
     conflict_review: Option<Uuid>,
     editable: bool,
+    #[serde(flatten)]
+    projection: crate::synced_markdown::Projection,
 }
 
 impl Notes {
@@ -149,6 +151,24 @@ impl Notes {
             .map(|opened| opened.path.as_str()).ok_or(Error::StaleEditor)
     }
 
+    pub fn close(&mut self, id: Uuid) -> Result<(), Error> {
+        self.path(id)?;
+        self.editor = None;
+        Ok(())
+    }
+
+    pub fn save_document(&mut self, id: Uuid, content: &serde_json::Value) -> Result<(), String> {
+        self.path(id).map_err(|_| "Reopen the synced file.")?;
+        let bytes = self.editor.as_ref().and_then(|opened| opened.editor.markdown.as_deref())
+            .ok_or("Reopen the synced file.")?;
+        let (base, _, editable) = display(bytes).map_err(|_| "This file cannot be read as Markdown.")?;
+        if !editable {
+            return Err("This editor cannot safely preserve the file's line endings.".into());
+        }
+        let candidate = crate::synced_markdown::patch(&base, content)?;
+        self.save(id, &candidate).map_err(|_| "This file changed or could not be saved. Your editor is still open.".into())
+    }
+
     pub fn save(&mut self, id: Uuid, text: &str) -> Result<(), Error> {
         self.path(id)?;
         let mut db = self.connection()?;
@@ -211,7 +231,8 @@ impl Notes {
             (None, None)
         };
         Ok(Some(NoteView {
-            path: opened.path.clone(), session: opened.id, markdown, editable, conflict, cached_markdown,
+            path: opened.path.clone(), session: opened.id, projection: crate::synced_markdown::project(&markdown),
+            markdown, editable, conflict, cached_markdown,
             local: if status.protected { "protectedDraft" } else if status.pending { "queued" } else { "cached" },
             conflict_review: opened.review.as_ref().map(|(receipt, _)| *receipt),
         }))
@@ -263,6 +284,35 @@ mod tests {
         library.replace_snapshot(previous.as_ref(), commit, &[RemoteNote {
             path: "Journal/plan.md", blob, markdown: bytes,
         }]).unwrap();
+    }
+
+    #[test]
+    fn formatted_save_queues_exact_markdown_and_rejects_a_closed_editor() {
+        let directory = tempfile::tempdir().unwrap();
+        let db = directory.path().join("sync.sqlite");
+        let workspace = Uuid::new_v4();
+        let mut notes = Notes::new(&db, workspace, "R_test".into()).unwrap();
+        notes.select("main".into()).unwrap();
+        let original = b"---\r\nlabel: fixture\r\n---\r\n\r\n# Nested note\r\n\r\nHello **world**.\r\n";
+        snapshot(&notes, "base", "blob", original);
+        notes.open("Journal/plan.md".into()).unwrap();
+        let view = notes.view(false).unwrap().unwrap();
+        let mut content = view.projection.content.unwrap();
+        content["content"][1]["content"][0]["text"] = "Welcome ".into();
+        notes.save_document(view.session, &content).unwrap();
+        notes.close(view.session).unwrap();
+        assert!(notes.save_document(view.session, &content).is_err());
+        drop(notes);
+
+        let mut notes = Notes::new(&db, workspace, "R_test".into()).unwrap();
+        notes.open("Journal/plan.md".into()).unwrap();
+        let view = notes.view(false).unwrap().unwrap();
+        assert_eq!(view.local, "queued");
+        let (edit, plan) = notes.library(&mut notes.connection().unwrap()).unwrap()
+            .plan("Journal/plan.md").unwrap().unwrap();
+        assert_eq!(edit.markdown,
+            b"---\r\nlabel: fixture\r\n---\r\n\r\n# Nested note\r\n\r\nWelcome **world**.\r\n");
+        assert_eq!(plan, Plan::Write { expected_head: "base".into() });
     }
 
     #[test]

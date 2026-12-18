@@ -185,6 +185,8 @@ pub enum Request {
     SelectFolder { path: Option<String> },
     Search { query: String },
     OpenNote { path: String },
+    CloseNote { session: Uuid },
+    SaveDocument { session: Uuid, content: serde_json::Value },
     Save { session: Uuid, markdown: String },
     PullBranch { branch: String },
     Sync { session: Uuid },
@@ -425,6 +427,8 @@ impl Session {
             }
             Request::Search { query } => matches = Some(self.notes.search(&query).map_err(local)?),
             Request::OpenNote { path } => self.notes.open(path).map_err(local)?,
+            Request::CloseNote { session } => self.notes.close(session).map_err(local)?,
+            Request::SaveDocument { session, content } => self.notes.save_document(session, &content)?,
             Request::Save { session, markdown } => self.notes.save(session, &markdown).map_err(local)?,
             Request::Resolve { session, review, keep_local } => {
                 self.notes.resolve(session, review, keep_local).map_err(local)?;

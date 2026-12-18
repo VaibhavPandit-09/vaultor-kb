@@ -85,6 +85,7 @@ impl MockHttp {
             revision: 1,
             notes: BTreeMap::from([
                 ("plan.md".into(), plan.into()),
+                ("Journal/Nested/field-notes.md".into(), "# Field notes\n\nExternal **fixture note**.\n".into()),
                 (
                     "checklist.md".into(),
                     "# Checklist\n\n- [ ] Review sample\n".into(),

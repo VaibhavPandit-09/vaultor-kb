@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.os.PersistableBundle
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.vaultor.next.ui.theme.ThemeMode
 import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -32,6 +33,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.vaultor.next.editor.EditorWebViewPool
+import com.vaultor.next.gateway.OpenNoteState
+import com.vaultor.next.gateway.SaveOutcome
+import com.vaultor.next.haptics.VaultorNextHaptics
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,15 +76,21 @@ private fun JSONObject.stringOrNull(name: String): String? = if (isNull(name)) n
 private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length(), ::getString)
 
 @Composable
-internal fun GitHubSetupScreen(lease: Long, disposable: Boolean, onBack: () -> Unit) {
+internal fun GitHubSetupScreen(
+    lease: Long, disposable: Boolean, theme: ThemeMode, pool: EditorWebViewPool,
+    appScope: CoroutineScope, haptics: VaultorNextHaptics, startInSetup: Boolean, onBack: () -> Unit,
+) {
     val colors = LocalVaultorColors.current
     Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
-        GitHubSetupContent(lease, disposable, onBack)
+        GitHubSetupContent(lease, disposable, theme, pool, appScope, haptics, startInSetup, onBack)
     }
 }
 
 @Composable
-private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> Unit) {
+private fun GitHubSetupContent(
+    lease: Long, disposable: Boolean, theme: ThemeMode, pool: EditorWebViewPool,
+    appScope: CoroutineScope, haptics: VaultorNextHaptics, startInSetup: Boolean, onBack: () -> Unit,
+) {
     val context = LocalContext.current.applicationContext
     val uriHandler = LocalUriHandler.current
     val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
@@ -95,11 +108,10 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
     var message by remember(lease) { mutableStateOf<String?>(null) }
     var notice by remember(lease) { mutableStateOf<String?>(null) }
     var busy by remember(lease) { mutableStateOf(false) }
-    var showConnection by remember(lease) { mutableStateOf(false) }
+    var showConnection by remember(lease) { mutableStateOf(startInSetup) }
     var writeRemoved by remember(lease) { mutableStateOf(false) }
     var deletedReview by remember(lease) { mutableStateOf(false) }
-    var markdown by remember(lease) { mutableStateOf("") }
-    var discard by remember(lease) { mutableStateOf(false) }
+    var documentEpoch by remember(lease) { mutableStateOf(0) }
     val auth = response?.optJSONObject("authorization")
     val pending = auth?.optJSONObject("authorization")
     val handle = auth?.stringOrNull("connectionHandle")
@@ -132,7 +144,43 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
     var proposed by remember(lease, repositoryName, branch, folder) { mutableStateOf(folder) }
     var query by remember(lease, repositoryName, branch, folder) { mutableStateOf(library?.optString("query").orEmpty()) }
     var replaceLocal by remember(editor) { mutableStateOf(false) }
-    val dirty = note != null && markdown != note.getString("markdown")
+    val document = note?.optJSONObject("content")
+
+    suspend fun exchange(request: JSONObject): JSONObject {
+        val transport = fixture?.operation {
+            connectivity?.let { manager ->
+                manager.getNetworkCapabilities(manager.activeNetwork)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } == true
+        } ?: GitHubSetupHttps.production()
+        return transport.run {
+            val raw = if (disposable) {
+                VaultorRust.nativeGitHubSetupFixture(lease, request.toString(), database.absolutePath, transport, vault)
+            } else {
+                VaultorRust.nativeGitHubSetup(lease, request.toString(), database.absolutePath, transport, vault)
+            }
+            VaultorRust.unwrapOk(raw).getJSONObject("ok")
+        }
+    }
+
+    suspend fun saveDocument(editorId: String, revision: Long, title: String, content: JSONObject): SaveOutcome {
+        if (busy) return SaveOutcome.Error("Wait for the current library operation.")
+        busy = true
+        return try {
+            val value = exchange(JSONObject().put("op", "saveDocument").put("editor", editorId).put("content", content))
+            val failure = value.stringOrNull("message")
+            if (failure != null) SaveOutcome.Error(failure)
+            else {
+                response = value
+                notice = value.stringOrNull("notice")
+                SaveOutcome.Saved(revision = revision + 1, title = title)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            SaveOutcome.Error("Could not save locally. Your editor is still open.")
+        } finally { busy = false }
+    }
 
     fun send(op: String, argument: String? = null) {
         if (busy) return
@@ -150,9 +198,8 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
             "search" -> request.put("query", argument ?: return)
             "resolve" -> request.put("editor", editor ?: return).put("keep", argument == "local")
             "openNote" -> request.put("path", argument ?: return)
-            "saveNote", "sync", "fixtureCompete" -> request.put("editor", editor ?: return)
+            "sync", "fixtureCompete" -> request.put("editor", editor ?: return)
         }
-        if (op == "saveNote") request.put("markdown", markdown)
         if (op == "listRepositories") {
             selectedChoice = null
             waitingForConsent = false
@@ -168,20 +215,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
         message = null
         scope.launch {
             try {
-                val transport = fixture?.operation {
-                    connectivity?.let { manager ->
-                        manager.getNetworkCapabilities(manager.activeNetwork)
-                            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    } == true
-                } ?: GitHubSetupHttps.production()
-                val value = transport.run {
-                    val raw = if (disposable) {
-                        VaultorRust.nativeGitHubSetupFixture(lease, request.toString(), database.absolutePath, transport, vault)
-                    } else {
-                        VaultorRust.nativeGitHubSetup(lease, request.toString(), database.absolutePath, transport, vault)
-                    }
-                    VaultorRust.unwrapOk(raw).getJSONObject("ok")
-                }
+                val value = exchange(request)
                 response = value
                 message = value.stringOrNull("message")
                 notice = value.stringOrNull("notice")
@@ -205,11 +239,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                 }
                 if (newHandle == null) catalog = null
                 else if (newCatalog != null) catalog = newCatalog
-                // Keep an unsaved buffer whenever the native operation refuses the save.
-                if (!dirty || (op == "saveNote" && message == null) || op == "closeNote") {
-                    markdown = value.optJSONObject("library")?.optJSONObject("note")
-                        ?.getString("markdown").orEmpty()
-                }
+                if (op in setOf("pull", "sync", "resolve", "fixtureCompete") && message == null) documentEpoch++
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -268,8 +298,13 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
 
     fun back() {
         if (busy) return
-        if (dirty) discard = true
-        else if (note != null) send("closeNote")
+        if (note != null) send("closeNote")
+        else if (query.isNotBlank()) { query = ""; send("search", "") }
+        else if (browsingFolder != folder) {
+            browsingFolder = browsingFolder.substringBeforeLast('/', "").takeIf {
+                folder.isEmpty() || it == folder || it.startsWith("$folder/")
+            } ?: folder
+        }
         else onBack()
     }
 
@@ -280,51 +315,54 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
             send("poll")
         }
     }
-    BackHandler { back() }
+    BackHandler(enabled = document == null) { back() }
 
-    if (note != null) {
-        Column(
-            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TextButton(onClick = { back() }, enabled = !busy) { Text("Back to files") }
-            Text(note.getString("path"), style = MaterialTheme.typography.titleLarge)
-            repositoryName?.let { Text(it) }
-            publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            branch?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (dirty) Text("Unsaved changes")
-            else if (note.getBoolean("protected")) Text("Protected draft")
-            else if (note.getBoolean("pending")) Text("Changes waiting to sync")
-            else Text("Available offline")
-            notice?.let { Text(it) }
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            OutlinedTextField(
-                value = markdown,
-                onValueChange = { markdown = it },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Markdown") },
-                minLines = 5,
-            )
-            Button(onClick = { send("saveNote") }, enabled = dirty && !busy) { Text("Save Markdown") }
-            TextButton(onClick = { send("sync") }, enabled = !dirty && !busy && handle != null && note.getBoolean("pending")) {
-                Text("Sync now")
+    if (note != null && editor != null) {
+        val path = note.getString("path")
+        val conflict = note.stringOrNull("conflict")
+        if (document != null) {
+            key(editor, documentEpoch) {
+                NoteEditorScreen(
+                    note = OpenNoteState(editor, path.substringAfterLast('/'), document, 0L),
+                    workspaceId = "synced:$lease", workspaceName = repositoryName ?: "Synced Library",
+                    isHostedWorkspace = false, theme = theme, pool = pool, appScope = appScope,
+                    collections = emptyList(), tags = emptyList(), libraryNotes = emptyList(), haptics = haptics,
+                    originLabel = "Synced Library",
+                    onBack = { if (!busy) send("closeNote") },
+                    onSave = { id, revision, _, _, _, title, content -> saveDocument(id, revision, title, content) },
+                    onOpenLinkedNote = {}, onTogglePin = {}, onToggleMembership = { _, _, _ -> },
+                    onToggleTag = { _, _, _ -> }, onMoveToTrash = {}, onSaveCopy = { _, _ -> },
+                    syncedActions = { clean ->
+                        Text(path, style = MaterialTheme.typography.labelMedium)
+                        if (note.getBoolean("pending")) Text("Changes waiting to sync")
+                        if (handle == null) Text("Offline or disconnected. Saved files are available.")
+                        notice?.let { Text(it) }
+                        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { send("sync") }, enabled = clean && !busy && handle != null
+                                && note.getBoolean("pending") && conflict == null) { Text("Sync now") }
+                        if (conflict != null) {
+                            Text(conflict, style = MaterialTheme.typography.titleSmall)
+                            Text(note.stringOrNull("remoteMarkdown") ?: "This file is missing online.")
+                            TextButton(onClick = { send("resolve", "local") }, enabled = clean && !busy && handle != null) {
+                                Text("Keep local version")
+                            }
+                            TextButton(onClick = { replaceLocal = true }, enabled = clean && !busy && handle != null) {
+                                Text("Use online version")
+                            }
+                        }
+                        if (fixture != null) TextButton(onClick = { send("fixtureCompete") }, enabled = clean && !busy) {
+                            Text("Simulate competing edit")
+                        }
+                    },
+                )
             }
-            TextButton(onClick = { send("pull") }, enabled = !dirty && !busy && handle != null) { Text("Refresh files") }
-            note.stringOrNull("conflict")?.let { conflict ->
-                HorizontalDivider()
-                Text(conflict, style = MaterialTheme.typography.titleMedium)
-                Text("Online version", style = MaterialTheme.typography.labelLarge)
-                Text(note.stringOrNull("remoteMarkdown") ?: "This file is missing online.")
-                Text("Both choices check the latest online version. Only Sync now sends changes.")
-                val canResolve = !dirty && !busy && handle != null
-                Button(onClick = { send("resolve", "local") }, enabled = canResolve) { Text("Keep local version") }
-                TextButton(onClick = { replaceLocal = true }, enabled = canResolve) { Text("Use online version") }
-            }
-            if (fixture != null) {
-                TextButton(onClick = { send("fixtureCompete") }, enabled = !dirty && !busy) {
-                    Text("Simulate competing edit")
-                }
+        } else {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { back() }, enabled = !busy) { Text("Back to files") }
+                Text(path, style = MaterialTheme.typography.titleLarge)
+                Text(note.stringOrNull("readOnlyReason") ?: "Available to read offline")
+                Text(note.getString("markdown"))
             }
         }
     } else {
@@ -344,7 +382,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "library-header") {
-                TextButton(onClick = { back() }, enabled = !busy) { Text("Back to Library") }
+                TextButton(onClick = { back() }, enabled = !busy) { Text(if (currentFolder == folder && !searching) "Back to Library" else "Back") }
                 Text("Synced Library", style = MaterialTheme.typography.titleLarge)
                 publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -410,7 +448,7 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                     Text(copiedMessage ?: "Waiting for approval")
                     TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
                 }
-            } else if (showConnection || branch == null || handle == null) {
+            } else if (showConnection || branch == null) {
                 item(key = "storage-setup") {
                     when {
                         handle != null -> {
@@ -581,13 +619,5 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
             dismissButton = { TextButton(onClick = { replaceLocal = false }) { Text("Cancel") } },
         )
     }
-    if (discard) {
-        AlertDialog(
-            onDismissRequest = { discard = false },
-            title = { Text("Discard unsaved changes?") },
-            text = { Text("Your last saved edit will remain on this device.") },
-            confirmButton = { TextButton(onClick = { discard = false; send("closeNote") }) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } },
-        )
-    }
+
 }

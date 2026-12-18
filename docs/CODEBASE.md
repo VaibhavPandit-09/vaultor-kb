@@ -538,6 +538,10 @@ A shared adapter checkpoint validates the provider, drive and parent on listing.
 
 The device-approval controls have their own stable list item during transitions to and from storage setup. The Android emulator test records the last completed phase before teardown so a disposal crash cannot obscure the original assertion.
 
+### 2026-12-18 — Open synced Markdown from Library and the regular editor
+
+The Windows desktop workspace owns an expandable synced location in its sidebar, with a separate connection dialog. Android adds an entry in the regular Library, drills down one folder at a time with Back, and reuses its bundled note WebView and local save coordinator. The shared native Markdown projection and patch validation preserve original syntax outside accepted edits. Native scoped editor tokens and the durable cache/outbox still own all saves and explicit sync. Unsupported Markdown opens read-only; non-Markdown files remain excluded. The focused local Rust harness passed 16 tests, including exact CRLF and frontmatter preservation through reopen and a scoped pending write. Renderer integration passed a nested-file setup-free open and offline save check. Native qualification is separate. Consumer Google Drive and OneDrive are unavailable in this product branch.
+
 ### 2026-12-18 — Simplify first-run Synced Library setup
 
 The setup action copies the device code explicitly and opens GitHub’s documented verification page. Repository selection shows the selected destination. Opening the library checks the default location and loads its files for offline use. Connection settings retain provider-specific controls. The exact narrowed Repository creation grant is compatible with existing sync, while in-app private creation requires the explicit native build flag and verified personal installation. Existing default builds leave creation disabled.

@@ -22,6 +22,7 @@ mod m4_tests;
 mod m5_tests;
 mod search;
 pub mod synced_library;
+pub mod synced_markdown;
 pub mod synced_cloud_folders;
 pub mod synced_cloud_cache;
 #[cfg(feature = "desktop")]

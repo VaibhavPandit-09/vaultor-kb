@@ -166,7 +166,7 @@ sealed interface AppRoute {
         val mockGithub: Boolean,
     ) : AppRoute
     data class GitHubAuthorizationFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
-    data class GitHubSetup(val workspaceId: String, val lease: Long, val disposable: Boolean) : AppRoute
+    data class GitHubSetup(val workspaceId: String, val lease: Long, val disposable: Boolean, val setup: Boolean = false) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -206,6 +206,10 @@ fun VaultorNextApp(
     val view = LocalView.current
     val uiScope = rememberCoroutineScope()
     val c = LocalVaultorColors.current
+    val syncedFixtureAvailable = BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE
+    val syncedLibraryAvailable = remember {
+        runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false)
+    } || syncedFixtureAvailable
 
     var legacyState by remember { mutableStateOf(LegacyResetManager.inspect(context)) }
     if (!legacyState.markerCompleted && legacyState.legacyArtifactsPresent) {
@@ -855,7 +859,7 @@ fun VaultorNextApp(
                 is AppRoute.GitHubSetup -> {
                     if (activeWorkspace.id == route.workspaceId) {
                         key(route.lease, route.disposable) {
-                            GitHubSetupScreen(route.lease, route.disposable, onBack = { popRoute() })
+                            GitHubSetupScreen(route.lease, route.disposable, theme, webPool, appScope, haptics, route.setup, onBack = { popRoute() })
                         }
                     }
                 }
@@ -1072,18 +1076,14 @@ fun VaultorNextApp(
                                                             onClick = { libOverflowOpen = false; importMarkdown() },
                                                         )
                                                     }
-                                                    val syncedFixture = BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE
-                                                    val syncedLive = remember {
-                                                        runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false)
-                                                    }
-                                                    if (workspaceReady && !activeWorkspace.isHosted && (syncedLive || syncedFixture)) {
+                                                    if (workspaceReady && !activeWorkspace.isHosted && syncedLibraryAvailable) {
                                                         DropdownMenuItem(
-                                                            text = { Text("Synced Library") },
+                                                            text = { Text("Synced Library setup") },
                                                             onClick = {
                                                                 libOverflowOpen = false
                                                                 val workspaceId = activeWorkspace.id
                                                                 localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
-                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixture))
+                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixtureAvailable, setup = true))
                                                                 }
                                                             },
                                                         )
@@ -1238,6 +1238,14 @@ fun VaultorNextApp(
                                                 tags = tags,
                                                 drafts = drafts,
                                                 selectedIds = selectedLibraryIds,
+                                                onOpenSyncedLibrary = if (workspaceReady && !activeWorkspace.isHosted && syncedLibraryAvailable) {
+                                                    {
+                                                        val workspaceId = activeWorkspace.id
+                                                        localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
+                                                            pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixtureAvailable))
+                                                        }
+                                                    }
+                                                } else null,
                                                 onFilterChange = { filter = it },
                                                 onToggleSelect = { id ->
                                                     selectedLibraryIds = if (id in selectedLibraryIds) selectedLibraryIds - id else selectedLibraryIds + id

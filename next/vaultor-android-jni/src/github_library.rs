@@ -168,6 +168,8 @@ struct NoteView {
     editor: Uuid,
     path: String,
     markdown: String,
+    #[serde(flatten)]
+    projection: vaultor_next::synced_markdown::Projection,
     pending: bool,
     protected: bool,
     conflict: Option<&'static str>,
@@ -226,6 +228,20 @@ impl Browser {
             })
             .map(|opened| opened.path.as_str())
             .ok_or(STALE_EDITOR)
+    }
+
+    pub fn save_document(
+        &mut self,
+        cache: &mut Cache,
+        branch: &str,
+        editor: Uuid,
+        content: &serde_json::Value,
+    ) -> Result<(), String> {
+        let opened = self.editor.as_ref().filter(|opened| opened.id == editor).ok_or(STALE_EDITOR)?;
+        let bytes = opened.note.markdown.as_deref().ok_or(STALE_EDITOR)?;
+        let source = std::str::from_utf8(bytes).map_err(|_| CACHE_ERROR)?;
+        let candidate = vaultor_next::synced_markdown::patch(source, content)?;
+        self.save(cache, branch, editor, &candidate).map_err(str::to_owned)
     }
 
     pub fn save(
@@ -353,7 +369,9 @@ impl Browser {
                 } else {
                     None
                 };
+                let source = std::str::from_utf8(markdown).map_err(|_| CACHE_ERROR)?;
                 Ok(NoteView {
+                    projection: vaultor_next::synced_markdown::project(source),
                     editor: opened.id,
                     path: opened.path.clone(),
                     markdown: std::str::from_utf8(markdown)

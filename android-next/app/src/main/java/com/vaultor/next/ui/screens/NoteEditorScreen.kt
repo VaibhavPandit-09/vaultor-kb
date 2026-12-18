@@ -210,6 +210,7 @@ fun NoteEditorScreen(
     initialBlockPath: String? = null,
     initialOccurrenceIdx: Int = 0,
     showBackButton: Boolean = true,
+    syncedActions: (@Composable (canSync: Boolean) -> Unit)? = null,
 ) {
     val c = LocalVaultorColors.current
     val context = LocalContext.current
@@ -366,7 +367,7 @@ fun NoteEditorScreen(
     BackHandler(enabled = showBackButton && !showFullWritingReview) {
         appScope.launch {
             coordinator.flushAndAwait(explicitUserAction = true)
-            onBack()
+            if (syncedActions == null || !coordinator.state.value.dirty) onBack()
         }
     }
 
@@ -556,7 +557,7 @@ fun NoteEditorScreen(
                         IconButton(onClick = {
                             appScope.launch {
                                 coordinator.flushAndAwait(explicitUserAction = true)
-                                onBack()
+                                if (syncedActions == null || !coordinator.state.value.dirty) onBack()
                             }
                         }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.primaryText)
@@ -624,7 +625,7 @@ fun NoteEditorScreen(
                             tint = if (!editable) c.accent else c.primaryText,
                         )
                     }
-                    Box {
+                    if (syncedActions == null) Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More note options", tint = c.primaryText)
                         }
@@ -833,6 +834,7 @@ fun NoteEditorScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                syncedActions?.invoke(!saveState.dirty && !saveState.saving && !composing)
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (saveState.title.isBlank() && !titleHasFocus) {
                         Text(
@@ -843,8 +845,8 @@ fun NoteEditorScreen(
                     }
                     BasicTextField(
                         value = saveState.title,
-                        onValueChange = { if (editable && documentLoaded) coordinator.updateDraft(title = it) },
-                        readOnly = !editable || !documentLoaded,
+                        onValueChange = { if (editable && documentLoaded && syncedActions == null) coordinator.updateDraft(title = it) },
+                        readOnly = !editable || !documentLoaded || syncedActions != null,
                         maxLines = 3,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(
                             color = c.primaryText,

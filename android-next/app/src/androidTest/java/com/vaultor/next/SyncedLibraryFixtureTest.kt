@@ -2,6 +2,11 @@ package com.vaultor.next
 
 import android.graphics.Bitmap
 import android.view.WindowInsets
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.io.File
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.Lifecycle
@@ -78,8 +83,6 @@ class SyncedLibraryFixtureTest {
                     compose.waitUntil(10_000) {
                         compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
                     }
-                    compose.onNodeWithContentDescription("Library options").performClick()
-                    waitFor("Synced Library")
                     compose.onNodeWithText("Synced Library").performClick()
                     waitFor("Back to Library")
                     var topInset = 0
@@ -93,8 +96,6 @@ class SyncedLibraryFixtureTest {
                     compose.waitUntil(10_000) {
                         compose.onAllNodesWithContentDescription("Library options").fetchSemanticsNodes().size == 1
                     }
-                    compose.onNodeWithContentDescription("Library options").performClick()
-                    waitFor("Synced Library")
                     compose.onNodeWithText("Synced Library").performClick()
                     stage = "device approval"
                     println("Onboarding: tapped Back below the inset and reopened setup")
@@ -162,12 +163,31 @@ class SyncedLibraryFixtureTest {
                         "Could not complete the request. Your saved edits remain on this device.",
                         "Access changed. Your saved changes remain on this device.",
                     )
-                    library.performScrollToNode(hasText("plan.md"))
-                    click("plan.md")
-                    waitFor("Back to files")
-                    waitFor("Available offline")
-                    println("Onboarding: refreshed and opened an offline file")
+                    stage = "nested Markdown through normal editor"
+                    library.performScrollToNode(hasText("Journal"))
+                    click("Journal")
+                    library.performScrollToNode(hasText("Nested"))
+                    click("Nested")
+                    library.performScrollToNode(hasText("field-notes.md"))
+                    click("field-notes.md")
+                    waitFor("Journal/Nested/field-notes.md")
                     compose.onNodeWithText("Sync now").assertIsNotEnabled()
+                    waitForEditor(scenario, "External")
+                    capture("synced-editor-oled")
+                    editorJs(scenario, "window.VaultorEditor.setTextSelection(16,16); window.VaultorEditor.focus();")
+                    InstrumentationRegistry.getInstrumentation().sendStringSync(" local fixture ")
+                    waitForEditor(scenario, "local fixture")
+                    waitFor("Changes waiting to sync")
+                    compose.onNodeWithContentDescription("Back").performClick()
+                    library.performScrollToNode(hasText("field-notes.md"))
+                    click("field-notes.md")
+                    waitForEditor(scenario, "local fixture")
+                    stage = "explicit sync from the reopened note"
+                    click("Sync now")
+                    compose.waitUntil(12_000) {
+                        compose.onAllNodesWithText("Changes waiting to sync").fetchSemanticsNodes().isEmpty()
+                    }
+                    println("Synced file: opened nested Markdown in Tiptap, edited locally, reopened, then explicitly synced")
                 } catch (failure: Throwable) {
                     println("Onboarding assertion failed at $stage (${failure.javaClass.simpleName})")
                     throw failure
@@ -175,6 +195,32 @@ class SyncedLibraryFixtureTest {
             }
         } finally {
             prefs.themeMode = priorTheme
+        }
+    }
+
+    private fun findWebView(view: View): WebView? {
+        if (view is WebView) return view
+        if (view is ViewGroup) for (index in 0 until view.childCount) {
+            findWebView(view.getChildAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun editorJs(scenario: ActivityScenario<MainActivity>, code: String): String? {
+        val done = CountDownLatch(1)
+        var value: String? = null
+        scenario.onActivity { activity ->
+            val editor = findWebView(activity.window.decorView)
+            if (editor == null) done.countDown()
+            else editor.evaluateJavascript(code) { value = it; done.countDown() }
+        }
+        check(done.await(5, TimeUnit.SECONDS)) { "Timed out reading normal note WebView" }
+        return value
+    }
+
+    private fun waitForEditor(scenario: ActivityScenario<MainActivity>, expected: String) {
+        compose.waitUntil(12_000) {
+            editorJs(scenario, "document.querySelector('.ProseMirror')?.textContent")?.contains(expected) == true
         }
     }
 
