@@ -1,0 +1,117 @@
+name: Publish the verified Android 0.2.7 stable draft
+on:
+  push:
+    branches: [release/android-next]
+    paths: [.github/workflows/android-026-publish.yml]
+permissions: {}
+jobs:
+  publish:
+    if: >-
+      github.repository == 'VaibhavPandit-09/vaultor-kb' &&
+      github.ref == 'refs/heads/release/android-next' &&
+      github.event.before == '007f166024424e2125922842d2c232cf0dc3825b' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish exactly the verified APK without changing latest or the feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, subprocess, tempfile
+          from pathlib import Path
+
+          REPO = 'VaibhavPandit-09/vaultor-kb'
+          DRAFT = 487911695
+          TAG = 'android-next-v0.2.7'
+          SOURCE = 'b2859fae656690a031a6176fdb5c8fe687d97d39'
+          NOTES = 'bc6d62c3912b391a0da3e5da2a8eba4eab3857ac30e50595acef8eaf9a20eb88'
+          NAME = 'vaultor-android-next.apk'
+          ASSET = int('901274251')
+          SIZE = int('93210248')
+          DIGEST = 'e99f2576da3c34338241289891ba9cdf67bcad9901b81e15f3ddc0a023b20bf7'
+          CONTROL = '007f166024424e2125922842d2c232cf0dc3825b'
+          SIGNING = int('50303716707')
+          SIGN_JOB = int('155164067377')
+          PRIVACY_JOB = int('155174502013')
+          LATEST = int('487911787')
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def api(path, *options, payload=None):
+              return json.loads(subprocess.check_output(
+                 ['gh', 'api', *options, f'repos/{REPO}'+path], input=payload))
+
+          def check_release(release, draft):
+              require(release['id']==DRAFT and release['tag_name']==TAG and release['draft'] is draft
+                  and not release['prerelease'] and release['target_commitish']==SOURCE
+                  and hashlib.sha256(release['body'].encode()).hexdigest()==NOTES, 'Android release identity drifted')
+              require([(a['id'],a['name'],a['size'],a['digest']) for a in release['assets']]
+                  == [(ASSET,NAME,SIZE,'sha256:'+DIGEST)], 'Android asset metadata drifted')
+
+          run = api('/actions/runs/'+str(SIGNING))
+          require(run['conclusion']=='success' and run['head_sha']==CONTROL and run['event']=='workflow_dispatch'
+              and run['head_branch']=='release/android-next' and run['run_attempt']==1, 'Signing run drifted')
+          for job_id, steps in [
+              (SIGN_JOB, ['Upgrade stock code48 to the exact production-signed code49',
+                          'Stage exact verified bytes as a held Android draft']),
+              (PRIVACY_JOB, ['Verify the staged APK rejects anonymous and read-only requests']),
+          ]:
+              job=api('/actions/jobs/'+str(job_id))
+              require(job['run_id']==SIGNING and job['head_sha']==CONTROL and job['conclusion']=='success'
+                  and all(any(s['name']==name and s['conclusion']=='success' for s in job['steps']) for name in steps),
+                  'Signed Android upgrade or privacy proof drifted')
+          require(api('/releases/latest')['id']==LATEST, 'Repository latest changed')
+          require(not api('/git/matching-refs/tags/'+TAG), 'Candidate tag already exists')
+          baseline=api('/contents/android-update.json?ref=release%2Fandroid-next', '-H', 'Accept: application/vnd.github+json')
+          require(baseline['sha']=='bc900ac038155c2352b6bea52f094b763434564a', 'Android live feed drifted')
+          drafts=api('/releases?per_page=100', '--paginate', '--slurp')
+          require([r['id'] for page in drafts for r in page if r['tag_name']==TAG]==[DRAFT], 'Android draft inventory drifted')
+          release_path='/releases/'+str(DRAFT)
+          check_release(api(release_path),True)
+          with tempfile.TemporaryDirectory() as directory:
+              apk=Path(directory)/NAME
+              with apk.open('xb') as out:
+                  subprocess.run(['gh','api','-H','Accept: application/octet-stream',
+                      f'repos/{REPO}/releases/assets/{ASSET}'],stdout=out,check=True,timeout=120)
+              with apk.open('rb') as stream:
+                  require(apk.stat().st_size==SIZE and hashlib.file_digest(stream,'sha256').hexdigest()==DIGEST,
+                      'Draft download does not match the qualified APK')
+          check_release(api(release_path),True)
+          release=api(release_path,'-X','PATCH','--input','-',
+              payload=json.dumps({'draft':False,'prerelease':False,'make_latest':'false'}).encode())
+          check_release(release,False)
+          require(api('/releases/latest')['id']==LATEST, 'Repository latest changed during Android publication')
+          tag=api('/git/ref/tags/'+TAG)['object']
+          if tag['type']=='tag':
+              tag=api('/git/tags/'+tag['sha'])['object']
+          require(tag['type']=='commit' and tag['sha']==SOURCE, 'Published Android tag drifted')
+          print(json.dumps(dict(release=DRAFT,tag=TAG,source=SOURCE,asset=ASSET,sha256=DIGEST,bytes=SIZE)))
+          PY
+  verify-public:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions: {}
+    steps:
+      - name: Read the public signed APK and verify every byte before enabling discovery
+        env:
+          EXPECTED_SHA256: e99f2576da3c34338241289891ba9cdf67bcad9901b81e15f3ddc0a023b20bf7
+          EXPECTED_SIZE: '93210248'
+        shell: bash
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${HTTP_PROXY-}${HTTPS_PROXY-}${ALL_PROXY-}"
+          [[ "$EXPECTED_SHA256" =~ ^[a-f0-9]{64}$ && "$EXPECTED_SIZE" =~ ^[1-9][0-9]*$ ]]
+          file=$(mktemp "$RUNNER_TEMP/vaultor-android-public.XXXXXXXX")
+          trap 'rm -f -- "$file"' EXIT
+          curl --disable --fail --silent --show-error --location --max-time 150 --proto '=https' --proto-redir '=https' \
+            'https://github.com/VaibhavPandit-09/vaultor-kb/releases/download/android-next-v0.2.7/vaultor-android-next.apk' -o "$file"
+          test "$(stat -c %s "$file")" = "$EXPECTED_SIZE"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$file" | sha256sum --check
