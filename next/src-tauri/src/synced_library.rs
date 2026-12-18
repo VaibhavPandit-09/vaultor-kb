@@ -499,6 +499,7 @@ impl<'db> Library<'db> {
     pub fn paths(&self) -> Result<Vec<String>, Error> {
         let mut statement = self.db.prepare(
             "SELECT path FROM sync_library_notes WHERE library_id = ?1
+             UNION SELECT path FROM sync_library_drafts WHERE library_id = ?1
              UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1 ORDER BY path"
         )?;
         let rows = statement.query_map([self.scope_id], |row| row.get(0))?;
@@ -518,6 +519,7 @@ impl<'db> Library<'db> {
         let mut statement = self.db.prepare(
             "WITH paths AS (
                 SELECT path FROM sync_library_notes WHERE library_id = ?1
+             UNION SELECT path FROM sync_library_drafts WHERE library_id = ?1
                 UNION SELECT path FROM sync_library_outbox WHERE library_id = ?1
              )
              SELECT paths.path, coalesce(d.markdown, o.markdown, n.markdown)

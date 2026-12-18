@@ -9,6 +9,7 @@ import com.vaultor.next.storage.publishArchiveWorkspace
 /** Direct in-process Rust/SQLite gateway for device-owned Vaultor Next workspaces. */
 class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
     private var handle: Long = 0L
+    private var workspaceUuid: String? = null
     override var activeWorkspace: WorkspaceDescriptor? = null
         private set
 
@@ -58,12 +59,21 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
     }
 
     @Synchronized
+    internal fun nativeWorkspaceIdentity(descriptorId: String): String? =
+        workspaceUuid.takeIf { activeWorkspace?.id == descriptorId }
+
+    @Synchronized
+    internal fun nativeWorkspaceLease(descriptorId: String): Long? =
+        handle.takeIf { it != 0L && activeWorkspace?.id == descriptorId }
+
+    @Synchronized
     override fun openWorkspace(descriptor: WorkspaceDescriptor) {
         close()
         val folder = File(baseDir, descriptor.localFolder.ifBlank { descriptor.name }).apply { mkdirs() }
         val opened = VaultorRust.unwrapOk(VaultorRust.nativeOpenWorkspace(folder.absolutePath))
             .getJSONObject("ok")
         handle = opened.getLong("handle")
+        workspaceUuid = opened.getString("workspaceId")
         val path = opened.getJSONObject("snapshot").getString("path")
         activeWorkspace = descriptor.copy(localFolder = folder.name, id = "local:${folder.name}", hostUrl = path)
     }
@@ -74,6 +84,7 @@ class LocalWorkspaceGateway(private val baseDir: File) : WorkspaceGateway {
             runCatching { VaultorRust.nativeCloseWorkspace(handle) }
             handle = 0L
         }
+        workspaceUuid = null
         activeWorkspace = null
     }
 

@@ -13,13 +13,20 @@ lto = "thin"
 strip = "symbols"
 panic = "abort"
 
+[features]
+github-sync = ["vaultor-next/github-sync", "dep:rusqlite", "dep:url", "dep:zeroize"]
+synced-library-fixture = ["github-sync", "vaultor-next/synced-library-fixture"]
+
 [dependencies]
 vaultor-next = { path = "../src-tauri", default-features = false, features = ["host", "tls-ca"] }
 jni = "0.21"
 rcgen = "0.14"
+rusqlite = { version = "0.37", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync"] }
+url = { version = "2", optional = true }
 uuid = { version = "1", features = ["v4"] }
+zeroize = { version = "1", optional = true }

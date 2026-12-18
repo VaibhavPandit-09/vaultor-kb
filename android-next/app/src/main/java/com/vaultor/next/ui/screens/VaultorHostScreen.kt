@@ -384,10 +384,10 @@ fun VaultorHostScreen(
                             Text("Share this pairing code with a Vaultor client on the same Wi-Fi network.", style = MaterialTheme.typography.bodySmall, color = c.secondaryText)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (qrPayload != null) {
-                                    Button(onClick = { copyToClipboard("Pairing QR payload", qrPayload!!) }) {
+                                    Button(onClick = { copyToClipboard("Pairing code", qrPayload!!) }) {
                                         Icon(Icons.Default.ContentCopy, null)
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Copy pairing QR")
+                                        Text("Copy pairing code")
                                     }
                                 }
                                 OutlinedButton(onClick = { copyToClipboard("CA Fingerprint", fp) }) {
@@ -425,7 +425,7 @@ fun VaultorHostScreen(
                 if (pendingRequests.isEmpty()) {
                     item {
                         Text(
-                            "No devices waiting for approval. Start pairing on your computer and enter the QR payload or fingerprint.",
+                            "No devices waiting for approval. Start pairing on your computer and paste the pairing code or enter the host address and fingerprint.",
                             style = MaterialTheme.typography.bodySmall,
                             color = c.secondaryText,
                         )

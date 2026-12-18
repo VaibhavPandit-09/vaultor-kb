@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.view.PixelCopy
 import android.webkit.WebView
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -17,22 +19,45 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vaultor.next.editor.EditorSaveCoordinator
 import com.vaultor.next.gateway.HostConnectionSecurityException
 import com.vaultor.next.gateway.HostedWorkspaceGateway
+import com.vaultor.next.gateway.HostProfileStore
 import com.vaultor.next.gateway.LocalWorkspaceGateway
 import com.vaultor.next.gateway.SaveOutcome
 import com.vaultor.next.hosting.VaultorHostService
 import com.vaultor.next.legacy.LegacyResetManager
 import com.vaultor.next.linked.SafProbe
+import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.offline.OfflineSyncStore
 import com.vaultor.next.storage.WorkspaceArchiveManager
 import com.vaultor.next.ui.MainActivity
+import com.vaultor.next.ui.theme.AppAccent
+import com.vaultor.next.ui.theme.semanticColors
+import com.vaultor.next.ui.theme.arrivalSurfaces
+import com.vaultor.next.haptics.VaultorNextHaptics
+import android.view.View
+import android.view.ViewGroup
+import android.os.ParcelFileDescriptor.AutoCloseInputStream
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import com.vaultor.next.writing.SuggestionKind
@@ -71,6 +96,189 @@ class UiRedesignR0R4Test {
 
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun appAccentPersistsAcrossThemesAndActivityRelaunch() {
+        val prefs = VaultorPreferences(context)
+        val raw = context.getSharedPreferences("vaultor_next_ui_prefs", Context.MODE_PRIVATE)
+        val priorAccent = raw.getString("app_accent", null)
+        val priorTheme = prefs.themeMode
+        val priorText = prefs.lastTextColor
+        val priorHighlight = prefs.lastHighlightColor
+
+        fun openAppearance() {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Settings").performClick()
+        }
+
+        try {
+            raw.edit().remove("app_accent").apply()
+            assertEquals(AppAccent.Blue, prefs.appAccent)
+            raw.edit().putString("app_accent", "unknown-preset").apply()
+            assertEquals(AppAccent.Blue, prefs.appAccent)
+            prefs.themeMode = ThemeMode.Light
+            prefs.lastTextColor = "blue"
+            prefs.lastHighlightColor = "yellow"
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openAppearance()
+                composeRule.onNodeWithTag("app_accent_blue").assertIsSelected()
+                composeRule.onNodeWithTag("app_accent_teal").performClick()
+                for (mode in ThemeMode.entries) {
+                    composeRule.onNodeWithTag("theme_swatch_${mode.jsName}").performClick()
+                    composeRule.onNodeWithTag("app_accent_teal").assertIsSelected()
+                    assertEquals(mode, prefs.themeMode)
+                    assertEquals(AppAccent.Teal, prefs.appAccent)
+                }
+                composeRule.onNodeWithTag("app_accent_violet").performClick()
+                composeRule.onNodeWithTag("app_accent_violet").assertIsSelected()
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openAppearance()
+                composeRule.onNodeWithTag("app_accent_violet").assertIsSelected()
+                composeRule.onNodeWithTag("theme_swatch_oled").assertIsSelected()
+                assertEquals("blue", prefs.lastTextColor)
+                assertEquals("yellow", prefs.lastHighlightColor)
+            }
+        } finally {
+            raw.edit().putString("app_accent", priorAccent).apply()
+            prefs.themeMode = priorTheme
+            prefs.lastTextColor = priorText
+            prefs.lastHighlightColor = priorHighlight
+        }
+    }
+
+    @Test
+    fun appAccentPresetsMeetTextContrastWithoutChangingBaseTheme() {
+        fun contrast(first: Color, second: Color): Float {
+            val light = maxOf(first.luminance(), second.luminance())
+            val dark = minOf(first.luminance(), second.luminance())
+            return (light + 0.05f) / (dark + 0.05f)
+        }
+        for (mode in ThemeMode.entries) {
+            val baseline = semanticColors(mode, AppAccent.Blue)
+            for (accent in AppAccent.entries) {
+                val colors = semanticColors(mode, accent)
+                val onPrimary = when (mode) {
+                    ThemeMode.Light -> Color.White
+                    ThemeMode.Dark -> Color(0xFF0B1120)
+                    ThemeMode.OLED -> Color.Black
+                }
+                for (frame in 0..18) {
+                    val surface = arrivalSurfaces(colors, frame / 18f)
+                    val backgrounds = listOf(surface.canvas, surface.contentSurface, surface.subtleSurface, surface.overlaySurface)
+                    backgrounds.forEach {
+                        assertTrue("$mode $accent frame $frame accent contrast on $it", contrast(surface.accent, it) >= 4.5f)
+                        assertTrue("$mode $accent frame $frame text contrast on $it", contrast(surface.primaryText, it) >= 4.5f)
+                        assertTrue("$mode $accent frame $frame secondary text contrast on $it", contrast(surface.secondaryText, it) >= 4.5f)
+                    }
+                }
+                assertEquals(colors, arrivalSurfaces(colors, 1f))
+                assertTrue(contrast(colors.accent, onPrimary) >= 4.5f)
+                assertTrue("$mode $accent container text contrast", contrast(colors.onAccentContainer, colors.accentContainer) >= 4.5f)
+                assertEquals(baseline, colors.copy(
+                    accent = baseline.accent,
+                    accentContainer = baseline.accentContainer,
+                    onAccentContainer = baseline.onAccentContainer,
+                ))
+            }
+        }
+    }
+
+    private fun shellSetting(command: String): String = AutoCloseInputStream(
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+    ).bufferedReader().use { it.readText().trim() }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun themeArrivalRendersAndSnapsUnderBothMotionSettings() {
+        val prefs = VaultorPreferences(context)
+        val previousTheme = prefs.themeMode
+        val previousReduced = prefs.reducedMotionOverride
+        val previousScale = shellSetting("settings get global animator_duration_scale")
+
+        fun pixel(): Color = composeRule.onNodeWithTag("settings_scroll").captureToImage().toPixelMap()[1, 1]
+
+        fun launchAndCheck(reduced: Boolean) {
+            prefs.themeMode = ThemeMode.Light
+            ActivityScenario.launch(MainActivity::class.java).use {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithText("Settings").performClick()
+                composeRule.waitForIdle()
+                composeRule.mainClock.autoAdvance = false
+                try {
+                    composeRule.onNodeWithTag("theme_swatch_oled").performClick()
+                    composeRule.mainClock.advanceTimeBy(48)
+                    val midway = pixel()
+                    composeRule.mainClock.advanceTimeBy(250)
+                    val settled = pixel()
+                    assertEquals(Color.Black, settled)
+                    if (reduced) assertEquals(Color.Black, midway)
+                    else assertTrue("OLED arrival had no intermediate canvas color: $midway", midway.red > 0f && midway.red < 0.08f)
+                    Log.i("VaultorMotionQA", "OLED palette reduced=$reduced midway=$midway settled=$settled")
+                } finally {
+                    composeRule.mainClock.autoAdvance = true
+                }
+            }
+        }
+
+        try {
+            prefs.reducedMotionOverride = false
+            shellSetting("settings put global animator_duration_scale 1")
+            launchAndCheck(reduced = false)
+            shellSetting("settings put global animator_duration_scale 0")
+            launchAndCheck(reduced = true)
+            shellSetting("settings put global animator_duration_scale 1")
+            prefs.reducedMotionOverride = true
+            launchAndCheck(reduced = true)
+        } finally {
+            prefs.themeMode = previousTheme
+            prefs.reducedMotionOverride = previousReduced
+            if (previousScale == "null") shellSetting("settings delete global animator_duration_scale")
+            else shellSetting("settings put global animator_duration_scale $previousScale")
+        }
+    }
+
+    @Test
+    fun semanticHapticRespectsAppSystemAndViewGates() {
+        val previous = shellSetting("settings get system haptic_feedback_enabled")
+        try {
+            shellSetting("settings put system haptic_feedback_enabled 1")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val feedback = VaultorNextHaptics(context)
+                var calls = 0
+                lateinit var probe: View
+                scenario.onActivity { activity ->
+                    probe = object : View(activity) {
+                        override fun performHapticFeedback(feedbackConstant: Int): Boolean {
+                            calls++
+                            return true
+                        }
+                    }
+                    activity.findViewById<ViewGroup>(android.R.id.content).addView(probe, 1, 1)
+                    probe.isHapticFeedbackEnabled = true
+                    assertTrue(probe.isAttachedToWindow)
+                    feedback.appHapticsEnabled = false
+                    feedback.emit(probe, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+                    assertEquals(0, calls)
+                    feedback.appHapticsEnabled = true
+                    feedback.emit(probe, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+                    assertEquals(1, calls)
+                }
+                shellSetting("settings put system haptic_feedback_enabled 0")
+                scenario.onActivity {
+                    feedback.emit(probe, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+                    assertEquals(1, calls)
+                }
+            }
+        } finally {
+            if (previous == "null") shellSetting("settings delete system haptic_feedback_enabled")
+            else shellSetting("settings put system haptic_feedback_enabled $previous")
+        }
+    }
 
     @Test
     fun r0_01_theme_persistence_and_oled_true_black_pixels() {
@@ -287,6 +495,217 @@ class UiRedesignR0R4Test {
             "Transient EOF during TLS handshake should classify as transport error, not security tamper",
             HostedWorkspaceGateway.isSecurityOrIdentitySslFailure(eofWrapped),
         )
+    }
+
+    @Test
+    fun focusedClearedTitleStaysBlankAndBackReturnsToLibrary() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("btn_new_note").fetchSemanticsNodes().size == 1
+            }
+            composeRule.onNodeWithTag("btn_new_note").performClick()
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodes(hasTestTag("note_title") and hasSetTextAction()).fetchSemanticsNodes().size == 1
+            }
+            val title = composeRule.onNodeWithTag("note_title")
+            title.performClick()
+            title.performTextReplacement("")
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Saved on device").fetchSemanticsNodes().isNotEmpty()
+            }
+            val field = title.fetchSemanticsNode().config
+            assertEquals("", field[SemanticsProperties.EditableText].text)
+            assertTrue(field[SemanticsProperties.Focused])
+
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithTag("root_scene_Library").fetchSemanticsNodes().size == 1
+            }
+            composeRule.onNodeWithText("Highlights").performClick()
+            composeRule.onNodeWithTag("root_scene_Highlights").assertExists()
+            composeRule.onNodeWithText("Library").performClick()
+            composeRule.onNodeWithTag("root_scene_Library").assertExists()
+            composeRule.onNodeWithText("Untitled note").assertExists()
+        }
+    }
+
+    @Test
+    fun editorAndTabScenesMoveAndSnapThroughTheInstalledApp() {
+        val prefs = VaultorPreferences(context)
+        val overrideBefore = prefs.reducedMotionOverride
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shell(command: String): String =
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
+                .bufferedReader().use { it.readText().trim() }
+        val scaleBefore = shell("settings get global animator_duration_scale")
+        val sourceTitle = "Motion source"
+        val targetTitle = "Motion destination"
+        val source = LocalWorkspaceGateway(File(context.filesDir, "workspaces")).let { gateway ->
+            try {
+                gateway.openWorkspace(gateway.listLocalWorkspaces().first())
+                val target = gateway.createNote(targetTitle, null)
+                val note = gateway.createNote(sourceTitle, null)
+                val link = JSONObject().put("type", "resourceLink").put("attrs", JSONObject()
+                    .put("resourceId", target.id).put("label", "Switch to destination").put("type", "note"))
+                val doc = JSONObject().put("type", "doc").put("content", JSONArray().put(
+                    JSONObject().put("type", "paragraph").put("content", JSONArray().put(link)),
+                ))
+                assertTrue(gateway.saveNote(note.id, note.revision, UUID.randomUUID().toString(),
+                    1L, UUID.randomUUID().toString(), sourceTitle, doc) is SaveOutcome.Saved)
+                note
+            } finally {
+                gateway.close()
+            }
+        }
+        fun frameBounds(matcher: SemanticsMatcher) =
+            composeRule.onNode(matcher).fetchSemanticsNode().boundsInRoot
+        fun waitForScene(matcher: SemanticsMatcher) {
+            composeRule.waitUntil(10_000) {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodes(matcher).fetchSemanticsNodes().size == 1
+            }
+        }
+        fun sample(
+            journey: String, matcher: SemanticsMatcher, moving: Boolean, vertical: Boolean = false,
+        ) {
+            waitForScene(matcher)
+            fun coordinate() = frameBounds(matcher).let { if (vertical) it.top else it.left }
+            val first = coordinate()
+            composeRule.mainClock.advanceTimeBy(32)
+            val intermediate = coordinate()
+            composeRule.mainClock.advanceTimeBy(256)
+            val settled = coordinate()
+            Log.i("VaultorMotionQA", "$journey moving=$moving coordinate_px=$first,$intermediate,$settled")
+            if (moving) {
+                assertTrue("No visible initial displacement for $journey", kotlin.math.abs(first - settled) > 2f)
+                assertTrue("No intermediate rendered position for $journey",
+                    intermediate > minOf(first, settled) + 0.5f &&
+                    intermediate < maxOf(first, settled) - 0.5f)
+            } else {
+                assertEquals("Unexpected displacement for $journey", settled, first, 0.5f)
+                assertEquals("Unexpected intermediate motion for $journey", settled, intermediate, 0.5f)
+            }
+        }
+        try {
+            shell("settings put global animator_duration_scale 1")
+            prefs.reducedMotionOverride = false
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val libraryAction = hasTestTag("btn_new_note")
+                val sourceRow = hasText(source.title)
+                val sourceEditor = hasTestTag("note_title") and hasText(sourceTitle)
+                val targetEditor = hasTestTag("note_title") and hasText(targetTitle)
+                val highlights = hasTestTag("root_scene_Highlights")
+                composeRule.waitUntil(10_000) { composeRule.onAllNodes(sourceRow).fetchSemanticsNodes().size == 1 }
+                composeRule.mainClock.autoAdvance = false
+                composeRule.onNode(sourceRow).performClick()
+                sample("open", sourceEditor, moving = true)
+                val clickLink = CountDownLatch(1)
+                composeRule.waitUntil(10_000) {
+                    composeRule.mainClock.advanceTimeByFrame()
+                    scenario.onActivity { activity ->
+                        findWebView(activity.window.decorView)?.evaluateJavascript(
+                            "(function(){const link=document.querySelector('.ProseMirror [data-resource-id]');" +
+                                "if(!link)return false;link.click();return true;})()",
+                        ) { if (it == "true") clickLink.countDown() }
+                    }
+                    clickLink.await(100, TimeUnit.MILLISECONDS)
+                }
+                sample("linked-note switch", targetEditor, moving = true)
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                sample("system Back", libraryAction, moving = true)
+                composeRule.onNodeWithText("Highlights").performClick()
+                sample("root tab", highlights, moving = true, vertical = true)
+                composeRule.onNodeWithText("Library").performClick()
+                composeRule.mainClock.advanceTimeBy(288)
+
+                // Flip the real Android setting while this activity and its shell remain mounted.
+                shell("settings put global animator_duration_scale 0")
+                assertEquals(0f, shell("settings get global animator_duration_scale").toFloat(), 0f)
+                composeRule.mainClock.advanceTimeBy(64)
+                composeRule.onNode(sourceRow).performClick()
+                sample("open with Android animations off", sourceEditor, moving = false)
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                sample("Back with Android animations off", libraryAction, moving = false)
+                composeRule.onNodeWithText("Highlights").performClick()
+                sample("tab with Android animations off", highlights, moving = false, vertical = true)
+            }
+            shell("settings put global animator_duration_scale 1")
+            prefs.reducedMotionOverride = true
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val highlights = hasTestTag("root_scene_Highlights")
+                composeRule.mainClock.autoAdvance = true
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText("Highlights").fetchSemanticsNodes().size == 1
+                }
+                composeRule.mainClock.autoAdvance = false
+                composeRule.onNodeWithText("Highlights").performClick()
+                sample("tab with Vaultor Reduce motion", highlights, moving = false, vertical = true)
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+            prefs.reducedMotionOverride = overrideBefore
+            if (scaleBefore == "null") shell("settings delete global animator_duration_scale")
+            else shell("settings put global animator_duration_scale ${scaleBefore.toFloat()}")
+        }
+    }
+
+    @Test
+    fun saveFallbackNeverRefillsTheClearedEditorTitle() = runBlocking {
+        for (hosted in listOf(false, true)) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            try {
+                val reply = CompletableDeferred<Unit>()
+                val started = CompletableDeferred<Unit>()
+                val staleReply = CompletableDeferred<Unit>()
+                val staleStarted = CompletableDeferred<Unit>()
+                val writes = CopyOnWriteArrayList<Pair<String, String>>()
+                val coordinator = EditorSaveCoordinator(
+                    workspaceId = "ws-test", isHostedWorkspace = hosted, noteId = "note",
+                    initialRevision = 1, initialTitle = "Untitled note",
+                    initialContent = JSONObject(), initialStatus = "", appScope = scope,
+                    onPersist = { _, rev, _, _, _, title, content ->
+                        writes.add(title to content.getString("body"))
+                        if (writes.size == 1) {
+                            started.complete(Unit)
+                            reply.await()
+                        }
+                        if (writes.size == 3) {
+                            staleStarted.complete(Unit)
+                            staleReply.await()
+                        }
+                        SaveOutcome.Saved(rev + 1, title.ifBlank { "Untitled note" })
+                    },
+                )
+                coordinator.updateDraft("", JSONObject().put("body", "Saved body"))
+                val flush = coordinator.requestImmediateFlush()
+                kotlinx.coroutines.withTimeout(5_000) { started.await() }
+                assertEquals("", coordinator.state.value.title)
+                reply.complete(Unit)
+                kotlinx.coroutines.withTimeout(5_000) { flush.join() }
+                assertEquals("", coordinator.state.value.title)
+                assertFalse(coordinator.state.value.dirty)
+                coordinator.updateDraft(content = JSONObject().put("body", "Second body"))
+                coordinator.flushAndAwait()
+                assertEquals(listOf("" to "Saved body", "" to "Second body"), writes.toList())
+                assertEquals("", coordinator.state.value.title)
+
+                coordinator.updateDraft(content = JSONObject().put("body", "Body before reply"))
+                val staleFlush = coordinator.requestImmediateFlush()
+                kotlinx.coroutines.withTimeout(5_000) { staleStarted.await() }
+                coordinator.updateDraft(title = "New title", content = JSONObject().put("body", "Body after reply"))
+                staleReply.complete(Unit)
+                kotlinx.coroutines.withTimeout(5_000) { staleFlush.join() }
+                assertEquals("New title", coordinator.state.value.title)
+                coordinator.flushAndAwait()
+                assertEquals("New title" to "Body after reply", writes.last())
+
+                coordinator.updateDraft(title = "Untitled note")
+                coordinator.flushAndAwait()
+                assertEquals("Untitled note", coordinator.state.value.title)
+            } finally {
+                scope.cancel()
+            }
+        }
     }
 
     @Test
@@ -512,6 +931,96 @@ class UiRedesignR0R4Test {
         } finally {
             gw.close()
             testRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun r2_connections_labels_paste_and_manual_pairing() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Settings").performClick()
+            composeRule.onNodeWithTag("settings_scroll").performScrollToNode(hasText("Connections"))
+            composeRule.onNodeWithText("Connections").performClick()
+            composeRule.onNodeWithTag("btn_start_pair").performClick()
+
+            composeRule.onNodeWithText("Pairing code").assertExists()
+            composeRule.onNodeWithText("Pair with code").assertIsNotEnabled()
+            composeRule.onNodeWithText("Manual entry").performClick()
+            composeRule.onNodeWithText("Host HTTPS address").assertExists()
+            composeRule.onNodeWithText("Pair with code").assertDoesNotExist()
+            composeRule.onNodeWithText("Paste code").performClick()
+            composeRule.onNodeWithText("Pairing code").assertExists()
+        }
+    }
+
+    @Test
+    fun connections_recovers_from_rejected_pairing() {
+        val sandbox = File(context.noBackupFilesDir, "pairing-recovery-${UUID.randomUUID()}").apply { mkdirs() }
+        val access = File(sandbox, "access").apply { mkdirs() }
+        val workspace = File(sandbox, "workspace").apply { mkdirs() }
+        val profiles = HostProfileStore(context)
+        var handle = 0L
+        try {
+            assertTrue(profiles.list().isEmpty())
+            val host = VaultorRust.startHostSealedWithKeystore(access, workspace.absolutePath, "127.0.0.1:0")
+            handle = host.getLong("handle")
+            val payload = "vaultor-next:" + JSONObject()
+                .put("v", 1)
+                .put("address", "https://${host.getString("address")}")
+                .put("hostId", host.getString("hostId"))
+                .put("fingerprint", host.getString("fingerprint"))
+                .put("expires", System.currentTimeMillis() / 1000 + 300)
+            fun pendingRequest(): JSONObject = VaultorRust.unwrapOk(
+                VaultorRust.nativeHostOwnerCommand(handle, "pending"),
+            ).getJSONArray("ok").let {
+                assertEquals(1, it.length())
+                it.getJSONObject(0)
+            }
+            fun waitForText(text: String) {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                waitForText("Settings")
+                composeRule.onNodeWithText("Settings").performClick()
+                composeRule.onNodeWithTag("settings_scroll").performScrollToNode(hasText("Connections"))
+                composeRule.onNodeWithText("Connections").performClick()
+                composeRule.onNodeWithTag("btn_start_pair").performClick()
+                composeRule.onNodeWithText("Pairing code").performTextInput(payload)
+                scenario.onActivity {
+                    it.window.insetsController?.hide(android.view.WindowInsets.Type.ime())
+                }
+                composeRule.onNodeWithText("Pair with code").performScrollTo().performClick()
+                waitForText("Confirm approval")
+                val request = pendingRequest()
+                val staleCode = request.getString("code")
+
+                composeRule.onNodeWithText("Confirm approval").performScrollTo().performClick()
+                waitForText("Still waiting for approval on host")
+                composeRule.onNodeWithText(staleCode).assertExists()
+
+                VaultorRust.unwrapOk(VaultorRust.nativeHostOwnerCommand(
+                    handle, "reject ${request.getString("id")} $staleCode",
+                ))
+                composeRule.onNodeWithText("Confirm approval").performScrollTo().performClick()
+                waitForText("The host declined this pairing request. Start a new pairing request when the host is ready.")
+                composeRule.onNodeWithText("Confirm approval").assertDoesNotExist()
+                composeRule.onNodeWithText(staleCode).assertDoesNotExist()
+                composeRule.onNodeWithText("Pairing code").assertExists()
+                assertTrue(profiles.list().isEmpty())
+
+                composeRule.onNodeWithText("Pair with code").performScrollTo().performClick()
+                waitForText("Confirm approval")
+                assertNotEquals(request.getString("id"), pendingRequest().getString("id"))
+                assertTrue(profiles.list().isEmpty())
+            }
+        } finally {
+            if (handle != 0L) VaultorRust.nativeHostStop(handle)
+            sandbox.deleteRecursively()
         }
     }
 

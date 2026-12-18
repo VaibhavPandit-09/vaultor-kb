@@ -102,6 +102,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -232,6 +233,7 @@ fun NoteEditorScreen(
     val saveState by coordinator.state.collectAsState()
 
     val writingClient = remember { VaultorWritingClient(context) }
+    var titleHasFocus by remember(workspaceId, note.id) { mutableStateOf(false) }
     var editable by remember(workspaceId, note.id) { mutableStateOf(note.editable) }
     var documentLoaded by remember(workspaceId, note.id) { mutableStateOf(false) }
     var documentFailed by remember(workspaceId, note.id) { mutableStateOf(false) }
@@ -832,7 +834,7 @@ fun NoteEditorScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    if (saveState.title.isEmpty()) {
+                    if (saveState.title.isBlank() && !titleHasFocus) {
                         Text(
                             text = "Untitled note",
                             style = MaterialTheme.typography.headlineSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(25f, androidx.compose.ui.unit.TextUnitType.Sp)),
@@ -849,7 +851,9 @@ fun NoteEditorScreen(
                             fontSize = androidx.compose.ui.unit.TextUnit(25f, androidx.compose.ui.unit.TextUnitType.Sp),
                         ),
                         cursorBrush = SolidColor(c.accent),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .onFocusChanged { titleHasFocus = it.isFocused }
+                            .testTag("note_title"),
                     )
                 }
                 Row(

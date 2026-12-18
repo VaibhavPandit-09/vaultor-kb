@@ -516,6 +516,9 @@ impl<T: GraphqlHttp> Provider for Github<T> {
                 return Err(Error::Limit);
             }
             for child in children {
+                if prefix.is_empty() && child.name.eq_ignore_ascii_case(".github") {
+                    continue;
+                }
                 let path = format!("{prefix}{}", child.name);
                 if child.mode == DIRECTORY {
                     if path.split('/').count() >= MAX_DEPTH {
@@ -780,6 +783,12 @@ mod windows_http {
 #[cfg(any(feature = "synced-library-qualification", test))]
 #[path = "synced_library_mock_http.rs"]
 pub mod mock;
+#[cfg(feature = "synced-library-fixture")]
+#[path = "synced_library_android_mock_http.rs"]
+pub mod android_mock;
+
+#[cfg(feature = "synced-library-fixture")]
+pub use android_mock::{Branch as FixtureBranch, Link as FixtureLink, MockHttp as FixtureHttp, MOCK_REPO_ID};
 
 #[cfg(test)]
 #[path = "synced_library_github_tests.rs"]

@@ -87,3 +87,24 @@ Use current reader/Review/import/export/source-boundary/update tests against dis
 For the M26-C alpha.28 → alpha.29 transition, use `mobile/scripts/test-production-upgrade.mjs` with the exact published predecessor APK, the production APK, its instrumentation APK and a new emulator serial. Set `ANDROID_HOME` and `VAULTOR_BUILD_BUNDLE` to the SDK and verified original 0.27.0 Java host bundle. The script creates a disposable host and workspace, verifies the candidate through the predecessor app, and checks protected state after install-over and restart. Run on both API 36 and API 37. [M26-C qualification](../plans/VAULTOR-NEXT-M26-C.md).
 
 test-reading.ps1 supports explicit emulator-5554/5556 and the disposable HTTPS reader fixture; -Install installs staged release/test APKs without clearing data, and -Stage all runs services, reading/media/journeys/cold restore/OS/reduced motion/legacy recovery. Build-release.ps1 checks TypeScript before original-key compilation and staged APK verification. [R6](../development/qualification/R6.md), [R7–R9](../development/qualification/R7-R9.md) and [R10](../development/qualification/R10.md) retain actual installed results and corrected failures. Versioned ledgers under releases/ describe that release or candidate only; old stop gates and editing UI are not current instructions.
+
+### Android 0.2.3 candidate
+
+The candidate extends the shipped android-next-v0.2.2 source. Keep com.vaultor.app.next, ARM64, minimum API 36 and the existing Android channel. Code 45 reserves the next increment. [Proposed release notes](releases/0.2.3.md) require actual enablement before use.
+
+The existing unsigned builder requires VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID, and VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG from the approved public deployment. Pass these three non-secret variables explicitly in the unsigned build step of the separately reviewed qualification and protected workflows. Pin the same values for both builds. Do not pass a client secret, private installation pins or a signing credential to compilation. The App needs device authorization, expiring user grants, selected repositories, Contents write and Metadata read. Absent configuration fails the public candidate build.
+
+Keep the existing isolated builder, independent digest approval, pinned signer, version-specific draft and signed upgrade checks. A disposable install-over cannot authorize production signing. Requalify with actual public IDs and the approved signing lane before distribution. Keep the Android manifest switch last.
+
+
+## Synced Library
+
+Open **Synced Library** from Library and choose **Connect GitHub**. Tap **Copy code & open GitHub**, paste the code on GitHub and return after approval. Choose an existing repository or use **Create a private repository on GitHub**. Select **Private** and leave the new repository empty. In Vaultor, choose **Choose a repository on GitHub**, grant access to only that repository and return. Select it, tap **Prepare library** to add a starter note, review the destination and tap **Open library**.
+
+Choose **Refresh files** to download a copy for offline use. Browse folders or use **Search files offline**. Saving keeps edits on your device. **Sync now** sends changes in the open file. Reconnecting and refreshing files preserve local edits without sending them. If a file changed online, review both versions before selecting what to keep. Use **Connection settings** to change the repository or the folder to sync.
+
+Production setup uses the reviewed Vaultor-owned App Client ID, numeric App ID and installation slug. The installer provides them and the person signing in approves only the intended repository on GitHub.
+
+### Synced Library sign-in verification
+
+The pending GitHub approval screen uses primary text on a subtle surface. Check the installed screen with a synthetic responder in Light, Dark and OLED. Repeat against any integrated accent palette. Never record real authorization screens, codes or credentials.
