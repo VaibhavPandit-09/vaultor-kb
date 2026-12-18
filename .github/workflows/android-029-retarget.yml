@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/release/android-next' &&
-      github.event.before == '8e611f70fcad44975d260a08d444d5ce000ffa71' &&
+      github.event.before == '3fe7cbcae4c5a92b7f9b97f4cb9844791f255dce' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -70,15 +70,11 @@ jobs:
           require(hashlib.sha256(notes).hexdigest()==notes_sha,'Candidate notes drifted')
           release_id = 488433725
           prior = read('/releases/'+str(release_id))
-          require(prior['draft'] is True and prior['prerelease'] is False and prior['tag_name']==tag
-              and prior['target_commitish']=='ab106672481b8fb253384495400f22a8b941dfee'
-              and not prior['assets'] and prior['body'].encode()==notes,'Expected the unchanged empty draft')
-          parents = read('/git/commits/'+source)['parents']
-          require([p['sha'] for p in parents]==[prior['target_commitish']],'Unexpected release source ancestry')
-          files = read('/commits/'+source)['files']
-          require([f['filename'] for f in files]==['android-next/scripts/check-public-android-candidate.sh'],
-              'Unexpected release source changes')
-          data=json.dumps(dict(target_commitish=source,draft=True)).encode()
+          require(prior['draft'] is True and prior['prerelease'] is False
+              and prior['tag_name']=='untagged-87dfb1b1f4a3be8828ed'
+              and prior['target_commitish']==source and not prior['assets']
+              and prior['body'].encode()==notes,'Expected the same renamed empty draft')
+          data=json.dumps(dict(tag_name=tag,target_commitish=source,draft=True,prerelease=False)).encode()
           draft=json.loads(api('/releases/'+str(release_id),'-X','PATCH','--input','-',payload=data))
           state=read('/releases/'+str(draft['id']))
           require(state['draft'] is True and state['prerelease'] is False and state['target_commitish']==source
