@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-native-editor-qualification
+  group: synced-native-editor-qualification-${{ github.event.before }}
   cancel-in-progress: false
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == 'a4c53f8e9737948a9908c7fdb847bc3af42b8740' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '77eb3d7c163a51e270ee01fbe7b3aa2cbef7d336' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=520ba39e30703b2f64eefa231a9f321464bbe2c3
+          pin=7e09eaa07386237c01ea5f36d1cc5e62f5b9e818
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -159,7 +159,7 @@ jobs:
           grep -F 'OK (1 test)' "$output"
           grep -F "Synced file: opened nested Markdown in Tiptap" "$output"
           mkdir -p "$RUNNER_TEMP/onboarding-captures"
-          for name in destination-oled synced-editor-oled; do
+          for name in destination-oled synced-editor-oled synced-editor-light-offline; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/onboarding-captures/$name.png" > "$RUNNER_TEMP/onboarding-captures/$name.png"
             python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/onboarding-captures/$name.png"
           done
