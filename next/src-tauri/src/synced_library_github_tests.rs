@@ -543,3 +543,58 @@ fn android_fixture_can_verify_and_read_exact_folder() {
     assert_eq!(notes.len(),2);
     assert!(notes.iter().all(|n| n.path.starts_with("Journal/")));
 }
+
+#[test]
+fn empty_library_setup_checks_the_exact_grant_and_reconciles_a_lost_reply() {
+    struct EmptyRepo<'a> {
+        visibility: &'static str,
+        permission: &'static str,
+        name: &'static str,
+        has_branch: bool,
+        writes: &'a mut usize,
+        accepts_write: bool,
+    }
+    impl GraphqlHttp for EmptyRepo<'_> {
+        fn post(&mut self, body: &[u8], _: usize) -> Result<HttpResponse, HttpError> {
+            let query: Value = serde_json::from_slice(body).unwrap();
+            assert_eq!(query["variables"]["repo"], "R_setup");
+            let default = self.has_branch.then(|| json!({"name":"trunk"}));
+            let nodes = if self.has_branch {
+                json!([{"name":"trunk","prefix":"refs/heads/"}])
+            } else {
+                json!([])
+            };
+            Ok(HttpResponse {status: 200, body: serde_json::to_vec(&json!({
+                "data":{"viewer":{"login":"sample"},"node":{
+                    "id":"R_setup","visibility":self.visibility,"viewerPermission":self.permission,
+                    "nameWithOwner":self.name,"defaultBranchRef":default,
+                    "refs":{"nodes":nodes,"pageInfo":{"hasNextPage":false,"endCursor":null}}
+                }}
+            })).unwrap()})
+        }
+        fn create_starter_note(&mut self, owner: &str, name: &str) -> Result<u16, HttpError> {
+            assert_eq!((owner, name), ("sample", "notes"));
+            *self.writes += 1;
+            self.has_branch = self.accepts_write;
+            Err(HttpError::Interrupted)
+        }
+    }
+
+    for (visibility, permission, name, has_branch, accepts_write, result, expected_writes) in [
+        ("PRIVATE", "WRITE", "sample/notes", false, true, Ok("trunk"), 1),
+        ("PRIVATE", "WRITE", "sample/notes", true, true, Ok("trunk"), 0),
+        ("PRIVATE", "WRITE", "sample/notes", false, false, Err(Error::Unavailable), 1),
+        ("PRIVATE", "WRITE", "sample/renamed", false, true, Err(Error::WrongScope), 0),
+        ("PUBLIC", "WRITE", "sample/notes", false, true, Err(Error::WrongScope), 0),
+        ("PRIVATE", "READ", "sample/notes", false, true, Err(Error::AccessDenied), 0),
+    ] {
+        let mut writes = 0;
+        let http = EmptyRepo { visibility, permission, name, has_branch, writes: &mut writes, accepts_write };
+        let outcome = Github::prepare_empty_library(http, "R_setup".into(), "sample/notes");
+        assert_eq!(outcome.map(|catalog| catalog.default_branch.unwrap()), result.map(str::to_owned));
+        assert_eq!(writes, expected_writes);
+    }
+    let starter: Value = serde_json::from_str(STARTER_NOTE_REQUEST).unwrap();
+    assert_eq!(starter.as_object().unwrap().len(), 2, "a Contents update SHA or branch override is forbidden");
+    assert!(STANDARD.decode(starter["content"].as_str().unwrap()).unwrap().starts_with(b"# Welcome"));
+}

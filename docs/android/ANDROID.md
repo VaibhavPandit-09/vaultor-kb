@@ -99,7 +99,7 @@ Keep the existing isolated builder, independent digest approval, pinned signer, 
 
 ## Synced Library
 
-Open **Synced Library** from Library and choose **Connect GitHub**. Approve the device request on GitHub and return to Vaultor. Use an existing repository, or choose **Create private repository**. On GitHub choose **Private** and add a README so you have a file to start with. **Grant repository access** opens Vaultor’s installation page. Select only the intended repository, or change an existing installation with **Manage existing access**. Return and load or refresh the list, select the repository and choose its default location.
+Open **Synced Library** from Library and choose **Connect GitHub**. Approve the device request on GitHub and return. Choose an existing repository or use **Create a private repository on GitHub**. Select **Private** and leave the new repository empty. In Vaultor, choose **Choose a repository on GitHub**, grant access to only that repository and return. Select it, tap **Prepare library** to add a starter note, and select the default sync location.
 
 Choose **Refresh files** to download a copy for offline use. Browse folders or use **Search files offline**. Saving keeps edits on your device. **Sync now** sends changes in the open file. Reconnecting and refreshing files preserve local edits without sending them. If a file changed online, review both versions before selecting what to keep. Use **Connection settings** to change the repository or the folder to sync.
 

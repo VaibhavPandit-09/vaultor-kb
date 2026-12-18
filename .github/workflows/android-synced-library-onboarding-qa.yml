@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == 'a2a708e0066895d240b8a162880c98977ec61e9e' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-android-sync-onboarding' && github.event.before == 'c22c848f3b39f46ba62d247675985edd4e624938' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -38,7 +38,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=1538bd58f60b2880f8c36ee47d62eee50b98ff7a
+          pin=b2859fae656690a031a6176fdb5c8fe687d97d39
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/android-synced-library-onboarding-qa.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

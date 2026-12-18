@@ -138,6 +138,32 @@ struct SetupGraph<'a, 'env, 'local, 'token> {
 }
 
 impl GraphqlHttp for SetupGraph<'_, '_, '_, '_> {
+    fn create_starter_note(&mut self, owner: &str, name: &str) -> Result<u16, HttpError> {
+        if open_workspace(self.lease) != Some(self.workspace) {
+            return Err(HttpError::Interrupted);
+        }
+        let mut env = self.env.try_borrow_mut().map_err(|_| HttpError::Interrupted)?;
+        let result = env.with_local_frame(8, |env| {
+            let owner = JObject::from(env.new_string(owner)?);
+            let name = JObject::from(env.new_string(name)?);
+            let body = JObject::from(env.byte_array_from_slice(
+                vaultor_next::synced_library_github::STARTER_NOTE_REQUEST.as_bytes(),
+            )?);
+            let token = JObject::from(env.byte_array_from_slice(self.token.as_bytes())?);
+            let result = env.call_method(
+                self.client,
+                "createStarterNote",
+                "(Ljava/lang/String;Ljava/lang/String;[B[B)[B",
+                &[
+                    JValue::Object(&owner), JValue::Object(&name),
+                    JValue::Object(&body), JValue::Object(&token),
+                ],
+            )?.l()?;
+            receive(env, result, 4096)
+        });
+        reply_bytes(&mut env, result).map(|(status, _)| status)
+    }
+
     fn post(&mut self, json: &[u8], maximum: usize) -> Result<HttpResponse, HttpError> {
         if open_workspace(self.lease) != Some(self.workspace) {
             return Err(HttpError::Interrupted);
@@ -296,6 +322,10 @@ enum Request {
     },
     ListBranches {
         handle: Uuid,
+    },
+    PrepareEmptyLibrary {
+        handle: Uuid,
+        repository: String,
     },
     SelectBranch {
         handle: Uuid,
@@ -759,6 +789,24 @@ fn run_setup<'local>(
         }
         #[cfg(feature = "synced-library-fixture")]
         Request::FixtureCompete { .. } => Err("The disposable repository is unavailable."),
+        Request::PrepareEmptyLibrary { handle, repository } => {
+            let result = session.authorized(handle, &mut http, &mut vault, &clock, &app, |token, grant| {
+                if grant.public || grant.full_name != repository {
+                    return Err(message(Error::GrantUnavailable));
+                }
+                let transport = SetupGraph { env: &callbacks, client: &client, token, lease, workspace };
+                Github::prepare_empty_library(transport, grant.node_id.clone(), &grant.full_name)
+                    .map_err(|_| "Could not prepare the library on GitHub. Check locations again before retrying.")
+            });
+            match result {
+                Ok(Ok(found)) => { catalog = Some(found); Ok(()) }
+                Ok(Err(error)) => Err(error),
+                Err(error) => {
+                    invalidate = matches!(error, Error::GrantUnavailable);
+                    Err(message(error))
+                }
+            }
+        }
         Request::ListBranches { handle } | Request::SelectBranch { handle, .. } => {
             let selected = match request {
                 Request::SelectBranch { branch, .. } => Some(branch),

@@ -121,11 +121,12 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
         val request = JSONObject().put("op", op)
         when (op) {
             "poll", "cancel" -> request.put("id", pending?.stringOrNull("id") ?: return)
-            "listRepositories", "selectRepository", "selectFolder", "resolve", "listBranches", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
+            "listRepositories", "selectRepository", "selectFolder", "resolve", "listBranches", "prepareEmptyLibrary", "selectBranch", "pull", "sync" -> request.put("handle", handle ?: return)
         }
         when (op) {
             "selectRepository" -> request.put("choice", argument ?: return)
             "selectBranch" -> request.put("branch", argument ?: return)
+            "prepareEmptyLibrary" -> request.put("repository", argument ?: return)
             "selectFolder" -> request.put("folder", argument ?: return)
             "search" -> request.put("query", argument ?: return)
             "resolve" -> request.put("editor", editor ?: return).put("keep", argument == "local")
@@ -370,7 +371,13 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                                     when {
                                         catalog == null && message == null -> Text("Checking your library location…")
                                         catalog?.optJSONArray("branches").strings().isNotEmpty() -> Text("Choose where to sync")
-                                        catalog != null -> Text("This repository has no starting branch. Initialize it on GitHub, then check again.")
+                                        catalog?.optString("visibility") == "PRIVATE" -> {
+                                            Text("This private repository is empty. Vaultor will add a starter note so you can begin syncing.")
+                                            Button(enabled = !busy, onClick = {
+                                                send("prepareEmptyLibrary", catalog?.stringOrNull("repository"))
+                                            }) { Text("Prepare library") }
+                                        }
+                                        catalog != null -> Text("There is no sync location yet. Choose an initialized repository or an empty private repository.")
                                     }
                                 }
                                 repositories == null && message == null -> Text("Looking for repositories you’ve granted…")
@@ -382,8 +389,8 @@ private fun GitHubSetupContent(lease: Long, disposable: Boolean, onBack: () -> U
                                     else "Choose a repository on GitHub"
                                 Button(onClick = { openBrowser(installationUrl.orEmpty(), checkOnReturn = true) },
                                     enabled = !busy) { Text(label) }
-                                if (repositories?.isEmpty() == true) {
-                                    Text("Need a new repository? Choose Private on GitHub and initialize it with a README so it has a starting branch.")
+                                if (repositories?.isEmpty() == true || showConnection) {
+                                    Text("Create an empty private repository on GitHub. Return here, grant access to that repository, then choose Prepare library.")
                                     TextButton(onClick = { openBrowser(CREATE_REPOSITORY_URI) }, enabled = !busy) {
                                         Text("Create a private repository on GitHub")
                                     }
