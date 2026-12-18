@@ -1,6 +1,8 @@
 package com.vaultor.next
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,9 +73,18 @@ class SyncedLibraryFixtureTest {
             click("Load repositories")
             click("fixture-owner/private-notes · Private")
             click("Load locations")
+            waitFor("fixture-account")
+            println("Onboarding: verified location catalog")
+            val library = compose.onNode(hasScrollToIndexAction())
+            library.performScrollToNode(hasText("review"))
+            library.performScrollToNode(hasText("main (default)"))
             click("main (default)")
+            library.performScrollToNode(hasText("All folders"))
+            waitFor("All folders")
+            println("Onboarding: selected the default location")
             click("Refresh files")
             waitFor("Files refreshed")
+            println("Onboarding: refreshed offline files")
             compose.onAllNodesWithText("Sync now").fetchSemanticsNodes().also {
                 org.junit.Assert.assertTrue(it.isEmpty())
             }

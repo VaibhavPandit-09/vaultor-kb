@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.event.before == '07897ba8a18e4681978a815a57790ab31e566a27' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.event.before == '298ee745331f9fba0542c7ef13d6bbe6f263b20e' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 5
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -40,7 +40,8 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           pin=80fd1f4fa95fdf1561fa5e4e26f1d95c7384ce90
           git merge-base --is-ancestor "$pin" HEAD
-          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/android-synced-library-onboarding-qa.yml'
+          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/android-synced-library-onboarding-qa.yml' \
+            ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/SyncedLibraryFixtureTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p qualification
           {
