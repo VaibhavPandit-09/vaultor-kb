@@ -176,6 +176,9 @@ class SyncedLibraryFixtureTest {
                     waitFor("Journal/Nested/field-notes.md")
                     compose.onNodeWithText("Sync now").assertIsNotEnabled()
                     waitForEditor(scenario, "External")
+                    compose.onNodeWithContentDescription("Bold").assertExists()
+                    compose.onNodeWithContentDescription("Underline").assertDoesNotExist()
+                    compose.onNodeWithContentDescription("Choose Highlight color").assertDoesNotExist()
                     capture("synced-editor-oled")
                     stage = "focus the loaded Markdown WebView"
                     focusBodyForKeyboard(scenario)
