@@ -35,7 +35,10 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
     return <CloudLibrary close={props.close} onBlockingChange={props.onBlockingChange}
       request={(request: CloudRequest) => invoke('cloud_provider_fixture',{workspace:props.workspace,request})}/>;
   }
-  return <AppModal open title="Synced Library" description="Choose where this library is stored." onClose={props.close}>
+  return <AppModal open title="Synced Library" description="Choose where this library is stored." onClose={() => {
+    if (nativeBusy === 'connect') void nativeAction('cancel');
+    props.close();
+  }}>
     <div className="next-sync-setup-stack">
       <SyncedLibraryStoragePicker available={githubAvailable ? ['github','oneDrive'] : ['oneDrive']}
         selected={provider} choose={value => {if (value !== 'googleDrive') setProvider(value);}}/>
@@ -49,7 +52,7 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, ...p
           onClick={() => void nativeAction('cancel')}>Cancel native sign-in</button>}
         {nativeStatus && <p role="status">{nativeStatus}</p>}
       </div>}
-      <button type="button" className="library-button library-button-primary" disabled={!provider}
+      <button type="button" className="library-button library-button-primary" disabled={!provider || !!nativeBusy}
         onClick={() => setConfirmed(true)}>Continue</button>
     </div>
   </AppModal>;

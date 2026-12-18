@@ -143,7 +143,7 @@ internal class OneDriveNativeAuth(
     }
 }
 
-private class MsalOneDriveSdk(private val app: IMultipleAccountPublicClientApplication) : OneDriveSdk {
+internal class MsalOneDriveSdk(private val app: IMultipleAccountPublicClientApplication) : OneDriveSdk {
     override suspend fun interactive(activity: Activity, consent: Boolean): SdkGrant =
         withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine<Result<SdkGrant>> { result ->

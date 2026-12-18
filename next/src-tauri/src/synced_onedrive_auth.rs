@@ -85,9 +85,16 @@ impl<W: Wire, V: Vault> Auth<W, V> {
         }
         let key = format!(
             "{:x}",
-            Sha256::digest(format!("vaultor-onedrive-personal-v1/{client_id}/{workspace}"))
+            Sha256::digest(format!(
+                "vaultor-onedrive-personal-v1/{client_id}/{workspace}"
+            ))
         );
-        Ok(Self { client_id, key, wire, vault })
+        Ok(Self {
+            client_id,
+            key,
+            wire,
+            vault,
+        })
     }
 
     /// Caller opens browser using the returned URL. The listener exists first.
@@ -107,15 +114,18 @@ impl<W: Wire, V: Vault> Auth<W, V> {
         let expected = self.saved()?.map(|saved| saved.account.clone());
         let code = attempt.wait(&cancelled)?;
         let id = self.client_id.to_string();
-        let body = self.wire.token(&[
+        let reply = self.wire.token(&[
             ("client_id", &id),
             ("grant_type", "authorization_code"),
             ("scope", SCOPES),
             ("redirect_uri", attempt.redirect.as_str()),
             ("code", &code),
             ("code_verifier", &attempt.verifier),
-        ])?;
-        self.accept(&body, expected, None, cancelled)
+        ]);
+        if cancelled() {
+            return Err(Error::Cancelled);
+        }
+        self.accept(&reply?, expected, None, cancelled)
             .map(|(account, _)| account)
     }
 
@@ -137,9 +147,17 @@ impl<W: Wire, V: Vault> Auth<W, V> {
                 self.persist(&saved)?;
                 Err(Error::Reconnect)
             }
-            Ok(body) => match self.accept(&body, Some(saved.account.clone()), saved.refresh.take().map(Zeroizing::new), || false) {
+            Ok(body) => match self.accept(
+                &body,
+                Some(saved.account.clone()),
+                saved.refresh.take().map(Zeroizing::new),
+                || false,
+            ) {
                 Err(Error::Reconnect) => {
-                    self.persist(&Saved { account: saved.account.clone(), refresh: None })?;
+                    self.persist(&Saved {
+                        account: saved.account.clone(),
+                        refresh: None,
+                    })?;
                     Err(Error::Reconnect)
                 }
                 result => result,
@@ -158,9 +176,15 @@ impl<W: Wire, V: Vault> Auth<W, V> {
         if body.len() > MAX_REPLY {
             return Err(Error::InvalidReturn);
         }
-        let mut reply: TokenReply = serde_json::from_slice(body).map_err(|_| Error::InvalidReturn)?;
-        let valid = |value: &str| !value.is_empty() && value.len() <= 8192
-            && !value.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace());
+        let mut reply: TokenReply =
+            serde_json::from_slice(body).map_err(|_| Error::InvalidReturn)?;
+        let valid = |value: &str| {
+            !value.is_empty()
+                && value.len() <= 8192
+                && !value
+                    .bytes()
+                    .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        };
         let mut graph = false;
         for scope in reply.scope.split_ascii_whitespace() {
             match scope {
@@ -169,12 +193,23 @@ impl<W: Wire, V: Vault> Auth<W, V> {
                 _ => return Err(Error::InvalidReturn),
             }
         }
-        if !graph || !reply.token_type.eq_ignore_ascii_case("bearer") || !valid(&reply.access_token)
-            || reply.refresh_token.as_deref().is_some_and(|key| !valid(key)) {
+        if !graph
+            || !reply.token_type.eq_ignore_ascii_case("bearer")
+            || !valid(&reply.access_token)
+            || reply
+                .refresh_token
+                .as_deref()
+                .is_some_and(|key| !valid(key))
+        {
             return Err(Error::InvalidReturn);
         }
         let access = Zeroizing::new(std::mem::take(&mut reply.access_token));
-        let refresh = reply.refresh_token.take().map(Zeroizing::new).or(old_refresh).ok_or(Error::Reconnect)?;
+        let refresh = reply
+            .refresh_token
+            .take()
+            .map(Zeroizing::new)
+            .or(old_refresh)
+            .ok_or(Error::Reconnect)?;
         let account = self.wire.app_root(&access)?;
         if !account.valid() {
             return Err(Error::InvalidReturn);
@@ -185,18 +220,26 @@ impl<W: Wire, V: Vault> Auth<W, V> {
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        self.persist(&Saved { account: account.clone(), refresh: Some(refresh.as_str().to_owned()) })?;
+        self.persist(&Saved {
+            account: account.clone(),
+            refresh: Some(refresh.as_str().to_owned()),
+        })?;
         Ok((account, access))
     }
 
     fn saved(&mut self) -> Result<Option<Saved>, Error> {
-        self.vault.load(&self.key).map_err(|_| Error::Storage)?
-            .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| Error::Storage)).transpose()
+        self.vault
+            .load(&self.key)
+            .map_err(|_| Error::Storage)?
+            .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| Error::Storage))
+            .transpose()
     }
 
     fn persist(&mut self, saved: &Saved) -> Result<(), Error> {
         let bytes = Zeroizing::new(serde_json::to_vec(saved).map_err(|_| Error::Storage)?);
-        self.vault.replace(&self.key, &bytes).map_err(|_| Error::Storage)
+        self.vault
+            .replace(&self.key, &bytes)
+            .map_err(|_| Error::Storage)
     }
 }
 
@@ -211,13 +254,30 @@ pub struct Loopback {
 
 impl Loopback {
     fn bind(client_id: Uuid) -> Result<Self, Error> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| Error::Unavailable)?;
-        listener.set_nonblocking(true).map_err(|_| Error::Unavailable)?;
-        let port = listener.local_addr().map_err(|_| Error::Unavailable)?.port();
-        let redirect = Url::parse(&format!("http://localhost:{port}/")).map_err(|_| Error::Unavailable)?;
-        let verifier = Zeroizing::new(format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()));
-        Ok(Self { listener, client_id, redirect, state: Uuid::new_v4(), verifier,
-            deadline: Instant::now() + Duration::from_secs(180) })
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| Error::Unavailable)?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|_| Error::Unavailable)?;
+        let port = listener
+            .local_addr()
+            .map_err(|_| Error::Unavailable)?
+            .port();
+        let redirect =
+            Url::parse(&format!("http://localhost:{port}/")).map_err(|_| Error::Unavailable)?;
+        let verifier = Zeroizing::new(format!(
+            "{}{}",
+            Uuid::new_v4().simple(),
+            Uuid::new_v4().simple()
+        ));
+        Ok(Self {
+            listener,
+            client_id,
+            redirect,
+            state: Uuid::new_v4(),
+            verifier,
+            deadline: Instant::now() + Duration::from_secs(180),
+        })
     }
 
     pub fn authorization_url(&self) -> Url {
@@ -231,7 +291,10 @@ impl Loopback {
             .append_pair("redirect_uri", self.redirect.as_str())
             .append_pair("state", &self.state.to_string())
             .append_pair("code_challenge_method", "S256")
-            .append_pair("code_challenge", &URL_SAFE_NO_PAD.encode(Sha256::digest(self.verifier.as_bytes())))
+            .append_pair(
+                "code_challenge",
+                &URL_SAFE_NO_PAD.encode(Sha256::digest(self.verifier.as_bytes())),
+            )
             .append_pair("prompt", "select_account");
         url
     }
@@ -257,7 +320,9 @@ impl Loopback {
             };
             let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
             let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{message}", message.len());
-            if cancelled() { return Err(Error::Cancelled); }
+            if cancelled() {
+                return Err(Error::Cancelled);
+            }
             match result {
                 Err(Error::InvalidReturn) => continue,
                 _ => return result,
@@ -277,7 +342,9 @@ impl Loopback {
             if left.is_zero() || bytes.len() >= CALLBACK_LIMIT {
                 return Err(Error::InvalidReturn);
             }
-            stream.set_read_timeout(Some(left)).map_err(|_| Error::InvalidReturn)?;
+            stream
+                .set_read_timeout(Some(left))
+                .map_err(|_| Error::InvalidReturn)?;
             let count = stream.read(&mut chunk).map_err(|_| Error::InvalidReturn)?;
             if count == 0 || bytes.len() + count > CALLBACK_LIMIT {
                 return Err(Error::InvalidReturn);
@@ -289,15 +356,24 @@ impl Loopback {
         let mut lines = raw.split("\r\n");
         let mut fields = lines.next().ok_or(Error::InvalidReturn)?.split(' ');
         let (Some("GET"), Some(target), Some("HTTP/1.1"), None) =
-            (fields.next(), fields.next(), fields.next(), fields.next()) else {
-                return Err(Error::InvalidReturn);
-            };
-        let expected_host = format!("localhost:{}", self.redirect.port().ok_or(Error::InvalidReturn)?);
-        let mut hosts = lines.take_while(|line| !line.is_empty())
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
+            return Err(Error::InvalidReturn);
+        };
+        let expected_host = format!(
+            "localhost:{}",
+            self.redirect.port().ok_or(Error::InvalidReturn)?
+        );
+        let mut hosts = lines
+            .take_while(|line| !line.is_empty())
             .filter_map(|line| line.split_once(':'))
             .filter(|(name, _)| name.eq_ignore_ascii_case("host"));
-        if !hosts.next().is_some_and(|(_, host)| host.trim() == expected_host)
-            || hosts.next().is_some() || !target.starts_with("/?") {
+        if !hosts
+            .next()
+            .is_some_and(|(_, host)| host.trim() == expected_host)
+            || hosts.next().is_some()
+            || !target.starts_with("/?")
+        {
             return Err(Error::InvalidReturn);
         }
         let mut state = None;
@@ -314,11 +390,18 @@ impl Loopback {
                 return Err(Error::InvalidReturn);
             }
         }
-        if !state.as_ref().is_some_and(|state| Uuid::parse_str(state).ok() == Some(self.state)) {
+        if !state
+            .as_ref()
+            .is_some_and(|state| Uuid::parse_str(state).ok() == Some(self.state))
+        {
             return Err(Error::InvalidReturn);
         }
         match (code, error) {
-            (Some(code), None) if !code.is_empty() && !code.bytes().any(|b| b.is_ascii_control()) => Ok(code),
+            (Some(code), None)
+                if !code.is_empty() && !code.bytes().any(|b| b.is_ascii_control()) =>
+            {
+                Ok(code)
+            }
             (None, Some(error)) if error.as_str() == "access_denied" => Err(Error::Cancelled),
             _ => Err(Error::InvalidReturn),
         }
