@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-library-drive-providers-native-auth
+  group: synced-library-drive-providers-msal-callbacks
   cancel-in-progress: false
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '381fa7c11fa495034142870c776c464821f2436e' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd57f35e27dd5510b9102fe471646c5ff698313f8' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=9580cba0fd204b600ade0a9bc22d29bf9ee33790
+          pin=d57f35e27dd5510b9102fe471646c5ff698313f8
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -134,6 +134,22 @@ jobs:
           grep -E '^Signer #1 certificate SHA-(1|256) digest:' "$RUNNER_TEMP/signer.txt"
           grep -Fx 'Signer #1 certificate SHA-1 digest: 5e8f16062ea3cd2c4a0d547876baa6f38cabf625' "$RUNNER_TEMP/signer.txt"
           sha256sum "$apk"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/onedrive-qualification-manifest.xml"
+          python3 - "$RUNNER_TEMP/onedrive-qualification-manifest.xml" <<'PYMANIFEST'
+          import sys, xml.etree.ElementTree as ET
+          ns = "{http://schemas.android.com/apk/res/android}"
+          root = ET.parse(sys.argv[1]).getroot()
+          assert root.get("package") == "com.vaultor.app.next.dev"
+          activities = {element.get(ns + "name"): element for element in root.findall("./application/activity")}
+          browser = activities["com.microsoft.identity.client.BrowserTabActivity"]
+          assert browser.get(ns + "exported") == "true"
+          assert any(data.get(ns+"scheme") == "msauth"
+                     and data.get(ns+"host") == "com.vaultor.app.next.dev"
+                     and data.get(ns+"path") == "/Xo8WBi6jzSxKDVR4drqm84yr9iU="
+                     for data in browser.findall("./intent-filter/data"))
+          assert activities["com.vaultor.next.synced.OneDriveQualificationActivity"].get(ns + "exported") == "false"
+          print("MSAL browser return verified in the signed disposable APK")
+          PYMANIFEST
           PYTHONDONTWRITEBYTECODE=1 python3 docs/desktop/synced-library-qualification/test_onedrive_conditional_probe.py
       - name: Exercise the cloud library through Android Library
         run: |
