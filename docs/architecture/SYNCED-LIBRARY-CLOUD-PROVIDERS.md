@@ -2,6 +2,12 @@
 
 Synced Library has one setup, folder view, editor, offline search and conflict workflow. Provider differences stay in sign-in, choosing storage and Connection settings. Persist the shared `LibraryScope` by provider, account, drive and folder identifiers. Its serialized fields are `provider`, `accountId`, `driveId` and `folderId`. Android and Windows keep the display name separate so a rename cannot redirect pending edits.
 
+## Disposable client walkthrough
+
+Windows enables the example only with both the `cloud-provider-qualification` build feature and `VAULTOR_NEXT_CLOUD_PROVIDER_TEST=1`. Android requires a debug APK built with the existing Synced Library fixture plus `-PvaultorCloudProviderFixture=true`. In either app, open Library → Synced Library → OneDrive. The destination is the visible personal app folder. Open Journal, read the externally supplied Markdown, save a local edit, and reopen or search it offline. The fixture uses the same Graph response parser and on-device SQLite session on both platforms. Nothing is sent to a real provider in this walkthrough.
+
+The Windows HTTPS transport keeps bearer tokens on the Graph origin and never forwards them to download hosts. For content, the reader checks the listed item and its parent before and after a bounded download. This metadata check does not establish atomic publication. The real reader exposes no existing-file writes until a service-side conditional write and its stale rejection are proven. The Drive prototype accepts only individually authorized Markdown file IDs. It checks `isAppAuthorized`, type, trash state, size and revision, and rejects a folder or a changed file. Drive has no available picker in this build.
+
 ## Initial adapter checkpoint
 
 The shared Rust adapters construct the folder listing request and decode bounded Google Drive and Microsoft Graph pages into the same folder-entry shape. They validate parent IDs and scope pagination to the same endpoint. The folder reader rejects repeated continuations and duplicate names or IDs across pages. It returns entries only after the final page and bounds the number of requests. The listing does not pin file bytes. A complete cache projection must still detect files that move or change while bytes are being read. Lost acknowledgements are classified only after reading exact bytes from the same file. Provider capabilities remain unavailable in installed builds.

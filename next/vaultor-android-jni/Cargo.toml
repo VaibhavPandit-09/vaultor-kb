@@ -15,7 +15,7 @@ panic = "abort"
 
 [features]
 github-sync = ["vaultor-next/github-sync", "dep:rusqlite", "dep:url", "dep:zeroize"]
-synced-library-fixture = ["github-sync", "vaultor-next/synced-library-fixture"]
+synced-library-fixture = ["github-sync", "vaultor-next/synced-library-fixture", "vaultor-next/cloud-provider-qualification"]
 
 [dependencies]
 vaultor-next = { path = "../src-tauri", default-features = false, features = ["host", "tls-ca"] }

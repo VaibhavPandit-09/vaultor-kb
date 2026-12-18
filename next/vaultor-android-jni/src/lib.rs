@@ -619,3 +619,6 @@ mod github_http;
 mod github_setup;
 #[cfg(feature = "github-sync")]
 mod github_library;
+
+#[cfg(feature = "synced-library-fixture")]
+mod cloud_provider_fixture;

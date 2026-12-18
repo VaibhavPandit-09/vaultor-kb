@@ -24,6 +24,11 @@ mod search;
 pub mod synced_library;
 pub mod synced_cloud_folders;
 pub mod synced_cloud_cache;
+pub mod synced_onedrive;
+pub mod synced_drive_selection;
+pub mod synced_cloud_session;
+#[cfg(any(feature = "cloud-provider-qualification", test))]
+pub mod synced_cloud_demo;
 #[cfg(feature = "desktop")]
 pub mod desktop_sync_notes;
 #[cfg(feature = "github-sync")]

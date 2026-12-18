@@ -1,0 +1,199 @@
+//! Disposable Microsoft Graph responses for the packaged provider walkthrough.
+use crate::synced_cloud_folders::FolderError;
+use crate::synced_cloud_session::{Request, Session, View};
+use crate::synced_onedrive::{Authorization, Get, PersonalOneDrive};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use url::Url;
+
+const ORIGINAL: &str = "# Reading list\n\nA pre-existing Markdown file.\n";
+const EXTERNAL: &str = "# Added from OneDrive\n\nAn external tool wrote this Markdown file.\n";
+
+pub struct DemoGraph {
+    changed_revision: bool,
+    downloaded: bool,
+}
+
+impl DemoGraph {
+    fn file(id: &str, name: &str, body: &str) -> Value {
+        json!({"id":id,"name":name,"parentReference":{"id":"journal","driveId":"demo-drive"},
+            "file":{},"eTag":"initial","size":body.len(),
+            "@microsoft.graph.downloadUrl":format!("https://demo.files.1drv.com/{id}?sig=fake")})
+    }
+}
+
+impl Get for DemoGraph {
+    fn get(
+        &mut self,
+        url: &Url,
+        authorization: Authorization,
+        limit: usize,
+    ) -> Result<Vec<u8>, FolderError> {
+        let result = match (authorization, url.host_str(), url.path()) {
+            (Authorization::Graph, Some("graph.microsoft.com"), "/v1.0/me/drive") => {
+                json!({"id":"demo-drive","driveType":"personal","owner":{"user":{"id":"demo-account"}}})
+            }
+            (
+                Authorization::Graph,
+                Some("graph.microsoft.com"),
+                "/v1.0/me/drive/special/approot",
+            ) => {
+                json!({"id":"apps-vaultor","name":"Vaultor","parentReference":{"driveId":"demo-drive"},"folder":{}})
+            }
+            (
+                Authorization::Graph,
+                Some("graph.microsoft.com"),
+                "/v1.0/drives/demo-drive/items/apps-vaultor/children",
+            ) => {
+                json!({"value":[{"id":"journal","name":"Journal","parentReference":{"id":"apps-vaultor","driveId":"demo-drive"},"folder":{}}]})
+            }
+            (
+                Authorization::Graph,
+                Some("graph.microsoft.com"),
+                "/v1.0/drives/demo-drive/items/journal/children",
+            ) => {
+                json!({"value":[Self::file("reading","Reading list.md",ORIGINAL),Self::file("external","From another tool.md",EXTERNAL)]})
+            }
+            (
+                Authorization::Graph,
+                Some("graph.microsoft.com"),
+                "/v1.0/drives/demo-drive/items/reading",
+            ) => Self::file("reading", "Reading list.md", ORIGINAL),
+            (
+                Authorization::Graph,
+                Some("graph.microsoft.com"),
+                "/v1.0/drives/demo-drive/items/external",
+            ) => {
+                let mut file = Self::file("external", "From another tool.md", EXTERNAL);
+                if self.changed_revision && self.downloaded {
+                    file["eTag"] = json!("changed");
+                }
+                file
+            }
+            (Authorization::Download, Some("demo.files.1drv.com"), "/reading") => {
+                return bounded(ORIGINAL.as_bytes().to_vec(), limit);
+            }
+            (Authorization::Download, Some("demo.files.1drv.com"), "/external") => {
+                self.downloaded = true;
+                return bounded(EXTERNAL.as_bytes().to_vec(), limit);
+            }
+            _ => return Err(FolderError::InvalidLocation),
+        };
+        bounded(
+            serde_json::to_vec(&result).map_err(|_| FolderError::InvalidResponse)?,
+            limit,
+        )
+    }
+}
+
+fn bounded(bytes: Vec<u8>, limit: usize) -> Result<Vec<u8>, FolderError> {
+    if bytes.len() > limit {
+        return Err(FolderError::InvalidResponse);
+    }
+    Ok(bytes)
+}
+
+pub struct Demo {
+    session: Session<PersonalOneDrive<DemoGraph>>,
+}
+
+impl Demo {
+    pub fn new(db: PathBuf, workspace: String) -> Result<Self, &'static str> {
+        let transport = PersonalOneDrive::open(DemoGraph {
+            changed_revision: false,
+            downloaded: false,
+        })
+        .map_err(|_| "The disposable OneDrive app folder is unavailable.")?;
+        let root = transport.root().clone();
+        Ok(Self {
+            session: Session::new(db, workspace, root, transport),
+        })
+    }
+
+    pub fn execute(&mut self, request: Request) -> Result<View, &'static str> {
+        self.session.execute(request)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::synced_cloud_cache;
+    use rusqlite::Connection;
+
+    #[test]
+    fn graph_protocol_session_opens_external_markdown_and_restores_local_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cloud.sqlite");
+        let mut demo = Demo::new(path.clone(), "workspace".into()).unwrap();
+        let preview = serde_json::to_value(demo.execute(Request::Status).unwrap()).unwrap();
+        assert_eq!(preview["location"], "Apps/Vaultor");
+        assert_eq!(preview["opened"], false);
+        let opened = serde_json::to_value(demo.execute(Request::OpenLibrary).unwrap()).unwrap();
+        assert_eq!(
+            opened["paths"],
+            json!(["Journal/From another tool.md", "Journal/Reading list.md"])
+        );
+        let open = || Request::Open {
+            path: "Journal/From another tool.md".into(),
+        };
+        let file = serde_json::to_value(demo.execute(open()).unwrap()).unwrap();
+        assert_eq!(file["file"]["markdown"], EXTERNAL);
+        let editor = serde_json::from_value(file["file"]["editor"].clone()).unwrap();
+        demo.execute(Request::Save {
+            editor,
+            markdown: "# Saved locally".into(),
+        })
+        .unwrap();
+        drop(demo);
+        let mut reopened = Demo::new(path, "workspace".into()).unwrap();
+        reopened.execute(Request::OpenLibrary).unwrap();
+        let found = serde_json::to_value(
+            reopened
+                .execute(Request::Search {
+                    query: "Saved locally".into(),
+                })
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(found["matches"], json!(["Journal/From another tool.md"]));
+        let view = serde_json::to_value(reopened.execute(open()).unwrap()).unwrap();
+        assert_eq!(view["file"]["markdown"], "# Saved locally");
+        assert_eq!(view["file"]["pending"], true);
+        assert!(reopened
+            .execute(Request::Save {
+                editor,
+                markdown: "Stale".into()
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn changed_graph_revision_cannot_replace_a_cached_inventory() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let mut stable = PersonalOneDrive::open(DemoGraph {
+            changed_revision: false,
+            downloaded: false,
+        })
+        .unwrap();
+        let location = stable.root().clone();
+        synced_cloud_cache::refresh(&mut db, "workspace", &location, &mut stable).unwrap();
+        let mut changed = PersonalOneDrive::open(DemoGraph {
+            changed_revision: true,
+            downloaded: false,
+        })
+        .unwrap();
+        assert!(
+            synced_cloud_cache::refresh(&mut db, "workspace", &location, &mut changed).is_err()
+        );
+        assert_eq!(
+            synced_cloud_cache::open_local(&mut db, "workspace", &location)
+                .unwrap()
+                .load("Journal/From another tool.md")
+                .unwrap()
+                .1
+                .as_deref(),
+            Some(EXTERNAL.as_bytes())
+        );
+    }
+}

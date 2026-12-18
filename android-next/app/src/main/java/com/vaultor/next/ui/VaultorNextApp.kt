@@ -123,6 +123,7 @@ import com.vaultor.next.ui.screens.HostConnectScreen
 import com.vaultor.next.ui.screens.LibraryScreen
 import com.vaultor.next.BuildConfig
 import com.vaultor.next.ui.screens.SyncedLibraryFixtureScreen
+import com.vaultor.next.ui.screens.CloudLibraryFixtureScreen
 import com.vaultor.next.ui.screens.GitHubAuthorizationFixtureScreen
 import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.ui.screens.GitHubSetupScreen
@@ -167,6 +168,7 @@ sealed interface AppRoute {
     ) : AppRoute
     data class GitHubAuthorizationFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
     data class GitHubSetup(val workspaceId: String, val lease: Long, val disposable: Boolean) : AppRoute
+    data class CloudStorageSetup(val workspaceId: String, val lease: Long) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -852,6 +854,16 @@ fun VaultorNextApp(
                     }
                 }
 
+                is AppRoute.CloudStorageSetup -> {
+                    if (activeWorkspace.id == route.workspaceId && BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
+                        key(route.lease) {
+                            CloudLibraryFixtureScreen(route.lease, onBack = { popRoute() }, openGitHub = {
+                                pushRoute(AppRoute.GitHubSetup(route.workspaceId, route.lease, disposable = true))
+                            })
+                        }
+                    }
+                }
+
                 is AppRoute.GitHubSetup -> {
                     if (activeWorkspace.id == route.workspaceId) {
                         key(route.lease, route.disposable) {
@@ -1083,7 +1095,11 @@ fun VaultorNextApp(
                                                                 libOverflowOpen = false
                                                                 val workspaceId = activeWorkspace.id
                                                                 localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
-                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixture))
+                                                                    if (BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
+                                                                        pushRoute(AppRoute.CloudStorageSetup(workspaceId, lease))
+                                                                    } else {
+                                                                        pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixture))
+                                                                    }
                                                                 }
                                                             },
                                                         )

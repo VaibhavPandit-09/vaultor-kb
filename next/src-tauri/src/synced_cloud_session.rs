@@ -1,0 +1,214 @@
+//! Shared desktop and Android projection of a scoped cloud library.
+use crate::synced_cloud_cache::{self, FolderTransport};
+use crate::synced_cloud_folders::LibraryLocation;
+use crate::synced_library::{Conflict, EditorNote};
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Request {
+    Status,
+    OpenLibrary,
+    Refresh,
+    Search { query: String },
+    Open { path: String },
+    Save { editor: Uuid, markdown: String },
+    CloseFile,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileView {
+    editor: Uuid,
+    path: String,
+    markdown: String,
+    editable: bool,
+    pending: bool,
+    protected: bool,
+    conflict: Option<&'static str>,
+    online_markdown: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    location: String,
+    opened: bool,
+    paths: Vec<String>,
+    matches: Option<Vec<String>>,
+    file: Option<FileView>,
+}
+
+pub struct Session<T> {
+    db: PathBuf,
+    workspace: String,
+    root: LibraryLocation,
+    transport: T,
+    opened: bool,
+    editor: Option<(Uuid, String, EditorNote)>,
+}
+
+impl<T: FolderTransport> Session<T> {
+    pub fn new(db: PathBuf, workspace: String, root: LibraryLocation, transport: T) -> Self {
+        Self {
+            db,
+            workspace,
+            root,
+            transport,
+            opened: false,
+            editor: None,
+        }
+    }
+
+    pub fn execute(&mut self, request: Request) -> Result<View, &'static str> {
+        let mut db =
+            Connection::open(&self.db).map_err(|_| "The offline library is unavailable.")?;
+        db.busy_timeout(std::time::Duration::from_millis(1500))
+            .map_err(|_| "The offline library is unavailable.")?;
+        let mut matches = None;
+        match request {
+            Request::Status => {}
+            Request::OpenLibrary => {
+                let cached = synced_cloud_cache::open_local(&mut db, &self.workspace, &self.root)
+                    .and_then(|library| Ok(library.snapshot_version()?.is_some()))
+                    .map_err(cache_error)?;
+                if !cached {
+                    self.refresh(&mut db)?;
+                }
+                self.opened = true;
+            }
+            request => {
+                if !self.opened {
+                    return Err("Open the library first.");
+                }
+                if matches!(request, Request::Refresh) {
+                    self.refresh(&mut db)?;
+                } else {
+                    let mut library =
+                        synced_cloud_cache::open_local(&mut db, &self.workspace, &self.root)
+                            .map_err(cache_error)?;
+                    match request {
+                        Request::Search { query } => {
+                            matches = if query.trim().is_empty() {
+                                None
+                            } else {
+                                Some(library.search_paths(&query).map_err(local_error)?)
+                            }
+                        }
+                        Request::Open { path } => {
+                            let note = library.open_editor(&path).map_err(local_error)?;
+                            if note.markdown.is_none() {
+                                return Err("The file is unavailable offline.");
+                            }
+                            self.editor = Some((Uuid::new_v4(), path, note));
+                        }
+                        Request::Save { editor, markdown } => {
+                            let (_, _, note) = self
+                                .editor
+                                .as_mut()
+                                .filter(|(id, _, _)| *id == editor)
+                                .ok_or("The open file changed. Reopen it before saving.")?;
+                            let bytes = note
+                                .markdown
+                                .as_deref()
+                                .ok_or("The file is no longer available.")?;
+                            let (original, crlf, editable) = display(bytes)?;
+                            if !editable || markdown.contains('\r') {
+                                return Err(
+                                    "This file’s mixed line endings make it read-only here.",
+                                );
+                            }
+                            if original != markdown {
+                                let source = if crlf {
+                                    markdown.replace('\n', "\r\n")
+                                } else {
+                                    markdown
+                                };
+                                library
+                                    .save_editor(note, source.as_bytes())
+                                    .map_err(local_error)?;
+                            }
+                        }
+                        Request::CloseFile => self.editor = None,
+                        _ => unreachable!(),
+                    }
+                }
+            }
+        }
+        let mut library = synced_cloud_cache::open_local(&mut db, &self.workspace, &self.root)
+            .map_err(cache_error)?;
+        let paths = if self.opened {
+            library.paths().map_err(local_error)?
+        } else {
+            Vec::new()
+        };
+        let file = if let Some((id, path, note)) = &self.editor {
+            let (markdown, _, editable) = display(
+                note.markdown
+                    .as_deref()
+                    .ok_or("The file is unavailable offline.")?,
+            )?;
+            let status = library.local_status(path).map_err(local_error)?;
+            let online_markdown = if status.conflict.is_some() {
+                library
+                    .load(path)
+                    .map_err(local_error)?
+                    .1
+                    .map(|bytes| display(&bytes).map(|(text, _, _)| text))
+                    .transpose()?
+            } else {
+                None
+            };
+            Some(FileView {
+                editor: *id,
+                path: path.clone(),
+                markdown,
+                editable,
+                pending: status.pending,
+                protected: status.protected,
+                conflict: status.conflict.map(|reason| match reason {
+                    Conflict::RemoteChanged => "The online file changed.",
+                    Conflict::RemoteDeleted => "The online file was deleted.",
+                    Conflict::RemoteCreated => "A file appeared online at this path.",
+                }),
+                online_markdown,
+            })
+        } else {
+            None
+        };
+        Ok(View {
+            location: self.root.name.clone(),
+            opened: self.opened,
+            paths,
+            matches,
+            file,
+        })
+    }
+
+    fn refresh(&mut self, db: &mut Connection) -> Result<(), &'static str> {
+        if self.editor.is_some() {
+            return Err("Close the file before refreshing to keep its editing session intact.");
+        }
+        synced_cloud_cache::refresh(db, &self.workspace, &self.root, &mut self.transport)
+            .map_err(cache_error)
+    }
+}
+
+fn display(bytes: &[u8]) -> Result<(String, bool, bool), &'static str> {
+    let source = std::str::from_utf8(bytes).map_err(|_| "The file is not UTF-8 Markdown.")?;
+    let crlf = source.contains("\r\n");
+    let normalized = source.replace("\r\n", "\n");
+    let editable = !normalized.contains('\r')
+        && (!crlf || source.matches('\n').count() == source.matches("\r\n").count());
+    Ok((normalized, crlf, editable))
+}
+
+fn cache_error(_: synced_cloud_cache::CacheError) -> &'static str {
+    "Could not refresh the online library. Saved files and local edits are still available."
+}
+fn local_error(_: crate::synced_library::Error) -> &'static str {
+    "The offline operation could not be completed. Your existing files and edits remain on this device."
+}

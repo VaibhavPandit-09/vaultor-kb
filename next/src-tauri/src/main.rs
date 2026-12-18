@@ -165,6 +165,48 @@ struct DesktopSyncSetup {
 }
 
 #[tauri::command]
+fn cloud_provider_fixture_available() -> bool {
+    cfg!(all(windows, feature = "cloud-provider-qualification"))
+        && std::env::var("VAULTOR_NEXT_CLOUD_PROVIDER_TEST").is_ok_and(|value| value == "1")
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
+#[tauri::command]
+async fn cloud_provider_fixture(
+    app: tauri::AppHandle,
+    workspace: String,
+    request: vaultor_next::synced_cloud_session::Request,
+    owner: tauri::State<'_, DesktopOwner>,
+) -> Result<vaultor_next::synced_cloud_session::View, String> {
+    use std::sync::{Mutex, OnceLock};
+    use vaultor_next::synced_cloud_demo::Demo;
+    static SESSIONS: OnceLock<Mutex<Option<(uuid::Uuid, Demo)>>> = OnceLock::new();
+    if !cloud_provider_fixture_available() {
+        return Err("The cloud provider fixture is unavailable.".into());
+    }
+    let (identity, root) = owner.active_info();
+    let id = identity.ok_or("Open a workspace first.")?;
+    let path = root.as_ref().ok_or("Open a workspace first.")?;
+    if !path.canonicalize().is_ok_and(|path| path.to_string_lossy() == workspace) {
+        return Err("The active workspace changed. Reopen Synced Library.".into());
+    }
+    let data = app.path().app_data_dir().map_err(|_| "The cache is unavailable.")?;
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let mut slot = SESSIONS.get_or_init(|| Mutex::new(None)).lock()
+            .map_err(|_| "Synced Library is unavailable.")?;
+        if slot.as_ref().is_none_or(|(known, _)| *known != id) {
+            std::fs::create_dir_all(&data).map_err(|_| "The cache is unavailable.")?;
+            *slot = Some((id, Demo::new(data.join("cloud-provider-fixture.sqlite"), id.to_string())?));
+        }
+        slot.as_mut().expect("workspace established").1.execute(request).map_err(str::to_owned)
+    }).await.map_err(|_| "Synced Library is unavailable.")?;
+    if owner.active_info() != (identity, root) {
+        return Err("The active workspace changed. Reopen Synced Library.".into());
+    }
+    result
+}
+
+#[tauri::command]
 fn synced_library_setup_available(app: tauri::AppHandle) -> bool {
     #[cfg(windows)]
     { app.state::<DesktopSyncSetup>().simulated_root.is_some() || desktop_sync_setup::configuration(uuid::Uuid::nil()).is_some() }
@@ -1016,6 +1058,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             workspace,
+            cloud_provider_fixture_available,
+            #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+            cloud_provider_fixture,
             synced_library_setup_available,
             #[cfg(windows)]
             synced_library_setup,

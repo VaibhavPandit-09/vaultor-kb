@@ -16,6 +16,7 @@ qualification-feed = ["desktop"]
 github-sync = ["dep:base64", "dep:sha1", "dep:zeroize", "reqwest?/blocking"]
 synced-library-qualification = ["desktop"]
 synced-library-fixture = ["github-sync"]
+cloud-provider-qualification = []
 synced-library-pinned-qualification = ["desktop"]
 
 [[bin]]
