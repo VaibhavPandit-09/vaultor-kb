@@ -2,14 +2,14 @@ name: Publish the verified Android 0.2.7 stable draft
 on:
   push:
     branches: [release/android-next]
-    paths: [.github/workflows/android-026-publish.yml]
+    paths: [.github/workflows/android-027-publish.yml]
 permissions: {}
 jobs:
   publish:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/release/android-next' &&
-      github.event.before == '007f166024424e2125922842d2c232cf0dc3825b' &&
+      github.event.before == '6e3689134c6d1650810bfe07cc1cd019f8249037' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 8
