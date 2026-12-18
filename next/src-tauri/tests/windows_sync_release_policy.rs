@@ -1,11 +1,11 @@
 #[path = "../windows_sync_release_policy.rs"]
 mod policy;
 
-use policy::{effective_identifier, validate, APP_ID, CLIENT_ID, QA_ENV, QA_FEATURES};
+use policy::{effective_identifier, validate, APP_ID, APP_SLUG, CLIENT_ID, QA_ENV, QA_FEATURES};
 
 const RELEASE: &str = "com.vaultor.next";
 const EXPERIMENTAL: &str = "com.vaultor.next.experimental";
-const VALID: [(&str, &str); 2] = [(CLIENT_ID, "Iv1.synthetic"), (APP_ID, "123")];
+const VALID: [(&str, &str); 3] = [(CLIENT_ID, "Iv1.synthetic"), (APP_ID, "123"), (APP_SLUG, "vaultor-synthetic")];
 
 fn check(id: &str, vars: &[(&str, &str)]) -> Result<(), &'static str> {
     validate(id, |key| vars.iter().find(|(name, _)| *name == key).map(|(_, value)| value.to_string()))
@@ -22,10 +22,11 @@ fn identifies_the_effective_windows_release_overlay() {
 }
 
 #[test]
-fn production_requires_two_valid_public_identifiers() {
+fn production_requires_valid_public_app_configuration() {
     for vars in [vec![], vec![VALID[0]], vec![VALID[1]],
-        vec![(CLIENT_ID, "not a client ID"), VALID[1]],
-        vec![VALID[0], (APP_ID, "0")], vec![VALID[0], (APP_ID, "123e4")]] {
+        vec![VALID[0], VALID[1]], vec![VALID[0], VALID[1], (APP_SLUG, "other/app")],
+        vec![(CLIENT_ID, "not a client ID"), VALID[1], VALID[2]],
+        vec![VALID[0], (APP_ID, "0"), VALID[2]], vec![VALID[0], (APP_ID, "123e4"), VALID[2]]] {
         assert!(check(RELEASE, &vars).is_err());
     }
     assert!(check(RELEASE, &VALID).is_ok());
@@ -34,7 +35,7 @@ fn production_requires_two_valid_public_identifiers() {
 #[test]
 fn qa_settings_fail_closed_only_for_the_production_identity() {
     for name in QA_ENV.iter().chain(QA_FEATURES) {
-        let vars = [VALID[0], VALID[1], (*name, "")];
+        let vars = [VALID[0], VALID[1], VALID[2], (*name, "")];
         assert!(check(RELEASE, &vars).is_err(), "{name} was accepted");
         assert!(check(EXPERIMENTAL, &vars).is_ok());
     }

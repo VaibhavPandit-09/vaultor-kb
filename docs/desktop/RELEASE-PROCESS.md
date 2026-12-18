@@ -21,15 +21,17 @@ The Electron-to-Next release uses manual Windows x64 install-over with a one-tim
 For Windows Next, build from the exact clean source with `next/scripts/build-windows.ps1` and the matching private Tauri updater key supplied privately through `TAURI_SIGNING_PRIVATE_KEY`. Run `node next/scripts/stage-windows-release.mjs <approved-source-commit> <approved-version>` to stage its setup executable, detached signature, `vaultor-next-windows-update.json`, source provenance and checksums. Verify the signed update round trip in isolated fixtures and the exact production binary in disposable installs. Keep production bytes in approved private storage during qualification. The historical 0.28.0 release used `--latest=false`. For the current hosted path, see the procedure below. [0.28.0 release record](releases/v0.28.0.md).
 
 For a normal Windows build targeting `com.vaultor.next` with Synced Library,
-supply the approved GitHub App's public Client ID and numeric App ID through
-`VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID` and `VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID`.
+supply the approved GitHub App's public Client ID, numeric App ID, and public
+installation slug through `VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID`,
+`VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID`, and `VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG`.
+Verify that all three identify the same Vaultor-owned App.
 The Windows Cargo build gate rejects missing or malformed identifiers and any
 qualification credentials, fixture settings or features. Use a separate app
-identifier for disposable builds. The build only needs these two public values.
+identifier for disposable builds. The build only needs these three public values.
 Each installed client must verify its own exact GitHub repository grant before
 online access. See the [repository grant contract](synced-library-qualification/REPOSITORY-GRANT-CONTRACT.md).
 
-For 0.33.0, review the exact approved production App IDs before the protected
+For 0.33.0, review the exact approved production App identity before the protected
 build. Inject only these public values into the clean Windows package step
 through reviewed release configuration, after checking the App registration
 and its installation policy. A syntactically valid ID is not proof of either.

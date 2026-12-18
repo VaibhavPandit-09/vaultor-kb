@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-16. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-18. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -560,6 +560,10 @@ The Search options trigger uses the same down chevron as Import. The renderer re
 ### 2026-12-15 — Keep Library Trash keyboard focus after Restore
 
 After Restore removes the focused row, Next returns focus to the remaining Trash list or its empty list container. The renderer regression drives the keyboard context menu and checks the empty-list fallback. Help describes this behavior. Lifecycle storage and feature availability are unchanged.
+
+### 2026-12-18 — Guide first-run Synced Library access on Windows
+
+The connection panel opens fixed GitHub browser destinations for device approval, private repository creation and selected-repository access. A reviewed deployment slug binds the install link to the production App. After returning, users refresh eligible repositories through the existing grant checks. The ordinary library browses folders and files independently of connection configuration or write intent. Renderer tests drive the Library entry, browser handoff, resumed selection and offline file access on controlled responses. A new signed Windows build and production App consent remain unverified.
 
 ### 2026-12-16 — Scope Windows Synced Library to a repository folder
 

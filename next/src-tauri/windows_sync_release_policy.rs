@@ -2,7 +2,11 @@
 // checked on the installed device, independently of build-time configuration.
 use serde_json::Value;
 
+#[path = "github_app_onboarding.rs"]
+mod onboarding;
+
 pub const CLIENT_ID: &str = "VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID";
+pub const APP_SLUG: &str = "VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG";
 pub const APP_ID: &str = "VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID";
 
 pub const QA_ENV: &[&str] = &[
@@ -65,6 +69,9 @@ pub fn validate(
     }
     if !lookup(APP_ID).and_then(|id| id.parse::<u64>().ok()).is_some_and(|id| id != 0) {
         return Err("Windows Synced Library production packaging requires a positive numeric GitHub App ID.");
+    }
+    if lookup(APP_SLUG).and_then(|slug| onboarding::installation_url(&slug)).is_none() {
+        return Err("Windows Synced Library production packaging requires the reviewed public GitHub App slug.");
     }
     Ok(())
 }

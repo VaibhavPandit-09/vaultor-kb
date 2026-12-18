@@ -16,6 +16,9 @@ use vaultor_next::{
     synced_library_github::{Error as GithubError, Github, GraphqlHttp, HttpError, HttpResponse, SetupCatalog, WindowsGithubHttp},
 };
 
+#[path = "../github_app_onboarding.rs"]
+mod onboarding;
+
 pub enum Configuration {
     App(AppIdentity),
     #[cfg(any(feature = "synced-library-pinned-qualification", feature = "synced-library-qualification"))]
@@ -49,11 +52,16 @@ pub fn configuration(workspace: Uuid) -> Option<Configuration> {
     }))() {
         return Some(Configuration::Fixed(fixed));
     }
+    configured_installation_url()?;
     Some(Configuration::App(AppIdentity {
         workspace,
         client_id: client_identifier(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"))?,
         app_id: id(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID"))?,
     }))
+}
+
+fn configured_installation_url() -> Option<String> {
+    onboarding::installation_url(option_env!("VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG")?)
 }
 
 fn client_identifier(value: Option<&str>) -> Option<String> {
@@ -186,6 +194,7 @@ pub struct Response {
     feedback: Option<&'static str>,
     simulation: bool,
     repository_picker: bool,
+    installation_url: Option<String>,
     selected_repository: Option<RepositoryLabel>,
     repositories: Option<Vec<RepositoryChoice>>,
 }
@@ -345,7 +354,7 @@ impl Session {
                     }
                     if let Some(branch) = &selected {
                         if !catalog.branches.contains(branch) {
-                            return Err("That branch is unavailable. Refresh the branch list.".into());
+                            return Err("That branch is unavailable. Refresh connection settings.".into());
                         }
                         let scope = Repository { provider: "github".into(), id: repo.into(), branch: branch.clone() };
                         let transport = network.open(token, workspace, Some(branch)).map_err(provider_error)?;
@@ -396,7 +405,7 @@ impl Session {
                 feedback = match status {
                     SyncStatus::Idle => Some("No pending edit for this note."),
                     SyncStatus::Confirmed => Some("Sync confirmed."),
-                    SyncStatus::RefreshRequired => Some("Sync is unconfirmed. Pull or retry when available."),
+                    SyncStatus::RefreshRequired => Some("Sync is unconfirmed. Refresh files or try Sync now again."),
                     SyncStatus::Conflict(_) => None,
                 };
             }
@@ -407,6 +416,8 @@ impl Session {
             paths: self.notes.paths().map_err(local)?, note: self.notes.view(reload).map_err(local)?,
             feedback, simulation: self.network.simulated(),
             repository_picker: self.app.is_some(),
+            installation_url: self.app.as_ref().filter(|_| !self.network.simulated())
+                .and_then(|_| configured_installation_url()),
             selected_repository: self.selected.as_ref().map(RepositoryLabel::from),
             repositories,
         })
@@ -472,17 +483,17 @@ fn local(error: LocalError) -> String {
     match error {
         LocalError::StaleEditor | LocalError::SnapshotChanged => "This note changed. Reopen it and review the current versions.",
         LocalError::InvalidMarkdown => "This note cannot be edited without changing its original Markdown bytes.",
-        LocalError::NoSnapshot => "Pull this branch before opening its first note.",
+        LocalError::NoSnapshot => "Refresh files before opening your first file.",
         _ => "The Synced Library cache operation failed. Your saved edits remain on this device.",
     }.into()
 }
 
 fn provider_error(error: GithubError) -> String {
     match error {
-        GithubError::InvalidResponse => "Could not verify a complete repository snapshot. Your cached notes and saved local edits are still available.",
-        GithubError::MissingBranch => "The selected branch is no longer available.",
-        GithubError::MissingFolder => "That directory is missing from the selected branch.",
-        GithubError::Limit | GithubError::UnsafePath | GithubError::UnsupportedObject => "This repository contains content Synced Library cannot safely read. Your cache has been retained.",
+        GithubError::InvalidResponse => "Could not refresh all files. Your local files and saved changes are still available.",
+        GithubError::MissingBranch => "The connected location is no longer available. Check connection settings.",
+        GithubError::MissingFolder => "That folder is no longer available online.",
+        GithubError::Limit | GithubError::UnsafePath | GithubError::UnsupportedObject => "Some online files could not be read safely. Your local files are still available.",
         _ => "GitHub access is unavailable. Your local edits remain on this device.",
     }.into()
 }
@@ -492,7 +503,7 @@ fn message(error: Error) -> String {
         Error::StaleHandle => "Connect GitHub again before an online operation.",
         Error::Storage => "The Windows credential store is unavailable.",
         Error::Denied | Error::WrongScope => "GitHub authorization expired or changed. Reconnect to continue. Local edits are retained.",
-        Error::GrantUnavailable => "This repository grant is unavailable or no longer eligible. Refresh repositories and verify access. Local edits are retained.",
+        Error::GrantUnavailable => "Access to this connection changed. Check connection settings. Your local changes are safe.",
         _ => "GitHub authorization could not complete. Try again.",
     }.into()
 }

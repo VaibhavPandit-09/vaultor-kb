@@ -475,3 +475,17 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
 .next-sync-fixture textarea,.next-sync-fixture select{background:var(--card);color:var(--foreground);border:1px solid var(--border);border-radius:6px;padding:6px}
 .next-sync-fixture textarea{width:100%;min-width:0;resize:vertical;font-family:monospace}
 .next-sync-fixture pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.next-sync-file-list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+.next-sync-file-list .library-button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}

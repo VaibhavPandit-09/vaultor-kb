@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import AppModal from '../components/modals/AppModal';
 import { linkedCommand } from './linked';
+import GitHubRepositorySetup from './GitHubRepositorySetup';
+import SyncedFiles from './SyncedFiles';
 
 type Sample = 'plan' | 'checklist';
 type Catalog = { account: string; repository: string; visibility?: 'PUBLIC' | 'PRIVATE'; defaultBranch: string | null; branches: string[] };
@@ -58,6 +60,7 @@ type View = {
   };
   catalog?: Catalog | null;
   repositoryPicker?: boolean;
+  installationUrl?: string | null;
   selectedRepository?: RepositoryLabel | null;
   repositories?: RepositoryChoice[] | null;
   paths?: string[];
@@ -77,22 +80,22 @@ const connectionStatus: Record<View['connection'], string> = {
 };
 
 const localStatus: Record<NoteView['local'], string> = {
-  cached: 'Showing the cached snapshot.',
-  queued: 'Saved locally. Waiting to sync.',
+  cached: 'Available offline.',
+  queued: 'Saved locally. Changes waiting to sync.',
   protectedDraft: 'Newer draft protected on this device. The earlier write must be confirmed first.',
 };
 
 const conflicts: Record<NonNullable<NoteView['conflict']>, string> = {
-  changed: 'The repository copy changed. Your local edit is protected.',
-  deleted: 'The repository copy was deleted. Your local edit is protected.',
-  created: 'A repository copy now exists at this path. Your local edit is protected.',
+  changed: 'The online file changed. Your local edit is protected.',
+  deleted: 'The online file was deleted. Your local edit is protected.',
+  created: 'A file now exists online at this location. Your local edit is protected.',
 };
 
 const requestFixture = (workspace: string, request: Request, connectionHandle: string | null = null) =>
   invoke<View>('synced_library_fixture', { workspace, request, connectionHandle });
 
 async function requestSetup(workspace: string, request: Request, connectionHandle: string | null = null): Promise<View> {
-  const result = await invoke<Pick<View, 'authorization' | 'branch' | 'catalog' | 'repositoryPicker' | 'selectedRepository' | 'repositories' | 'paths' | 'folder' | 'matches' | 'feedback' | 'simulation' | 'note'>>('synced_library_setup', {
+  const result = await invoke<Pick<View, 'authorization' | 'branch' | 'catalog' | 'repositoryPicker' | 'installationUrl' | 'selectedRepository' | 'repositories' | 'paths' | 'folder' | 'matches' | 'feedback' | 'simulation' | 'note'>>('synced_library_setup', {
     workspace, request: request.op === 'connect' ? { op: 'connect' } : request, connectionHandle,
   });
   const status = result.authorization.status;
@@ -112,6 +115,7 @@ export default function SyncedLibraryFixture({
   const requestSync = production ? requestSetup : requestFixture;
   const [repositories, setRepositories] = useState<RepositoryChoice[] | null>(null);
   const [choice, setChoice] = useState('');
+  const [showConnection, setShowConnection] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [view, setView] = useState<View>();
   const [markdown, setMarkdown] = useState('');
@@ -143,6 +147,7 @@ export default function SyncedLibraryFixture({
       setCatalog(result.catalog ?? null);
       setRepositories(null);
       setChoice('');
+      setShowConnection(false);
       setMarkdown(result.note?.markdown ?? '');
       setFolderPath(result.folder ?? '');
       setQuery('');
@@ -198,6 +203,7 @@ export default function SyncedLibraryFixture({
         setMatches(null);
       }
       if (request.op === 'search') setMatches(result.matches ?? null);
+      if (request.op === 'selectBranch') setShowConnection(false);
       remainsDirty = false;
     } catch (failure) {
       if (alive.current && !wasCancelled()) {
@@ -260,7 +266,13 @@ export default function SyncedLibraryFixture({
     }
   };
 
-  const visiblePaths = matches ?? view?.paths ?? [];
+  const openRepositorySetup = async (url: string) => {
+    try {
+      await linkedCommand({ op: 'web', url });
+    } catch {
+      if (alive.current) setError('Could not open your browser. Try again from connection settings.');
+    }
+  };
   const dismiss = () => {
     if (running.current || cancelling.current) return;
     if (dirty) {
@@ -276,10 +288,14 @@ export default function SyncedLibraryFixture({
 
   return createPortal(
     <AppModal open title={production ? "Synced Library" : "Synced Library fixture"} widthClassName="max-w-2xl"
-      description={production ? "Open cached Markdown, save locally, and sync explicitly." : "Sample repository using simulated GitHub responses on this device."}
+      description={production ? "Browse files, work offline, and choose when to sync your changes." : "Sample repository using simulated GitHub responses on this device."}
       onClose={dismiss}>
       <div className="next-sync-fixture">
-        <div className="next-sync-fixture-actions">
+        {production && view?.branch && <button type="button" className="library-button"
+          aria-expanded={showConnection} disabled={locked} onClick={() => setShowConnection(!showConnection)}>
+          Connection settings
+        </button>}
+        {(!production || !view?.branch || !hasGrant || showConnection) && <div className="next-sync-fixture-actions">
           <button type="button" className="library-button"
             disabled={locked || !!device || hasGrant}
             onClick={() => void perform({ op: 'connect', repository: 'notesSandbox' })}>
@@ -288,7 +304,7 @@ export default function SyncedLibraryFixture({
           {(production || view?.repository) && view && view.connection !== 'disconnected' &&
             <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'disconnect' })}>Disconnect</button>}
-        </div>
+        </div>}
         {device && <section aria-label={production ? "GitHub device approval" : "Simulated GitHub device approval"}>
           <p>{production && !view?.simulation ? "Device code" : "Simulation code"} <strong>{device.userCode}</strong></p>
           <p>{production && !view?.simulation ? "In your browser, open " : "Live authorization would use "}{device.verificationUri}.{production && !view?.simulation ? " Enter the device code to continue." : " Approve the simulated device here."}</p>
@@ -306,11 +322,14 @@ export default function SyncedLibraryFixture({
         {view?.authorization.status === 'expired' && <p role="status">The approval code expired.</p>}
         {view?.authorization.status === 'cancelled' && <p role="status">Authorization cancelled.</p>}
         {view && (production || view.repository) && (!device || view.branch) && <div className="next-sync-fixture-actions">
+          {(!production || !view.branch || showConnection) && <>
           {view.selectedRepository && <p>
             Repository: {view.selectedRepository.name} ({view.selectedRepository.public ? 'public' : 'private'})
             {view.selectedRepository.public && '. Synced edits in this repository will be public.'}
           </p>}
           {view.connection === 'connected' && view.repositoryPicker && <>
+            {production && view.installationUrl && <GitHubRepositorySetup
+              installationUrl={view.installationUrl} disabled={locked} open={url => void openRepositorySetup(url)}/>}
             <button type="button" className="library-button" disabled={locked}
               onClick={() => void perform({ op: 'listRepositories' })}>{repositories ? 'Refresh repositories' : 'Load repositories'}</button>
             {repositories?.length ? <form className="next-sync-fixture-actions" aria-label="Select GitHub repository"
@@ -323,53 +342,52 @@ export default function SyncedLibraryFixture({
                 </option>)}
               </select>
               <button type="submit" className="library-button" disabled={locked || !choice}>Use repository</button>
-            </form> : repositories && <p role="status">No eligible repositories. Verify the GitHub App has selected-repository access and permission to write.</p>}
+            </form> : repositories && <p role="status">No repositories with write access yet. Grant access on GitHub, then refresh repositories.</p>}
           </>}
           {view.connection === 'connected' && (!view.repositoryPicker || view.selectedRepository) && <>
             <button type="button" className="library-button" disabled={locked}
-              onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Refresh branches' : 'Load branches'}</button>
+              onClick={() => void perform({ op: 'listBranches' })}>{catalog ? 'Refresh locations' : 'Load locations'}</button>
             {catalog && <>
               <p>Account: {catalog.account} · Repository: {catalog.repository}{catalog.visibility && ` (${catalog.visibility.toLowerCase()})`}</p>
               {catalog.visibility === 'PUBLIC' && !view.selectedRepository && <p>Synced edits in this repository will be public.</p>}
               {catalog.branches.length ? <>
-                <label htmlFor="next-sync-branch">Branch</label>
+                <label htmlFor="next-sync-branch">Location</label>
                 <select id="next-sync-branch" value={view.branch ?? ''} disabled={locked}
                   onChange={event => void perform({ op: 'selectBranch', branch: event.target.value })}>
-                  <option value="" disabled>Choose a branch</option>
+                  <option value="" disabled>Choose a location</option>
                   {catalog.branches.map(branch => <option key={branch} value={branch}>
                     {branch}{branch === catalog.defaultBranch ? ' (default)' : ''}
                   </option>)}
                 </select>
-              </> : <p role="status">No branches are available in this repository.</p>}
+              </> : <p role="status">No files are available yet. Add a README on GitHub, then refresh locations.</p>}
             </>}
           </>}
+          </>}
           {production && view.branch && <>
-            {hasGrant && <form aria-label="Select repository folder" className="next-sync-fixture-actions"
+            {showConnection && hasGrant && <form aria-label="Choose a folder to sync" className="next-sync-fixture-actions"
               onSubmit={event => { event.preventDefault(); if (!locked && folderPath) void perform({op:'selectFolder',path:folderPath}); }}>
-              <label htmlFor="next-sync-folder">Repository folder</label>
+              <label htmlFor="next-sync-folder">Folder to sync</label>
               <input id="next-sync-folder" placeholder="Notes/Journal" value={folderPath} disabled={locked}
                 onChange={event=>setFolderPath(event.target.value)}/>
               <button type="submit" className="library-button" disabled={locked || !folderPath || folderPath === view.folder}>Use folder</button>
               {view.folder && <button type="button" className="library-button" disabled={locked}
-                onClick={()=>void perform({op:'selectFolder',path:null})}>Use repository root</button>}
+                onClick={()=>void perform({op:'selectFolder',path:null})}>Use all folders</button>}
             </form>}
             <button type="button" className="library-button" disabled={locked || !hasGrant}
-              onClick={() => void perform({ op: 'pullBranch', branch: view.branch! })}>Pull</button>
-            <form role="search" aria-label="Search synced notes" className="next-sync-fixture-actions"
+              onClick={() => void perform({ op: 'pullBranch', branch: view.branch! })}>Refresh files</button>
+            <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions"
               onSubmit={event=>{event.preventDefault();if (!locked && query.trim()) void perform({op:'search',query});}}>
-              <label htmlFor="next-sync-search">Search cached notes</label>
+              <label htmlFor="next-sync-search">Search files offline</label>
               <input id="next-sync-search" type="search" value={query} disabled={locked}
                 onChange={event=>{setQuery(event.target.value);setMatches(null);}}/>
               <button type="submit" className="library-button" disabled={locked || !query.trim()}>Search</button>
               {matches && <button type="button" className="library-button" disabled={locked}
                 onClick={()=>{setQuery('');setMatches(null);}}>Clear search</button>}
             </form>
-            <label htmlFor="next-sync-path">Cached note</label>
-            <select id="next-sync-path" value={visiblePaths.includes(note?.path ?? '') ? note?.path : ''} disabled={locked || !visiblePaths.length}
-              onChange={event => void perform({ op: 'openNote', path: event.target.value })}>
-              <option value="" disabled>{visiblePaths.length ? 'Choose a note' : matches ? 'No matching notes' : 'No cached notes'}</option>
-              {visiblePaths.map(path => <option key={path} value={path}>{path}</option>)}
-            </select>
+            <SyncedFiles key={JSON.stringify([view.selectedRepository?.name, view.branch, view.folder])}
+              paths={view.paths ?? []} matches={matches} root={view.folder ?? ''}
+              openPath={note?.path} disabled={locked}
+              onOpen={path => void perform({ op: 'openNote', path })}/>
           </>}
           {view.branch && !production && <>
             <label htmlFor="next-sync-sample">Sample note</label>
@@ -381,15 +399,16 @@ export default function SyncedLibraryFixture({
             </select>
           </>}
         </div>}
+        {production && view?.branch && view.selectedRepository?.public && !showConnection &&
+          <p>This connection is public. Anyone can read changes you sync.</p>}
         {view && <div role="status" className="next-sync-fixture-status">
           <p>{production
             ? view.connection === 'connected'
-              ? (view.branch ? `Selected branch: ${view.branch}` : 'GitHub connected. Load branches to choose one.')
-              : 'GitHub is disconnected. Cached notes and saved edits remain available.'
+              ? (view.branch ? 'Connected. Refresh files to get the latest online changes.' : view.selectedRepository ? 'Choose a location to start.' : 'Connected. Choose a repository to continue.')
+              : 'Disconnected. Your local files and saved changes are still available.'
             : connectionStatus[view.connection]}</p>
-          {production && view.branch && view.connection !== 'connected' && <p>Cached branch: {view.branch}</p>}
-          {production && view.branch && <p>Folder: {view.folder ?? 'Repository root'}</p>}
-          {matches && <p>{matches.length === 1 ? '1 matching note' : `${matches.length} matching notes`}</p>}
+          {production && view.branch && <p>Folder: {view.folder ?? 'All folders'}</p>}
+          {matches && <p>{matches.length === 1 ? '1 matching file' : `${matches.length} matching files`}</p>}
           {view.feedback && <p>{view.feedback}</p>}
           {note && <>
             <p>{dirty ? 'Unsaved changes in this editor.' : localStatus[note.local]}</p>
@@ -400,7 +419,7 @@ export default function SyncedLibraryFixture({
         </div>}
         {error && <p role="alert">{error}</p>}
         {note && <>
-          {note.editable === false && <p>This note uses line endings that the editor cannot preserve. The cached copy is read-only.</p>}
+          {note.editable === false && <p>This file is read-only because the editor cannot safely preserve its line endings.</p>}
           <label htmlFor="next-sync-markdown">Markdown</label>
           <textarea id="next-sync-markdown" rows={7} spellCheck={false} value={markdown} disabled={busy} readOnly={note.editable === false}
             onKeyDown={event => {
@@ -421,27 +440,27 @@ export default function SyncedLibraryFixture({
             {!production && <button type="button" className="library-button" disabled={locked || !hasGrant}
               onClick={() => void perform({ op: 'pull', session: note.session })}>Pull fixture</button>}
             <button type="button" className="library-button" disabled={locked || !hasGrant || (production && (note.local === 'cached' || !!note.conflict))}
-              onClick={() => void perform({ op: 'sync', session: note.session })}>{production ? 'Sync this note' : 'Sync fixture'}</button>
+              onClick={() => void perform({ op: 'sync', session: note.session })}>{production ? 'Sync now' : 'Sync fixture'}</button>
           </div>
           {note.conflict && note.cachedMarkdown !== null && <details>
-            <summary>Review cached repository copy</summary>
+            <summary>Review conflicting changes</summary>
             <pre>{note.cachedMarkdown}</pre>
           </details>}
           {production && note.conflictReview && <div className="next-sync-fixture-actions">
             {confirmLocalCopy ? <>
-              <p>Keep your edit based on the reviewed repository version? Sync will still be required.</p>
+              <p>Keep your edit based on the reviewed online version? Sync will still be required.</p>
               <button type="button" className="library-button" disabled={locked}
                 onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: true })}>Confirm keep local</button>
               <button type="button" className="library-button" onClick={() => setConfirmLocalCopy(false)}>Cancel</button>
             </> : <button type="button" className="library-button" disabled={locked || confirmRepositoryCopy}
               onClick={() => setConfirmLocalCopy(true)}>Keep my edit…</button>}
             {confirmRepositoryCopy ? <>
-              <p>Discard the saved local edit and use the reviewed repository version?</p>
+              <p>Discard the saved local edit and use the reviewed online version?</p>
               <button type="button" className="library-button" disabled={locked}
                 onClick={() => void perform({ op: 'resolve', session: note.session, review: note.conflictReview!, keepLocal: false })}>Discard local edit</button>
               <button type="button" className="library-button" onClick={() => setConfirmRepositoryCopy(false)}>Cancel</button>
             </> : <button type="button" className="library-button" disabled={locked || confirmLocalCopy}
-              onClick={() => setConfirmRepositoryCopy(true)}>Use repository version…</button>}
+              onClick={() => setConfirmRepositoryCopy(true)}>Use online version…</button>}
           </div>}
           {!production && hasGrant && <details>
             <summary>Simulation controls</summary>

@@ -13,12 +13,12 @@ fn main() {
 #[cfg(feature = "desktop")]
 fn validate_windows_sync_release() {
     use std::{env, fs};
-    use windows_sync_release_policy::{effective_identifier, validate, APP_ID, CLIENT_ID, QA_ENV, QA_FEATURES};
+    use windows_sync_release_policy::{effective_identifier, validate, APP_ID, APP_SLUG, CLIENT_ID, QA_ENV, QA_FEATURES};
 
     if !env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         return;
     }
-    for key in [CLIENT_ID, APP_ID, "TAURI_CONFIG"].iter().chain(QA_ENV).chain(QA_FEATURES) {
+    for key in [CLIENT_ID, APP_ID, APP_SLUG, "TAURI_CONFIG"].iter().chain(QA_ENV).chain(QA_FEATURES) {
         println!("cargo:rerun-if-env-changed={key}");
     }
     println!("cargo:rerun-if-changed=tauri.conf.json");

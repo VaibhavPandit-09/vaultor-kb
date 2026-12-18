@@ -70,22 +70,23 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
   setup();
   fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  await dialog.findByText('Cached branch: review');
-  fireEvent.change(dialog.getByLabelText('Cached note'),{target:{value:'Journal/plan.md'}});
+  await dialog.findByText(/Disconnected. Your local files/);
+  fireEvent.click(await dialog.findByRole('button',{name:'Open folder Journal'}));
+  fireEvent.click(dialog.getByRole('button',{name:'plan.md'}));
   const editor=await dialog.findByRole('textbox',{name:'Markdown'}) as HTMLTextAreaElement;
   expect(editor.value).toBe('# Saved draft');
   fireEvent.change(editor,{target:{value:'# Updated offline'}});
   fireEvent.keyDown(editor,{key:'s',ctrlKey:true});
-  await dialog.findByText('Saved locally. Waiting to sync.');
+  await dialog.findByText('Saved locally. Changes waiting to sync.');
   fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
-  await dialog.findByText('Selected branch: review');
-  fireEvent.click(dialog.getByRole('button',{name:/^Pull$/}));
-  await dialog.findByText(/repository copy changed/);
-  fireEvent.click(dialog.getByText('Review cached repository copy'));
+  await dialog.findByText(/Connected. Refresh files/);
+  fireEvent.click(dialog.getByRole('button',{name:'Refresh files'}));
+  await dialog.findByText(/online file changed/);
+  fireEvent.click(dialog.getByText('Review conflicting changes'));
   expect(dialog.getByText('# Remote')).toBeTruthy();
   fireEvent.click(dialog.getByRole('button',{name:'Keep my edit…'}));
   fireEvent.click(dialog.getByRole('button',{name:'Confirm keep local'}));
-  await waitFor(()=>expect((dialog.getByRole('button',{name:'Sync this note'}) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(()=>expect((dialog.getByRole('button',{name:'Sync now'}) as HTMLButtonElement).disabled).toBe(false));
   expect(editor.value).toBe('# Updated offline');
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {
@@ -119,26 +120,92 @@ it('selects a GitHub folder from Library and finds locally cached notes offline'
   setup();
   fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  await dialog.findByRole('option',{name:sibling});
-  fireEvent.change(dialog.getByRole('textbox',{name:'Repository folder'}),{target:{value:'Journal'}});
+  await dialog.findByRole('button',{name:'Open folder Journal-sibling'});
+  fireEvent.click(dialog.getByRole('button',{name:'Connection settings'}));
+  fireEvent.change(dialog.getByRole('textbox',{name:'Folder to sync'}),{target:{value:'Journal'}});
   fireEvent.click(dialog.getByRole('button',{name:'Use folder'}));
   await dialog.findByText('Folder: Journal');
-  expect(dialog.queryByRole('option',{name:sibling})).toBeNull();
+  expect(dialog.queryByRole('button',{name:'Open folder Journal-sibling'})).toBeNull();
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
    workspace:'fixture',connectionHandle:'grant',request:{op:'selectFolder',path:'Journal'},
   });
-  fireEvent.click(dialog.getByRole('button',{name:/^Pull$/}));
-  await dialog.findByRole('option',{name:notePath});
+  fireEvent.click(dialog.getByRole('button',{name:'Refresh files'}));
+  await dialog.findByRole('button',{name:'plan.md'});
   fireEvent.click(dialog.getByRole('button',{name:'Disconnect'}));
-  await dialog.findByText('Cached branch: review');
-  fireEvent.change(dialog.getByRole('searchbox',{name:'Search cached notes'}),{target:{value:'offline'}});
+  await dialog.findByText(/Disconnected. Your local files/);
+  fireEvent.change(dialog.getByRole('searchbox',{name:'Search files offline'}),{target:{value:'offline'}});
   fireEvent.click(dialog.getByRole('button',{name:'Search'}));
-  await dialog.findByText('1 matching note');
+  await dialog.findByText('1 matching file');
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
    workspace:'fixture',connectionHandle:null,request:{op:'search',query:'offline'},
   });
-  fireEvent.change(dialog.getByLabelText('Cached note'),{target:{value:notePath}});
+  fireEvent.click(dialog.getByRole('button',{name:notePath}));
   expect(await dialog.findByDisplayValue('# Offline draft')).toBeTruthy();
+  expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
+
+it('guides first-run Synced Library sign-in, selected access and folder browsing without publishing', async () => {
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ const installUrl='https://github.com/apps/vaultor-disposable/installations/new';
+ const selected={name:'sample/private-files',public:false};
+ let auth='disconnected';
+ let approved=false;
+ let granted=false;
+ let chosen=false;
+ let branch:string|null=null;
+ let paths:string[]=[];
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='synced_library_setup_available')return true;
+  if(name==='synced_library_fixture_available')return false;
+  if(name!=='synced_library_setup')return fallback(name,args);
+  const request=args?.request as {op:string;choice?:string;branch?:string;path?:string};
+  if(request.op==='connect')auth='awaitingApproval';
+  if(request.op==='pollAuthorization'&&approved)auth='connected';
+  if(request.op==='selectRepository'){
+   expect(request.choice).toBe('verified-choice');
+   expect(args).toMatchObject({connectionHandle:'grant'});
+   chosen=true;
+  }
+  if(request.op==='selectBranch')branch=request.branch!;
+  if(request.op==='pullBranch')paths=['Work/README.md'];
+  return {repositoryPicker:true,installationUrl:installUrl,selectedRepository:chosen?selected:null,branch,paths,
+   catalog:request.op==='listBranches'?{account:'sample',repository:selected.name,visibility:'PRIVATE',defaultBranch:'main',branches:['main']}:null,
+   repositories:request.op==='listRepositories'?(granted?[{choice:'verified-choice',label:selected}]:[]):null,
+   note:request.op==='openNote'?{session:'note',path:request.path,markdown:'# First file',local:'cached',conflict:null}:null,
+   authorization:{status:auth,connectionHandle:auth==='connected'?'grant':null,authorization:auth==='awaitingApproval'?
+    {id:'attempt',userCode:'SYNTHETIC',verificationUri:'https://github.com/login/device',pollAfterMs:150,expiresInMs:9000}:null}};
+ });
+ try {
+  setup();
+  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Connect GitHub'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Open GitHub device approval'}));
+  expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:'https://github.com/login/device'}});
+  approved=true;
+  fireEvent.click(await dialog.findByRole('button',{name:'Load repositories'}));
+  await dialog.findByText(/No repositories with write access yet/);
+  fireEvent.click(dialog.getByRole('button',{name:'Create private repository'}));
+  expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:'https://github.com/new'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Grant repository access'}));
+  expect(invoke).toHaveBeenCalledWith({kind:'linked',request:{op:'web',url:installUrl}});
+  granted=true;
+  fireEvent.click(dialog.getByRole('button',{name:'Refresh repositories'}));
+  await dialog.findByRole('option',{name:'sample/private-files (private)'});
+  fireEvent.change(dialog.getByRole('combobox',{name:'GitHub repository'}),{target:{value:'verified-choice'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Use repository'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Load locations'}));
+  await dialog.findByRole('option',{name:'main (default)'});
+  fireEvent.change(dialog.getByLabelText('Location'),{target:{value:'main'}});
+  fireEvent.click(await dialog.findByRole('button',{name:'Refresh files'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Open folder Work'}));
+  fireEvent.click(dialog.getByRole('button',{name:'README.md'}));
+  await dialog.findByDisplayValue('# First file');
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {
   nativeInvoke.mockImplementation(fallback);
@@ -174,7 +241,7 @@ it('uses opaque eligible repository choices from Library and keeps public visibi
   fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
   fireEvent.click(await dialog.findByRole('button',{name:'Load repositories'}));
-  expect(dialog.queryByRole('button',{name:'Load branches'})).toBeNull();
+  expect(dialog.queryByRole('button',{name:'Load locations'})).toBeNull();
   await dialog.findByRole('option',{name:'org/private-notes (private)'});
   fireEvent.change(dialog.getByRole('combobox',{name:'GitHub repository'}),{target:{value:'public-choice'}});
   fireEvent.click(dialog.getByRole('button',{name:'Use repository'}));
@@ -182,7 +249,7 @@ it('uses opaque eligible repository choices from Library and keeps public visibi
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
    workspace:'fixture',connectionHandle:'grant',request:{op:'selectRepository',choice:'public-choice'},
   });
-  fireEvent.click(dialog.getByRole('button',{name:'Load branches'}));
+  fireEvent.click(dialog.getByRole('button',{name:'Load locations'}));
   await dialog.findByText(/GitHub authorization expired or changed/);
   expect(dialog.getByText(/Synced edits in this repository will be public/)).toBeTruthy();
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
@@ -246,11 +313,11 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(within(dialog).getByRole('button',{name:'Reconnect mock repository'}));
   fireEvent.click(await within(dialog).findByRole('button',{name:'Approve simulated device'}));
   await within(dialog).findByText('Mock repository connected.');
-  fireEvent.click(within(dialog).getByRole('button',{name:'Load branches'}));
+  fireEvent.click(within(dialog).getByRole('button',{name:'Load locations'}));
   expect(await within(dialog).findByText(/disposable-user\/notes-sandbox/)).toBeTruthy();
   expect(within(dialog).getByRole('option',{name:'main (default)'})).toBeTruthy();
   expect(within(dialog).getByRole('option',{name:'review'})).toBeTruthy();
-  fireEvent.change(within(dialog).getByLabelText('Branch'),{target:{value:'main'}});
+  fireEvent.change(within(dialog).getByLabelText('Location'),{target:{value:'main'}});
   fireEvent.change(await within(dialog).findByLabelText('Sample note'),{target:{value:'plan'}});
   const body=await within(dialog).findByRole('textbox',{name:'Markdown'});
   fireEvent.click(within(dialog).getByText('Simulation controls'));
@@ -262,7 +329,7 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   fireEvent.click(within(dialog).getByRole('button',{name:'Close modal'}));
   expect(within(dialog).getByRole('alert').textContent).toContain('Save locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Save locally'}));
-  await within(dialog).findByText('Saved locally. Waiting to sync.');
+  await within(dialog).findByText('Saved locally. Changes waiting to sync.');
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_fixture',{workspace:'fixture',connectionHandle:'opaque-handle',request:{op:'save',session:'case',markdown:'# kept locally'}});
   fireEvent.click(within(dialog).getByRole('button',{name:'Disconnect'}));
   await within(dialog).findByText(/Mock repository disconnected/);
@@ -272,11 +339,11 @@ it('connects a sample repo from Library, saves offline, and reviews a conflict a
   await within(dialog).findByText('Mock repository connected.');
   fireEvent.click(within(dialog).getByRole('button',{name:'Pull fixture'}));
   expect((await within(dialog).findByRole('alert')).textContent).toContain('Could not verify a complete repository snapshot');
-  expect(within(dialog).getByText('Saved locally. Waiting to sync.')).toBeTruthy();
+  expect(within(dialog).getByText('Saved locally. Changes waiting to sync.')).toBeTruthy();
   expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
   fireEvent.click(within(dialog).getByRole('button',{name:'Sync fixture'}));
-  await within(dialog).findByText(/repository copy changed/);
-  fireEvent.click(within(dialog).getByText('Review cached repository copy'));
+  await within(dialog).findByText(/online file changed/);
+  fireEvent.click(within(dialog).getByText('Review conflicting changes'));
   expect(within(dialog).getByText('# competing edit')).toBeTruthy();
   expect((body as HTMLTextAreaElement).value).toBe('# kept locally');
   const simulation=within(dialog).getByText('Simulation controls');
