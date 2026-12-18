@@ -194,7 +194,9 @@ class SyncedLibraryFixtureTest {
                     prefs.themeMode = ThemeMode.Light
                     scenario.recreate()
                     waitFor("Synced Library")
-                    click("Synced Library")
+                    // This primary Library entry is outside the scrollable file list.
+                    compose.onNodeWithText("Synced Library").performTouchInput { click() }
+                    waitFor("Search files offline")
                     val reopenedLibrary = compose.onNode(hasScrollToIndexAction())
                     reopenedLibrary.performScrollToNode(hasText("Journal/"))
                     click("Journal/")

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '71a19f5c6d852a303d88d09a9637ecc5e6c28ba1' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '430f8147f9118bbd88784432ed7eef868fba7c9f' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=71a19f5c6d852a303d88d09a9637ecc5e6c28ba1
+          pin=acccc6909b176d344e2f147b5496fa269179ce8c
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)frontend/src/next/interactions.test.tsx' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/SyncedLibraryFixtureTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
