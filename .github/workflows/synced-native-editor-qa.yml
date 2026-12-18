@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '430f8147f9118bbd88784432ed7eef868fba7c9f' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '5f321dcbff81da6f549604f13954eddba1ab532c' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -113,7 +113,14 @@ jobs:
           GRADLE
           kotlin_marker='https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom'
           curl --fail --silent --show-error --retry 1 --retry-max-time 120 --max-time 20 --output /dev/null "$kotlin_marker"
-          mobile/android/gradlew -p android-next --no-daemon --info :app:help
+          wrapper_log="$RUNNER_TEMP/vaultor-gradle-wrapper-preflight.txt"
+          if ! mobile/android/gradlew -p android-next --no-daemon --info :app:help 2>&1 | tee "$wrapper_log"; then
+            grep -F 'Downloading https://services.gradle.org/distributions/gradle-9.4.1-bin.zip' "$wrapper_log"
+            grep -F 'java.net.ConnectException: Connection refused' "$wrapper_log"
+            echo 'The pinned Gradle distribution connection was refused. Retrying once with the same required checksum.'
+            sleep 4
+            mobile/android/gradlew -p android-next --no-daemon --info :app:help
+          fi
       - name: Build the debug Synced Library fixture
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
