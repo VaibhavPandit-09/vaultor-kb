@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: synced-library-drive-providers
+  group: synced-library-drive-providers-windows-bootstrap
   cancel-in-progress: false
 
 jobs:
@@ -162,14 +162,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'fb7558fb5e9d5354c49e7f503aab9f7a283c08f0' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'fc48337ae38b3f35fbd073c98d5c328ec0396789' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 55
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: e6bf525665ca6886ea08e0b3b732c351c5573df4
+      PRODUCT_SHA: fc48337ae38b3f35fbd073c98d5c328ec0396789
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -191,9 +191,16 @@ jobs:
           git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           npm.cmd ci --prefix frontend
           npm.cmd ci --prefix next
+          $base = Get-Content next/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($base.identifier -cne 'com.vaultor.next.experimental' -or $base.bundle.active) { throw 'Expected the unpackaged experimental app' }
+          # The Windows plugin requires its configuration at startup even for an
+          # unpackaged build. Use the established no-endpoint disposable overlay.
+          $overlay = Join-Path $env:RUNNER_TEMP 'synced-cloud-unsigned-overlay.json'
+          @{ plugins = @{ updater = @{ pubkey = ''; endpoints = @() } } } |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $overlay -Encoding utf8
           Push-Location next
           try {
-            npm.cmd exec tauri build -- --no-bundle --features cloud-provider-qualification
+            npm.cmd exec tauri build -- --config $overlay --no-bundle --features cloud-provider-qualification
           } finally {
             Pop-Location
           }
@@ -205,7 +212,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $fixture = Join-Path $env:RUNNER_TEMP 'synced-cloud-windows'
-          New-Item -ItemType Directory -Path $fixture | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $fixture 'workspace') -Force | Out-Null
           node docs/desktop/synced-library-qualification/cloud-visual-windows.mjs (Resolve-Path next/src-tauri/target/release) $fixture $env:PRODUCT_SHA
       - name: Retain only synthetic Windows screenshots
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
