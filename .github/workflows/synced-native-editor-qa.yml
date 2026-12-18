@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '9d36be15e10e6ad9cff88a532f137ca3074b9317' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '182995459826ca07ebece7aee3f02d4509d4fa2a' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -41,7 +41,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           pin=acccc6909b176d344e2f147b5496fa269179ce8c
           git merge-base --is-ancestor "$pin" HEAD
-          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)frontend/src/next/interactions.test.tsx' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/SyncedLibraryFixtureTest.kt'
+          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)frontend/src/next/interactions.test.tsx' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/SyncedLibraryFixtureTest.kt' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/NativeSyncedEditorJourneyTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p qualification
           {
@@ -165,9 +165,9 @@ jobs:
           adb install android-next/app/build/outputs/apk/debug/app-debug.apk
           adb install -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           output="$RUNNER_TEMP/vaultor-sync-onboarding.txt"
-          timeout 240 adb shell am instrument -w -r -e class com.vaultor.next.SyncedLibraryFixtureTest#firstRunGuidesRepositoryAccessAndResumesFromLibrary com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
+          timeout 240 adb shell am instrument -w -r -e class com.vaultor.next.NativeSyncedEditorJourneyTest#opensNestedNoteEditsOfflineAndExplicitlySyncs com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (1 test)' "$output"
-          grep -F "INSTRUMENTATION_STATUS: test=firstRunGuidesRepositoryAccessAndResumesFromLibrary" "$output"
+          grep -F "INSTRUMENTATION_STATUS: test=opensNestedNoteEditsOfflineAndExplicitlySyncs" "$output"
           mkdir -p "$RUNNER_TEMP/onboarding-captures"
           for name in destination-oled synced-editor-oled synced-editor-light-offline; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/onboarding-captures/$name.png" > "$RUNNER_TEMP/onboarding-captures/$name.png"
