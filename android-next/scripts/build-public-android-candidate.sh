@@ -2,11 +2,13 @@
 # Run on the hosted runner, before injecting any production credentials.
 set -euo pipefail
 : "${RUNNER_TEMP:?}" "${ANDROID_SDK_ROOT:?}" "${JAVA_HOME:?}"
-# Only the two public deployment identifiers enter the no-credentials build.
+# Only the reviewed public App configuration enters the no-credentials build.
 : "${VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID:?public GitHub App client ID required}"
 : "${VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID:?numeric GitHub App ID required}"
+: "${VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG:?public GitHub App installation slug required}"
 [[ $VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID =~ ^[a-zA-Z0-9._-]{1,128}$ ]]
 [[ $VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID =~ ^[1-9][0-9]{0,17}$ ]]
+[[ $VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG =~ ^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$ ]]
 source_sha=${1:?exact source SHA}
 out=${2:?private host output directory}
 [[ $source_sha =~ ^[a-f0-9]{40}$ ]]
@@ -34,7 +36,7 @@ rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
 cargo_home=${CARGO_HOME:-$HOME/.cargo}
 mkdir "$work/output"
 docker run --rm -i --cap-drop ALL --security-opt no-new-privileges \
-    --env VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID --env VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID \
+    --env VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID --env VAULTOR_SYNC_GITHUB_PUBLIC_APP_ID --env VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG \
     --user "$(id -u):$(id -g)" \
     --mount "type=bind,src=$work/source.tar,dst=/source.tar,readonly" \
     --mount "type=bind,src=$work/output,dst=/output" \
@@ -80,6 +82,7 @@ import os, sys
 with ZipFile(sys.argv[1]) as apk:
     native = apk.read("lib/arm64-v8a/libvaultor_android.so")
     for required in (os.environ["VAULTOR_SYNC_GITHUB_PUBLIC_CLIENT_ID"].encode(),
+                     os.environ["VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG"].encode(),
                      b"nativeGitHubSetupAvailable", b"selected-repository-v1", b"createCommitOnBranch"):
         if required not in native:
             sys.exit("Missing release GitHub configuration or provider")

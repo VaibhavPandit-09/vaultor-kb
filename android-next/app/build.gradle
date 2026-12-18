@@ -33,8 +33,8 @@ android {
                 updateManifest != "https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json")) {
             throw new GradleException("Android release requires the canonical Android update channel and no fixture configuration")
         }
-        versionCode = androidRelease ? 45 : (disposableBaseline ? 40 : 41)
-        versionName = androidRelease ? "0.2.3" : (disposableBaseline ? "0.2.0-upgrade-fixture" : "0.2.0-ui-r2")
+        versionCode = androidRelease ? 47 : (disposableBaseline ? 40 : 41)
+        versionName = androidRelease ? "0.2.5" : (disposableBaseline ? "0.2.0-upgrade-fixture" : "0.2.0-ui-r2")
         def fixtureCa = (findProperty("vaultorDisposableUpdaterCa") ?: "").toString()
         if (updateManifest) {
             def uri = new URI(updateManifest)

@@ -110,7 +110,7 @@ import com.vaultor.next.ui.components.StatusTone
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSheet
 import com.vaultor.next.ui.components.sceneArrival
-import com.vaultor.next.ui.components.rememberVaultorMotionConfig
+import com.vaultor.next.ui.components.VaultorMotionConfig
 import com.vaultor.next.ui.screens.ActivityScreen
 import com.vaultor.next.ui.screens.BackupExportScreen
 import com.vaultor.next.ui.screens.ColorMeaningsScreen
@@ -134,6 +134,7 @@ import com.vaultor.next.ui.screens.VaultorHostScreen
 import com.vaultor.next.ui.screens.WorkspacesScreen
 import com.vaultor.next.ui.screens.WritingSettingsScreen
 import com.vaultor.next.ui.theme.LocalVaultorColors
+import com.vaultor.next.ui.theme.AppAccent
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import kotlinx.coroutines.CancellationException
@@ -185,6 +186,11 @@ fun VaultorNextApp(
     haptics: VaultorNextHaptics,
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    appAccent: AppAccent,
+    motionConfig: VaultorMotionConfig,
+    reducedMotionOverride: Boolean,
+    onReducedMotionToggle: (Boolean) -> Unit,
+    onAppAccentChange: (AppAccent) -> Unit,
     legacyExportStatus: String? = null,
     onExportLegacyBackup: () -> Unit = {},
     notificationPermissionGranted: Boolean = true,
@@ -222,8 +228,6 @@ fun VaultorNextApp(
     val activityStore = remember { ActivityLogStore(context) }
     val linkedStore = remember { LinkedMarkdownStore(context) }
 
-    var reducedMotionOverride by remember { mutableStateOf(prefs.reducedMotionOverride) }
-    val motionConfig = rememberVaultorMotionConfig(reducedMotionOverride)
     var hapticsEnabled by remember { mutableStateOf(prefs.hapticsEnabled) }
     var writingLiveEnabled by remember { mutableStateOf(prefs.writingLiveEnabled) }
     var writingMode by remember { mutableStateOf(prefs.writingMode) }
@@ -1393,6 +1397,8 @@ fun VaultorNextApp(
                                             AppTab.More -> SettingsAndToolsScreen(
                                                 theme = theme,
                                                 onThemeChange = onThemeChange,
+                                                appAccent = appAccent,
+                                                onAppAccentChange = onAppAccentChange,
                                                 hapticsEnabled = hapticsEnabled,
                                                 onHapticsToggle = { enabled ->
                                                     hapticsEnabled = enabled
@@ -1400,10 +1406,7 @@ fun VaultorNextApp(
                                                     haptics.appHapticsEnabled = enabled
                                                 },
                                                 reducedMotionOverride = reducedMotionOverride,
-                                                onReducedMotionToggle = { enabled ->
-                                                    reducedMotionOverride = enabled
-                                                    prefs.reducedMotionOverride = enabled
-                                                },
+                                                onReducedMotionToggle = onReducedMotionToggle,
                                                 writingLiveEnabled = writingLiveEnabled,
                                                 writingModeLabel = when (writingMode) {
                                                     "spellingOnly" -> "Spelling"

@@ -24,6 +24,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -45,6 +51,13 @@ import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.offline.OfflineSyncStore
 import com.vaultor.next.storage.WorkspaceArchiveManager
 import com.vaultor.next.ui.MainActivity
+import com.vaultor.next.ui.theme.AppAccent
+import com.vaultor.next.ui.theme.semanticColors
+import com.vaultor.next.ui.theme.arrivalSurfaces
+import com.vaultor.next.haptics.VaultorNextHaptics
+import android.view.View
+import android.view.ViewGroup
+import android.os.ParcelFileDescriptor.AutoCloseInputStream
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import com.vaultor.next.writing.SuggestionKind
@@ -83,6 +96,189 @@ class UiRedesignR0R4Test {
 
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun appAccentPersistsAcrossThemesAndActivityRelaunch() {
+        val prefs = VaultorPreferences(context)
+        val raw = context.getSharedPreferences("vaultor_next_ui_prefs", Context.MODE_PRIVATE)
+        val priorAccent = raw.getString("app_accent", null)
+        val priorTheme = prefs.themeMode
+        val priorText = prefs.lastTextColor
+        val priorHighlight = prefs.lastHighlightColor
+
+        fun openAppearance() {
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Settings").performClick()
+        }
+
+        try {
+            raw.edit().remove("app_accent").apply()
+            assertEquals(AppAccent.Blue, prefs.appAccent)
+            raw.edit().putString("app_accent", "unknown-preset").apply()
+            assertEquals(AppAccent.Blue, prefs.appAccent)
+            prefs.themeMode = ThemeMode.Light
+            prefs.lastTextColor = "blue"
+            prefs.lastHighlightColor = "yellow"
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openAppearance()
+                composeRule.onNodeWithTag("app_accent_blue").assertIsSelected()
+                composeRule.onNodeWithTag("app_accent_teal").performClick()
+                for (mode in ThemeMode.entries) {
+                    composeRule.onNodeWithTag("theme_swatch_${mode.jsName}").performClick()
+                    composeRule.onNodeWithTag("app_accent_teal").assertIsSelected()
+                    assertEquals(mode, prefs.themeMode)
+                    assertEquals(AppAccent.Teal, prefs.appAccent)
+                }
+                composeRule.onNodeWithTag("app_accent_violet").performClick()
+                composeRule.onNodeWithTag("app_accent_violet").assertIsSelected()
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                openAppearance()
+                composeRule.onNodeWithTag("app_accent_violet").assertIsSelected()
+                composeRule.onNodeWithTag("theme_swatch_oled").assertIsSelected()
+                assertEquals("blue", prefs.lastTextColor)
+                assertEquals("yellow", prefs.lastHighlightColor)
+            }
+        } finally {
+            raw.edit().putString("app_accent", priorAccent).apply()
+            prefs.themeMode = priorTheme
+            prefs.lastTextColor = priorText
+            prefs.lastHighlightColor = priorHighlight
+        }
+    }
+
+    @Test
+    fun appAccentPresetsMeetTextContrastWithoutChangingBaseTheme() {
+        fun contrast(first: Color, second: Color): Float {
+            val light = maxOf(first.luminance(), second.luminance())
+            val dark = minOf(first.luminance(), second.luminance())
+            return (light + 0.05f) / (dark + 0.05f)
+        }
+        for (mode in ThemeMode.entries) {
+            val baseline = semanticColors(mode, AppAccent.Blue)
+            for (accent in AppAccent.entries) {
+                val colors = semanticColors(mode, accent)
+                val onPrimary = when (mode) {
+                    ThemeMode.Light -> Color.White
+                    ThemeMode.Dark -> Color(0xFF0B1120)
+                    ThemeMode.OLED -> Color.Black
+                }
+                for (frame in 0..18) {
+                    val surface = arrivalSurfaces(colors, frame / 18f)
+                    val backgrounds = listOf(surface.canvas, surface.contentSurface, surface.subtleSurface, surface.overlaySurface)
+                    backgrounds.forEach {
+                        assertTrue("$mode $accent frame $frame accent contrast on $it", contrast(surface.accent, it) >= 4.5f)
+                        assertTrue("$mode $accent frame $frame text contrast on $it", contrast(surface.primaryText, it) >= 4.5f)
+                        assertTrue("$mode $accent frame $frame secondary text contrast on $it", contrast(surface.secondaryText, it) >= 4.5f)
+                    }
+                }
+                assertEquals(colors, arrivalSurfaces(colors, 1f))
+                assertTrue(contrast(colors.accent, onPrimary) >= 4.5f)
+                assertTrue("$mode $accent container text contrast", contrast(colors.onAccentContainer, colors.accentContainer) >= 4.5f)
+                assertEquals(baseline, colors.copy(
+                    accent = baseline.accent,
+                    accentContainer = baseline.accentContainer,
+                    onAccentContainer = baseline.onAccentContainer,
+                ))
+            }
+        }
+    }
+
+    private fun shellSetting(command: String): String = AutoCloseInputStream(
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+    ).bufferedReader().use { it.readText().trim() }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun themeArrivalRendersAndSnapsUnderBothMotionSettings() {
+        val prefs = VaultorPreferences(context)
+        val previousTheme = prefs.themeMode
+        val previousReduced = prefs.reducedMotionOverride
+        val previousScale = shellSetting("settings get global animator_duration_scale")
+
+        fun pixel(): Color = composeRule.onNodeWithTag("settings_scroll").captureToImage().toPixelMap()[1, 1]
+
+        fun launchAndCheck(reduced: Boolean) {
+            prefs.themeMode = ThemeMode.Light
+            ActivityScenario.launch(MainActivity::class.java).use {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
+                }
+                composeRule.onNodeWithText("Settings").performClick()
+                composeRule.waitForIdle()
+                composeRule.mainClock.autoAdvance = false
+                try {
+                    composeRule.onNodeWithTag("theme_swatch_oled").performClick()
+                    composeRule.mainClock.advanceTimeBy(48)
+                    val midway = pixel()
+                    composeRule.mainClock.advanceTimeBy(250)
+                    val settled = pixel()
+                    assertEquals(Color.Black, settled)
+                    if (reduced) assertEquals(Color.Black, midway)
+                    else assertTrue("OLED arrival had no intermediate canvas color: $midway", midway.red > 0f && midway.red < 0.08f)
+                    Log.i("VaultorMotionQA", "OLED palette reduced=$reduced midway=$midway settled=$settled")
+                } finally {
+                    composeRule.mainClock.autoAdvance = true
+                }
+            }
+        }
+
+        try {
+            prefs.reducedMotionOverride = false
+            shellSetting("settings put global animator_duration_scale 1")
+            launchAndCheck(reduced = false)
+            shellSetting("settings put global animator_duration_scale 0")
+            launchAndCheck(reduced = true)
+            shellSetting("settings put global animator_duration_scale 1")
+            prefs.reducedMotionOverride = true
+            launchAndCheck(reduced = true)
+        } finally {
+            prefs.themeMode = previousTheme
+            prefs.reducedMotionOverride = previousReduced
+            if (previousScale == "null") shellSetting("settings delete global animator_duration_scale")
+            else shellSetting("settings put global animator_duration_scale $previousScale")
+        }
+    }
+
+    @Test
+    fun semanticHapticRespectsAppSystemAndViewGates() {
+        val previous = shellSetting("settings get system haptic_feedback_enabled")
+        try {
+            shellSetting("settings put system haptic_feedback_enabled 1")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val feedback = VaultorNextHaptics(context)
+                var calls = 0
+                lateinit var probe: View
+                scenario.onActivity { activity ->
+                    probe = object : View(activity) {
+                        override fun performHapticFeedback(feedbackConstant: Int): Boolean {
+                            calls++
+                            return true
+                        }
+                    }
+                    activity.findViewById<ViewGroup>(android.R.id.content).addView(probe, 1, 1)
+                    probe.isHapticFeedbackEnabled = true
+                    assertTrue(probe.isAttachedToWindow)
+                    feedback.appHapticsEnabled = false
+                    feedback.emit(probe, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+                    assertEquals(0, calls)
+                    feedback.appHapticsEnabled = true
+                    feedback.emit(probe, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+                    assertEquals(1, calls)
+                }
+                shellSetting("settings put system haptic_feedback_enabled 0")
+                scenario.onActivity {
+                    feedback.emit(probe, VaultorNextHaptics.SemanticEvent.ACTION_COMPLETE)
+                    assertEquals(1, calls)
+                }
+            }
+        } finally {
+            if (previous == "null") shellSetting("settings delete system haptic_feedback_enabled")
+            else shellSetting("settings put system haptic_feedback_enabled $previous")
+        }
+    }
 
     @Test
     fun r0_01_theme_persistence_and_oled_true_black_pixels() {
