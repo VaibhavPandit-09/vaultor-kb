@@ -167,7 +167,14 @@ const capture = async name => {
   await writeFile(join(fixture, name+'.png'),Buffer.from(result.data,'base64'));
 };
 async function openNested() {
-  await tap('document.querySelector(".next-synced-location>summary")','Expand connected library in sidebar');
+  const sidebarToggle = label('Toggle sidebar');
+  if (await evaluate(`${sidebarToggle}?.getAttribute("aria-expanded")==="false"`)) {
+    await tap(sidebarToggle, 'Open the Library sidebar using its visible toggle');
+  }
+  await eventually(()=>evaluate("document.querySelector('#workspace-sidebar')?.getAttribute('aria-hidden')==='false'"), 'Visible workspace navigation');
+  if (!await evaluate("document.querySelector('.next-synced-location')?.open===true")) {
+    await tap('document.querySelector(".next-synced-location>summary")','Expand connected library in sidebar');
+  }
   await tap(label('Open folder Journal'),'Open Journal');
   await tap(label('Open folder Nested'),'Open Nested');
   await tap(sidebarButton('field-notes.md'),'Open nested Markdown in workspace');
@@ -184,7 +191,16 @@ try {
   await tap(button('Use repository'),'Confirm repository');
 
   await tap(button('Open library'),'Select normal library destination');
+  // Selecting the destination also awaits its first cache refresh. The modal's
+  // close control is still present, but the app intentionally defers dismissal
+  // while that operation owns the connection.
+  await eventually(()=>evaluate(`(() => {
+    const dialog=document.querySelector('.next-sync-fixture');
+    const settings=[...dialog?.querySelectorAll('button')??[]].find(el=>el.textContent.trim()==='Connection settings');
+    return Boolean(settings && !settings.disabled && document.querySelector('.next-synced-location>summary'));
+  })()`),'Initial destination and cache refresh settled');
   await tap(label('Close modal'),'Finish setup');
+  await eventually(()=>evaluate("!document.querySelector('.next-sync-fixture')"),'Setup dialog actually closed');
   await openNested();
   for (const theme of ['light','dark']) {
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
@@ -208,6 +224,27 @@ try {
   await quit(false);
   assert(!credentialInLogs);
   console.log(JSON.stringify({sourceCommit, nestedFile:true, nativeWorkspaceEditor:true, savedAfterRestart:true, explicitSync:true}));
+} catch (failure) {
+  if (app?.socket?.readyState === WebSocket.OPEN) {
+    const state = await evaluate(`(() => {
+      const summary=document.querySelector('.next-synced-location>summary');
+      const sidebar=document.querySelector('#workspace-sidebar');
+      const bounds=summary?.getBoundingClientRect();
+      const top=bounds && document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+      return {
+        modal:Boolean(document.querySelector('[role=dialog]')),
+        setup:Boolean(document.querySelector('.next-sync-fixture')),
+        sidebarVisible:sidebar?.getAttribute('aria-hidden')==='false',
+        location:Boolean(summary),
+        summaryHit:Boolean(top && summary?.contains(top)),
+        hitTag:top?.tagName,
+        hitRole:top?.getAttribute('role'),
+        viewport:[innerWidth,innerHeight],
+      };
+    })()`).catch(()=>null);
+    console.log('Windows workflow state: '+JSON.stringify(state));
+  }
+  throw failure;
 } finally {
   app?.socket?.close();
   if (app?.child.exitCode === null) app.child.kill();

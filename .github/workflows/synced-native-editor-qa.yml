@@ -174,14 +174,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == 'e8325c500851acf77ccdc665e4b4ea015268b0b0' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-native-editor' && github.event.before == '8b8251f1db63b4cdb1b8855b598edd0f32285607' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: 7e09eaa07386237c01ea5f36d1cc5e62f5b9e818
+      PRODUCT_SHA: 71a19f5c6d852a303d88d09a9637ecc5e6c28ba1
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -201,7 +201,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected a disposable unsigned hosted build' }
           git merge-base --is-ancestor $env:PRODUCT_SHA HEAD
-          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)frontend/src/next/interactions.test.tsx'
+          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-native-editor-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)frontend/src/next/interactions.test.tsx' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/SyncedLibraryFixtureTest.kt'
           npm.cmd ci --prefix frontend
           npm.cmd ci --prefix next
           $base = Get-Content next/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
