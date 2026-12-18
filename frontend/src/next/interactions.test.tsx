@@ -47,19 +47,30 @@ function setup(search?:(r:{kind:string;options?:SearchOptions;cursor?:unknown})=
  return render(<EscapeManagerProvider><NextApp/></EscapeManagerProvider>);
 }
 afterEach(cleanup);
+async function openSyncedSidebar() {
+ const sidebar=within(document.querySelector<HTMLElement>('.next-synced-sidebar')!);
+ const summary=await waitFor(()=>{
+  const control=document.querySelector<HTMLElement>('.next-synced-location>summary');
+  expect(control).not.toBeNull();
+  return control!;
+ });
+ if(!(summary.parentElement as HTMLDetailsElement).open)fireEvent.click(summary);
+ return sidebar;
+}
+
 it('recovers a Synced Library draft and resolves it without implicitly syncing', async () => {
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;
- let note: {session:string;path:string;markdown:string;local:string;conflict:string|null;cachedMarkdown:string|null;conflictReview:string|null}|null=null;
+ let note: {session:string;path:string;markdown:string;local:string;conflict:string|null;cachedMarkdown:string|null;conflictReview:string|null;content:{type:string;content:{type:string;content:{type:string;text:string}[]}[]}}|null=null;
  let connected=false;
  nativeInvoke.mockImplementation(async(name,args)=>{
   if(name==='synced_library_setup_available')return true;
   if(name==='synced_library_fixture_available')return false;
   if(name!=='synced_library_setup')return fallback(name,args);
-  const request=args?.request as {op:string;markdown?:string};
-  if(request.op==='openNote')note={session:'editor',path:'Journal/plan.md',markdown:'# Saved draft',local:'queued',conflict:null,cachedMarkdown:null,conflictReview:null};
+  const request=args?.request as {op:string};
+  if(request.op==='openNote')note={session:'editor',path:'Journal/plan.md',markdown:'# Saved draft',local:'queued',conflict:null,cachedMarkdown:null,conflictReview:null,content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Saved draft'}]}]}};
   if(request.op==='connect')connected=true;
-  if(request.op==='save'&&note)note={...note,markdown:request.markdown!};
+  if(request.op==='saveDocument'&&note)note={...note,markdown:'# Updated offline'};
   if(request.op==='pullBranch'&&note)note={...note,conflict:'changed',cachedMarkdown:'# Remote',conflictReview:'seen'};
   if(request.op==='resolve'&&note)note={...note,conflict:null,cachedMarkdown:null,conflictReview:null};
   return {branch:'review',paths:['Journal/plan.md'],note,authorization:{
@@ -68,26 +79,32 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
  });
  try {
   setup();
-  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
-  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  await dialog.findByText(/Disconnected. Your local files/);
-  fireEvent.click(await dialog.findByRole('button',{name:'Open folder Journal'}));
-  fireEvent.click(dialog.getByRole('button',{name:'plan.md'}));
-  const editor=await dialog.findByRole('textbox',{name:'Markdown'}) as HTMLTextAreaElement;
-  expect(editor.value).toBe('# Saved draft');
-  fireEvent.change(editor,{target:{value:'# Updated offline'}});
+  const sidebar=await openSyncedSidebar();
+  fireEvent.click(await sidebar.findByRole('button',{name:'Open folder Journal'}));
+  fireEvent.click(sidebar.getByRole('button',{name:'plan.md'}));
+  const pane=within(await screen.findByRole('region',{name:'Synced note'}));
+  const editor=await pane.findByRole('textbox',{name:'Editor body'});
+  fireEvent.input(editor);
   fireEvent.keyDown(editor,{key:'s',ctrlKey:true});
-  await dialog.findByText('Saved locally. Changes waiting to sync.');
+  await pane.findByText(/Changes waiting to sync/);
+  expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',expect.objectContaining({
+   request:expect.objectContaining({op:'saveDocument',session:'editor'}),
+  }));
+  fireEvent.click(sidebar.getByRole('button',{name:'Connection settings'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
   fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
   await dialog.findByText(/Connected. Refresh files/);
-  fireEvent.click(dialog.getByRole('button',{name:'Refresh files'}));
-  await dialog.findByText(/online file changed/);
-  fireEvent.click(dialog.getByText('Review conflicting changes'));
-  expect(dialog.getByText('# Remote')).toBeTruthy();
-  fireEvent.click(dialog.getByRole('button',{name:'Keep my edit…'}));
-  fireEvent.click(dialog.getByRole('button',{name:'Confirm keep local'}));
-  await waitFor(()=>expect((dialog.getByRole('button',{name:'Sync now'}) as HTMLButtonElement).disabled).toBe(false));
-  expect(editor.value).toBe('# Updated offline');
+  fireEvent.click(dialog.getByRole('button',{name:'Close modal'}));
+  fireEvent.click(sidebar.getByRole('button',{name:'Refresh files'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Review conflicting changes'}));
+  const review=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  fireEvent.click(review.getByText('Review conflicting changes'));
+  expect(review.getByText('# Remote')).toBeTruthy();
+  fireEvent.click(review.getByRole('button',{name:'Keep my edit…'}));
+  fireEvent.click(review.getByRole('button',{name:'Confirm keep local'}));
+  await waitFor(()=>expect(review.queryByRole('button',{name:'Confirm keep local'})).toBeNull());
+  fireEvent.click(review.getByRole('button',{name:'Close modal'}));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Sync now'}) as HTMLButtonElement).disabled).toBe(false));
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {
   nativeInvoke.mockImplementation(fallback);
@@ -118,29 +135,35 @@ it('selects a GitHub folder from Library and finds locally cached notes offline'
  });
  try {
   setup();
-  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  let sidebar=await openSyncedSidebar();
+  await sidebar.findByRole('button',{name:'Open folder Journal-sibling'});
+  fireEvent.click(await screen.findByRole('button',{name:'Set up Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  await dialog.findByRole('button',{name:'Open folder Journal-sibling'});
   fireEvent.click(dialog.getByRole('button',{name:'Connection settings'}));
   fireEvent.change(dialog.getByRole('textbox',{name:'Folder to sync'}),{target:{value:'Journal'}});
   fireEvent.click(dialog.getByRole('button',{name:'Use folder'}));
   await dialog.findByText('Folder: Journal');
-  expect(dialog.queryByRole('button',{name:'Open folder Journal-sibling'})).toBeNull();
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
    workspace:'fixture',connectionHandle:'grant',request:{op:'selectFolder',path:'Journal'},
   });
-  fireEvent.click(dialog.getByRole('button',{name:'Refresh files'}));
-  await dialog.findByRole('button',{name:'plan.md'});
-  fireEvent.click(dialog.getByRole('button',{name:'Disconnect'}));
-  await dialog.findByText(/Disconnected. Your local files/);
-  fireEvent.change(dialog.getByRole('searchbox',{name:'Search files offline'}),{target:{value:'offline'}});
-  fireEvent.click(dialog.getByRole('button',{name:'Search'}));
-  await dialog.findByText('1 matching file');
+  fireEvent.click(dialog.getByRole('button',{name:'Close modal'}));
+  sidebar=await openSyncedSidebar();
+  fireEvent.click(sidebar.getByRole('button',{name:'Refresh files'}));
+  await sidebar.findByRole('button',{name:'plan.md'});
+  expect(sidebar.queryByRole('button',{name:'Open folder Journal-sibling'})).toBeNull();
+  fireEvent.click(sidebar.getByRole('button',{name:'Connection settings'}));
+  const reconnect=within(screen.getByRole('dialog',{name:'Synced Library'}));
+  fireEvent.click(reconnect.getByRole('button',{name:'Disconnect'}));
+  await reconnect.findByText(/Disconnected. Your local files/);
+  fireEvent.click(reconnect.getByRole('button',{name:'Close modal'}));
+  fireEvent.change(sidebar.getByRole('searchbox',{name:'Search files offline'}),{target:{value:'offline'}});
+  fireEvent.click(sidebar.getByRole('button',{name:'Search'}));
+  await sidebar.findByRole('button',{name:notePath});
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',{
    workspace:'fixture',connectionHandle:null,request:{op:'search',query:'offline'},
   });
-  fireEvent.click(dialog.getByRole('button',{name:notePath}));
-  expect(await dialog.findByDisplayValue('# Offline draft')).toBeTruthy();
+  fireEvent.click(sidebar.getByRole('button',{name:notePath}));
+  expect(await screen.findByRole('heading',{name:'Offline draft'})).toBeTruthy();
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {
   nativeInvoke.mockImplementation(fallback);
@@ -191,7 +214,7 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
  });
  try {
   setup();
-  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Set up Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
   fireEvent.click(await dialog.findByRole('button',{name:'Connect GitHub'}));
   fireEvent.click(await dialog.findByRole('button',{name:'Copy code & open GitHub'}));
@@ -225,8 +248,12 @@ it('guides first-run Synced Library sign-in, selected access and folder browsing
   expect(dialog.queryByRole('button',{name:'Create private library'})).toBeNull();
   expect(dialog.queryByText('Change sync location')).toBeNull();
   fireEvent.click(await dialog.findByRole('button',{name:'Open library'}));
-  fireEvent.click(await dialog.findByRole('button',{name:'Welcome.md'}));
-  await dialog.findByDisplayValue('# First file');
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Close modal'})).toBeTruthy());
+  const sidebar=await openSyncedSidebar();
+  await sidebar.findByRole('button',{name:'Welcome.md'});
+  fireEvent.click(dialog.getByRole('button',{name:'Close modal'}));
+  fireEvent.click(sidebar.getByRole('button',{name:'Welcome.md'}));
+  await screen.findByRole('heading',{name:'First file'});
   expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='sync')).toBe(false);
  } finally {
   nativeInvoke.mockImplementation(fallback);
@@ -259,7 +286,7 @@ it('uses opaque eligible repository choices from Library and keeps public visibi
  });
  try {
   setup();
-  fireEvent.click(await screen.findByRole('button',{name:'Open Synced Library'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Set up Synced Library'}));
   const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
   await dialog.findByRole('radio',{name:/org\/private-notes/});
   fireEvent.click(dialog.getByRole('radio',{name:/org\/public-notes/}));

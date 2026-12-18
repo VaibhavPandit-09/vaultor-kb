@@ -37,7 +37,7 @@ async function launch() {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env, VAULTOR_NEXT_WORKSPACE: join(fixture, 'workspace'),
-      VAULTOR_NEXT_SYNC_EDITOR_TEST: '1',
+      VAULTOR_NEXT_SYNC_EDITOR_TEST: 'discovery',
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1',
     },
@@ -141,6 +141,7 @@ async function tap(expression, stage) {
     return el.contains(document.elementFromPoint(x,y))&&{x,y};})()`), stage);
   await send('Input.dispatchMouseEvent', {type:'mousePressed', ...point, button:'left', buttons:1, clickCount:1});
   await send('Input.dispatchMouseEvent', {type:'mouseReleased', ...point, button:'left', buttons:0, clickCount:1});
+  console.log('Reached: ' + stage);
 }
 
 async function quit(dialog) {
@@ -179,6 +180,9 @@ try {
   await tap(opener,'Open Synced Library setup');
   await tap(button('Connect GitHub'),'Start simulated GitHub sign-in');
   await tap(button('Approve simulated device'),'Approve fixture device');
+  await tap('[...document.querySelectorAll(".next-sync-repo-option")].find(node=>node.textContent.includes("disposable-user/notes-sandbox"))','Choose a granted disposable repository');
+  await tap(button('Use repository'),'Confirm repository');
+
   await tap(button('Open library'),'Select normal library destination');
   await tap(label('Close modal'),'Finish setup');
   await openNested();
