@@ -88,7 +88,17 @@ class NativeSyncedEditorJourneyTest {
                     shell("svc wifi enable")
                     waitForNetwork(true)
                     tap("Sync now")
-                    node("Sync confirmed")
+                    try {
+                        node("Sync confirmed")
+                    } catch (error: IllegalStateException) {
+                        val visibleStates = listOf(
+                            "Changes waiting to sync", "Offline or disconnected. Saved files are available.",
+                            "Access changed. Your saved changes remain on this device.", "Review conflicting changes.",
+                            "Could not complete the request. Your saved edits remain on this device.",
+                            "Sync needs a retry. Your edit is still saved.", "No pending edit for this note",
+                        ).filter { device.hasObject(By.text(it)) }
+                        throw IllegalStateException("Missing explicit sync confirmation. Visible states: ${visibleStates.joinToString()}", error)
+                    }
                     waitForEditor(scenario, "local fixture")
                     check(!device.hasObject(By.text("Changes waiting to sync"))) { "The acknowledged edit remained pending" }
                     println("Synced file: nested navigation, local edit, offline Activity recreation and explicit Sync confirmed")

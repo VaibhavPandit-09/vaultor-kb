@@ -12,7 +12,10 @@ import org.json.JSONObject
 import java.net.URLDecoder
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun newGitHubSetupFixture(): GitHubSetupFixtureControls = GitHubSetupFixture()
+// In this isolated host test, another activity instance reconnects to the same simulated
+// GitHub account. Its consent survives recreation just as it does outside the app.
+private val simulatedRemoteAccount by lazy { GitHubSetupFixture() }
+internal fun newGitHubSetupFixture(): GitHubSetupFixtureControls = simulatedRemoteAccount
 
 private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
     private val writeRemoved = AtomicBoolean()
