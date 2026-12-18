@@ -489,3 +489,10 @@ html:has(.next-shell),body:has(.next-shell),#root:has(.next-shell){height:100%;m
   text-align: left;
   white-space: normal;
 }
+
+.next-sync-setup-stack{display:grid;gap:8px;justify-items:start;min-width:0;width:100%;overflow-wrap:anywhere}
+.next-sync-repo-picker{display:grid;gap:4px;width:100%;min-width:0;margin:0;padding:0;border:0}
+.next-sync-repo-option{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:6px;cursor:pointer}
+.next-sync-repo-option:has(input:checked){background:var(--card);border-color:currentColor}
+.next-sync-repo-option span{flex:1;min-width:0}
+.next-sync-device-code{display:inline-block;padding:6px 10px;margin-block:4px;background:var(--card);border:1px solid var(--border);border-radius:6px;font-size:1.15em;user-select:text}
