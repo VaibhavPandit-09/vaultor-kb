@@ -69,17 +69,16 @@ class CloudLibraryFixtureTest {
             compose.onNodeWithTag("cloud-search").performTextReplacement("Saved in the Android fixture")
             click("Search")
             val searchHit = "Journal/From another tool.md"
-            compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(searchHit))
-            click(searchHit)
+            clickInCloudLibrary(searchHit)
             waitFor("Saved locally. Changes waiting to sync.")
             compose.onNodeWithTag("cloud-markdown").assert(hasText("# Saved in the Android fixture"))
             capture("offline-restored")
             click("Back to files")
-            click("Reconnect test account")
-            click("Approve test account")
-            waitFor("Test account connected")
-            click("Refresh files")
-            waitFor("Files refreshed.")
+            clickInCloudLibrary("Reconnect test account")
+            clickInCloudLibrary("Approve test account")
+            showCloudLabel("Test account connected")
+            clickInCloudLibrary("Refresh files")
+            showCloudLabel("Files refreshed.")
         }
     }
 
@@ -97,6 +96,19 @@ class CloudLibraryFixtureTest {
     private fun click(label: String) {
         waitFor(label)
         compose.onNodeWithText(label).performScrollTo().performClick()
+    }
+
+    private fun clickInCloudLibrary(label: String) {
+        showCloudLabel(label)
+        compose.onNodeWithText(label).performClick()
+    }
+
+    private fun showCloudLabel(label: String) {
+        compose.waitUntil(20_000) {
+            runCatching {
+                compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(label))
+            }.isSuccess
+        }
     }
 
     private fun waitFor(label: String) {
