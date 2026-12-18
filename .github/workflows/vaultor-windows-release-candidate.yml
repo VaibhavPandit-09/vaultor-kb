@@ -1,4 +1,4 @@
-name: "Windows 0.33.0 — exact signed qualification and draft attachment"
+name: "Windows 0.33.1 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'cf1026e7671d2e0234d8f7b716f89c9d85e48d48' &&
+      github.event.before == '54a18d4492a7884cd53a0663aea7f2bf34488076' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,13 +29,13 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '582380141e415ab70938375d702f3c923ee0a292'
-      TOOLING_SHA: 'dee6800a13441feb308ef2a40fb6e75e0dcc4151'
+      SOURCE_SHA: '0a6b84ca3f9ace0a7bd30ceabd549ca7e5a95a86'
+      TOOLING_SHA: 'db7e2f73bee6d1ce318a679097158aa40b60532f'
       REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
-      CANDIDATE_VERSION: '0.33.0'
-      APPROVED_DRAFT_ID: '487654574'
+      CANDIDATE_VERSION: '0.33.1'
+      APPROVED_DRAFT_ID: '487839647'
       APPROVED_APP_IDENTITY_SHA256: 'c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840'
-      APPROVED_NOTES_SHA256: '33d230fc91a98f7b46b6e189010a43dd954dc940227d1494258888696131c8f4'
+      APPROVED_NOTES_SHA256: '7ca456d2d00a64837d06181229bb2ae66dc0a938034065e97f6ecb4f7de4397b'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Verify approved production App configuration
@@ -100,8 +100,8 @@ jobs:
           path: candidate-evidence
           sparse-checkout: |
             docs/desktop/windows-candidate-evidence.mjs
-            docs/desktop/attach-qualified-draft-0330.py
-            docs/desktop/synced-library-qualification/installed-owner-smoke.mjs
+            docs/desktop/attach-qualified-draft-0331.py
+            docs/desktop/synced-library-qualification/installed-guided-smoke.mjs
             docs/desktop/windows-0325-qualification/verify-trash-restore-0326.mjs
             docs/desktop/windows-0325-qualification/verify-search-options-0326.mjs
             docs/desktop/windows-0325-qualification/verify-library-menus-0327.mjs
@@ -115,7 +115,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python candidate-evidence/docs/desktop/attach-qualified-draft-0330.py $env:APPROVED_DRAFT_ID --check-empty
+          python candidate-evidence/docs/desktop/attach-qualified-draft-0331.py $env:APPROVED_DRAFT_ID --check-empty
           if ($LASTEXITCODE -ne 0) { throw 'Draft approval or preflight failed' }
 
       - name: Check out pinned disposable test tooling for reuse
@@ -267,7 +267,7 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
-          $env:VAULTOR_SESSION_VERSION = '0.33.0'
+          $env:VAULTOR_SESSION_VERSION = '0.33.1'
           $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
@@ -327,9 +327,9 @@ jobs:
                 !$menu.threeDot -or !$menu.rightClick -or !$menu.inAppPreviewBoth -or !$menu.escapeRestoredBoth -or
                 !$menu.compactDropdownVisible) { throw 'Installed Library menu receipt incomplete' }
             $syncProbe = Join-Path $fixture 'installed-release-package.mjs'
-            node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","../candidate-evidence","show","HEAD:docs/desktop/synced-library-qualification/installed-owner-smoke.mjs"]));' $syncProbe
+            node -e 'const {execFileSync}=require("node:child_process"); const {writeFileSync}=require("node:fs"); writeFileSync(process.argv[1],execFileSync("git",["-C","../candidate-evidence","show","HEAD:docs/desktop/synced-library-qualification/installed-guided-smoke.mjs"]));' $syncProbe
             if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $syncProbe -Algorithm SHA256).Hash.ToLowerInvariant() -cne
-                '2c13f9a3c1ff15f2d7b9a12f2782e75ebda5d5d6824cbd83b3e4d7d74a2acbad') {
+                'd6c956ce1310952e05225361ce2d0b6041ad8c1b63fb67e7c24fd8113268b0eb') {
               throw 'Synced Library smoke probe differs from review'
             }
             $slug = $env:VAULTOR_SYNC_GITHUB_PUBLIC_APP_SLUG
@@ -396,5 +396,5 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ((Test-Path Env:TAURI_SIGNING_PRIVATE_KEY) -or
               (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD)) { throw 'Signing inputs reached attachment' }
-          python candidate-evidence/docs/desktop/attach-qualified-draft-0330.py $env:APPROVED_DRAFT_ID (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
+          python candidate-evidence/docs/desktop/attach-qualified-draft-0331.py $env:APPROVED_DRAFT_ID (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-release-assets') (Join-Path $env:RUNNER_TEMP 'vaultor-qualified-digests.json') --attach
           if ($LASTEXITCODE -ne 0) { throw 'Draft attachment or digest readback failed' }
