@@ -97,11 +97,18 @@ struct File {
     entry: FolderEntry,
 }
 
+#[derive(PartialEq)]
+struct Inventory {
+    files: Vec<File>,
+    folders: Vec<(String, String)>,
+}
+
 fn inventory(
     root: &LibraryLocation,
     transport: &mut impl FolderTransport,
-) -> Result<Vec<File>, CacheError> {
+) -> Result<Inventory, CacheError> {
     let mut files = Vec::new();
+    let mut folders = Vec::new();
     let mut directories = vec![(root.clone(), String::new(), 0)];
     let mut ids = HashSet::from([root.folder_id.clone()]);
     let mut visited_directories = 0;
@@ -121,6 +128,7 @@ fn inventory(
                 {
                     return Err(CacheError::Limit);
                 }
+                folders.push((path.clone(), entry.id.clone()));
                 directories.push((
                     LibraryLocation {
                         folder_id: entry.id,
@@ -143,7 +151,8 @@ fn inventory(
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(files)
+    folders.sort();
+    Ok(Inventory { files, folders })
 }
 
 // Keep the immutable file and parent binding distinct from the revision digest
@@ -183,9 +192,9 @@ fn replace_cache(
 ) -> Result<(String, Vec<File>), CacheError> {
     let previous = library.snapshot_version()?;
     let inventory_before = inventory(root, transport)?;
-    let mut downloaded = Vec::with_capacity(inventory_before.len());
+    let mut downloaded = Vec::with_capacity(inventory_before.files.len());
     let mut total_bytes = 0;
-    for file in &inventory_before {
+    for file in &inventory_before.files {
         let reply = transport
             .read_markdown(&file.parent, &file.entry, MAX_NOTE_BYTES)
             .map_err(CacheError::Provider)?;
@@ -216,7 +225,7 @@ fn replace_cache(
     if inventory(root, transport)? != inventory_before {
         return Err(CacheError::ContentsChanged);
     }
-    let notes: Vec<_> = inventory_before
+    let notes: Vec<_> = inventory_before.files
         .iter()
         .zip(&downloaded)
         .map(|(file, (blob, markdown))| RemoteNote {
@@ -228,10 +237,11 @@ fn replace_cache(
     let manifest: Vec<_> = notes.iter().map(|note| (note.path, note.blob)).collect();
     let revision = format!(
         "{:x}",
-        Sha256::digest(serde_json::json!(manifest).to_string())
+        Sha256::digest(serde_json::json!([manifest, inventory_before.folders]).to_string())
     );
-    library.replace_snapshot(previous.as_ref(), &revision, &notes)?;
-    Ok((revision, inventory_before))
+    let folder_paths: Vec<_> = inventory_before.folders.iter().map(|(path, _)| path.as_str()).collect();
+    library.replace_cloud_snapshot(previous.as_ref(), &revision, &notes, &folder_paths)?;
+    Ok((revision, inventory_before.files))
 }
 
 /// Make one explicitly requested conditional update of an existing note.

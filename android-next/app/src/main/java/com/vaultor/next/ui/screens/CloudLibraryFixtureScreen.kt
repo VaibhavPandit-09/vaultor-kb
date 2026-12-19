@@ -98,6 +98,10 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     fun back() {
         if (busy) return
         if (file != null) run("closeFile")
+        else if (view?.optJSONArray("matches") != null) {
+            query = ""
+            run("search") { put("query", "") }
+        } else if (folder.isNotEmpty()) folder = folder.substringBeforeLast('/', "")
         else onBack()
     }
 
@@ -253,10 +257,15 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             else -> {
                 val paths = pathList(view?.optJSONArray("paths"))
                 val matches = view?.optJSONArray("matches")?.let(::pathList)
-                val current = folder.takeIf { it.isEmpty() || paths.any { path -> path.startsWith("$it/") } }.orEmpty()
+                val folderPaths = pathList(view?.optJSONArray("folders"))
+                val current = folder.takeIf { it.isEmpty() || it in folderPaths || paths.any { path -> path.startsWith("$it/") } }.orEmpty()
                 val prefix = if (current.isEmpty()) "" else "$current/"
                 val visible = paths.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
-                val folders = if (matches == null) visible.mapNotNull { name -> name.substringBefore('/').takeIf { '/' in name } }.distinct() else emptyList()
+                val folders = if (matches == null) {
+                    val cached = folderPaths.filter { it.startsWith(prefix) && it != current }
+                        .map { it.removePrefix(prefix).substringBefore('/') }
+                    (cached + visible.mapNotNull { name -> name.substringBefore('/').takeIf { '/' in name } }).distinct()
+                } else emptyList()
                 val files = matches ?: visible.filter { '/' !in it }.map { prefix + it }
                 item(key = "search") {
                     OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
@@ -267,11 +276,14 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                         enabled = !busy && (nativeReader != null || (view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true))) {
                         Text("Refresh files")
                     }
+                    if (nativeReader == null && view?.optBoolean("online") == true) {
+                        TextButton(onClick = { run("fixturePartialRefresh") }, enabled = !busy) { Text("Simulate partial refresh") }
+                    }
                     if (matches == null && current.isNotEmpty()) {
                         TextButton(onClick = { folder = current.substringBeforeLast('/', "") }, enabled = !busy) { Text("Parent folder") }
                         Text(current)
                     }
-                    if (files.isEmpty() && folders.isEmpty()) Text(if (matches == null) "No files downloaded here yet." else "No matching files.")
+                    if (files.isEmpty() && folders.isEmpty()) Text(if (matches == null) "No supported files in this folder." else "No matching files.")
                 }
                 items(folders, key = { "folder:$it" }) { name ->
                     TextButton(onClick = { folder = prefix + name }, enabled = !busy) { Text("$name/") }

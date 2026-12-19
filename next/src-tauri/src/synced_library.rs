@@ -214,6 +214,9 @@ impl<'db> Library<'db> {
                 library_id INTEGER NOT NULL, path TEXT NOT NULL, blob TEXT NOT NULL,
                 markdown BLOB NOT NULL, PRIMARY KEY (library_id, path)
             );
+            CREATE TABLE IF NOT EXISTS sync_library_folders (
+                library_id INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY (library_id, path)
+            );
             CREATE TABLE IF NOT EXISTS sync_library_outbox (
                 library_id INTEGER NOT NULL, path TEXT NOT NULL, operation TEXT NOT NULL,
                 base_commit TEXT NOT NULL, base_blob TEXT, markdown BLOB NOT NULL,
@@ -328,6 +331,35 @@ impl<'db> Library<'db> {
         commit: &str,
         notes: &[RemoteNote<'_>],
     ) -> Result<(), Error> {
+        self.replace_snapshot_inner(previous, commit, notes, None)
+    }
+
+    /// Cloud folders and Markdown are published in the same SQLite transaction.
+    pub(crate) fn replace_cloud_snapshot(
+        &mut self,
+        previous: Option<&SnapshotVersion>,
+        commit: &str,
+        notes: &[RemoteNote<'_>],
+        folders: &[&str],
+    ) -> Result<(), Error> {
+        self.replace_snapshot_inner(previous, commit, notes, Some(folders))
+    }
+
+    pub(crate) fn cloud_folder_paths(&self) -> Result<Vec<String>, Error> {
+        let mut query = self.db.prepare(
+            "SELECT path FROM sync_library_folders WHERE library_id = ?1 ORDER BY path",
+        )?;
+        let rows = query.query_map([self.scope_id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn replace_snapshot_inner(
+        &mut self,
+        previous: Option<&SnapshotVersion>,
+        commit: &str,
+        notes: &[RemoteNote<'_>],
+        folders: Option<&[&str]>,
+    ) -> Result<(), Error> {
         validate_revision(commit)?;
         let tx = self
             .db
@@ -352,6 +384,16 @@ impl<'db> Library<'db> {
                 validate_revision(note.blob)?;
                 validate_markdown(note.markdown)?;
                 insert.execute(params![self.scope_id, note.path, note.blob, note.markdown])?;
+            }
+        }
+        if let Some(folders) = folders {
+            tx.execute("DELETE FROM sync_library_folders WHERE library_id = ?1", [self.scope_id])?;
+            let mut insert = tx.prepare(
+                "INSERT INTO sync_library_folders (library_id, path) VALUES (?1, ?2)",
+            )?;
+            for path in folders {
+                validate_path_components(path)?;
+                insert.execute(params![self.scope_id, path])?;
             }
         }
         tx.execute(
@@ -870,14 +912,16 @@ fn validate_revision(value: &str) -> Result<(), Error> {
 }
 
 fn validate_path(path: &str) -> Result<(), Error> {
-    if !path
-        .rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"))
-        || path.contains(['\\', ':'])
+    if !path.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md")) {
+        return Err(Error::InvalidPath);
+    }
+    validate_path_components(path)
+}
+
+fn validate_path_components(path: &str) -> Result<(), Error> {
+    if path.contains(['\\', ':'])
         || path.chars().any(char::is_control)
-        || path
-            .split('/')
-            .any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
+        || path.split('/').any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
     {
         return Err(Error::InvalidPath);
     }

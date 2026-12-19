@@ -55,6 +55,24 @@ class CloudLibraryFixtureTest {
         tap("Continue", scroll = true)
     }
 
+    private fun emptyFolders(prefix: String, simulateFailure: Boolean) {
+        tap("Journal/", scroll = true)
+        for ((folder, captureName) in listOf("Nested empty" to "empty", "Unsupported only" to "unsupported")) {
+            tap("$folder/", scroll = true)
+            node("Journal/$folder", scroll = true)
+            node("No supported files in this folder.", scroll = true)
+            if (simulateFailure && captureName == "empty") {
+                tap("Simulate partial refresh", scroll = true)
+                node("Could not refresh the online library. Saved files and local edits are still available.", scroll = true)
+                node("Journal/Nested empty", scroll = true)
+            }
+            if (!simulateFailure) capture("$prefix-$captureName")
+            tap("Parent folder", scroll = true)
+            check(!device.hasObject(By.text("Partial result/")))
+        }
+        tap("Parent folder", scroll = true)
+    }
+
     private fun openNote() {
         tap("Journal/", scroll = true)
         tap("From another tool.md", scroll = true)
@@ -75,6 +93,8 @@ class CloudLibraryFixtureTest {
                 node("Library destination", scroll = true)
                 capture("$prefix-destination")
                 tap("Open library", scroll = true)
+                stage = "preserve empty folders through partial refresh"
+                emptyFolders(prefix, true)
                 stage = "open the nested Markdown in the regular editor"
                 openNote()
                 waitForEditor(scenario, "An external tool wrote this Markdown file.")
@@ -99,6 +119,7 @@ class CloudLibraryFixtureTest {
                 stage = "reopen the Library and cached edit without sign-in"
                 enter(provider)
                 tap("Open saved library", scroll = true)
+                emptyFolders(prefix, false)
                 openNote()
                 waitForEditor(scenario, "local hosted edit")
                 node("Saved locally. Sync is unavailable.")

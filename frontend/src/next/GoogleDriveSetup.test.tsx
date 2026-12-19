@@ -6,6 +6,7 @@ import { EscapeManagerProvider } from '../lib/escape/EscapeManagerProvider';
 import { SharedNoteDocuments } from '../lib/sharedNoteDocuments';
 import GoogleDriveSetup from './GoogleDriveSetup';
 import SyncedLibraryEntry from './SyncedLibraryEntry';
+import SyncedFiles from './SyncedFiles';
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', async original => ({ ...await original<object>(), invoke }));
@@ -112,4 +113,21 @@ it('opens a saved Drive library without starting sign-in', async () => {
   expect(invoke.mock.calls.map(([, args]) => args.action.request?.op ?? args.action.op)).toEqual([
     'saved', 'openSaved', 'openLibrary',
   ]);
+});
+
+
+it('keeps cloud-only folders navigable and leaves the GitHub path-only view unchanged', () => {
+  const { rerender } = render(<SyncedFiles root="" matches={null} paths={['Journal/Note.md']}
+    folderPaths={['Journal', 'Journal/Nested empty', 'Journal/Unsupported only']} disabled={false} onOpen={() => {}}/>);
+  fireEvent.click(screen.getByRole('button', {name:'Open folder Journal'}));
+  for (const name of ['Nested empty', 'Unsupported only']) {
+    fireEvent.click(screen.getByRole('button', {name:'Open folder '+name}));
+    expect(screen.getByText('Journal/'+name)).toBeTruthy();
+    expect(screen.getByText('No supported files in this folder.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name:'Parent folder'}));
+  }
+  rerender(<SyncedFiles root="" matches={null} paths={['Journal/Note.md']} disabled={false} onOpen={() => {}}/>);
+  expect(screen.queryByRole('button', {name:'Open folder Nested empty'})).toBeNull();
+  expect(screen.queryByRole('button', {name:'Open folder Unsupported only'})).toBeNull();
+  expect(screen.getByRole('button', {name:'Note.md'})).toBeTruthy();
 });

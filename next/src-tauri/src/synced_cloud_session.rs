@@ -17,6 +17,7 @@ pub enum Request {
         outcome: FixtureOutcome,
     },
     WorkOffline,
+    FixturePartialRefresh,
     OpenLibrary,
     Refresh,
     Search {
@@ -63,6 +64,7 @@ pub struct View {
     opened: bool,
     has_saved_files: bool,
     paths: Vec<String>,
+    folders: Vec<String>,
     matches: Option<Vec<String>>,
     file: Option<FileView>,
 }
@@ -135,7 +137,7 @@ impl<T: FolderTransport> Session<T> {
         let mut matches = None;
         match request {
             Request::Status => {}
-            Request::BeginFixtureSignIn | Request::FixtureReturn { .. } | Request::WorkOffline => {
+            Request::BeginFixtureSignIn | Request::FixtureReturn { .. } | Request::WorkOffline | Request::FixturePartialRefresh => {
                 return Err("Connection actions require the test account driver.");
             }
             Request::OpenLibrary => {
@@ -229,6 +231,11 @@ impl<T: FolderTransport> Session<T> {
         } else {
             Vec::new()
         };
+        let folders = if self.opened {
+            library.cloud_folder_paths().map_err(local_error)?
+        } else {
+            Vec::new()
+        };
         let file = if let Some((id, path, note)) = &self.editor {
             let bytes = note.markdown.as_deref().ok_or("The file is unavailable offline.")?;
             let (markdown, _, editable) = display(bytes)?;
@@ -269,6 +276,7 @@ impl<T: FolderTransport> Session<T> {
             opened: self.opened,
             has_saved_files: library.snapshot_version().map_err(local_error)?.is_some(),
             paths,
+            folders,
             matches,
             file,
         })

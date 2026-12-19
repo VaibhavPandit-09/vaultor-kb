@@ -10,7 +10,7 @@ use crate::synced_onedrive::{Authorization, Get, PersonalOneDrive};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use url::Url;
 use uuid::Uuid;
 
@@ -18,7 +18,9 @@ const DEMO_ACCOUNT: &str = "demo-account";
 const ORIGINAL: &str = "# Reading list\n\nA pre-existing Markdown file.\n";
 const EXTERNAL: &str = "# Added from OneDrive\n\nAn external tool wrote this Markdown file.\n";
 
+#[derive(Default)]
 pub struct DemoGraph {
+    partial: Arc<AtomicBool>,
     changed_revision: bool,
     downloaded: bool,
 }
@@ -58,8 +60,17 @@ impl Get for DemoGraph {
                 Some("graph.microsoft.com"),
                 "/v1.0/drives/demo-drive/items/journal/children",
             ) => {
-                json!({"value":[Self::file("reading","Reading list.md",ORIGINAL),Self::file("external","From another tool.md",EXTERNAL)]})
+                let folder = |id, name| json!({"id":id,"name":name,"parentReference":{"id":"journal","driveId":"demo-drive"},"folder":{}});
+                let empty_name = if self.partial.load(Ordering::Relaxed) { "Partial result" } else { "Nested empty" };
+                json!({"value":[folder("empty",empty_name), folder("unsupported","Unsupported only"),
+                    Self::file("reading","Reading list.md",ORIGINAL),Self::file("external","From another tool.md",EXTERNAL)]})
             }
+            (Authorization::Graph, Some("graph.microsoft.com"), "/v1.0/drives/demo-drive/items/empty/children") => {
+                if self.partial.load(Ordering::Relaxed) { return Err(FolderError::ReadFailed); }
+                json!({"value":[]})
+            }
+            (Authorization::Graph, Some("graph.microsoft.com"), "/v1.0/drives/demo-drive/items/unsupported/children") =>
+                json!({"value":[{"id":"pdf","name":"Guide.pdf","parentReference":{"id":"unsupported","driveId":"demo-drive"},"file":{}}]}),
             (
                 Authorization::Graph,
                 Some("graph.microsoft.com"),
@@ -103,7 +114,7 @@ fn bounded(bytes: Vec<u8>, limit: usize) -> Result<Vec<u8>, FolderError> {
 #[serde(rename_all = "camelCase")]
 pub enum DemoProvider { #[default] OneDrive, GoogleDrive }
 
-struct DemoDrive;
+struct DemoDrive(Arc<AtomicBool>);
 
 impl DriveGet for DemoDrive {
     fn get(&mut self, url: &Url, limit: usize) -> Result<Vec<u8>, FolderError> {
@@ -130,7 +141,16 @@ impl DriveGet for DemoDrive {
                 match filter.as_deref() {
                     Some(filter) if filter.starts_with("'drive-root' in parents") => json!({"files":[chosen]}),
                     Some(filter) if filter.starts_with("'drive-library' in parents") => json!({"files":[{"id":"journal","name":"Journal","parents":["drive-library"],"mimeType":folder,"trashed":false}]}),
-                    Some(filter) if filter.starts_with("'journal' in parents") => json!({"files":[file]}),
+                    Some(filter) if filter.starts_with("'journal' in parents") => {
+                        let empty_name = if self.0.load(Ordering::Relaxed) { "Partial result" } else { "Nested empty" };
+                        json!({"files":[file,
+                            {"id":"empty","name":empty_name,"parents":["journal"],"mimeType":folder},
+                            {"id":"unsupported","name":"Unsupported only","parents":["journal"],"mimeType":folder}]})
+                    }
+                    Some(filter) if filter.starts_with("'empty' in parents") =>
+                        json!({"files":[],"incompleteSearch":self.0.load(Ordering::Relaxed)}),
+                    Some(filter) if filter.starts_with("'unsupported' in parents") =>
+                        json!({"files":[{"id":"pdf","name":"Guide.pdf","parents":["unsupported"],"mimeType":"application/pdf"}]}),
                     _ => return Err(FolderError::InvalidLocation),
                 }
             }
@@ -163,6 +183,7 @@ impl FolderTransport for DemoTransport {
 }
 
 pub struct Demo {
+    partial: Arc<AtomicBool>,
     session: Session<DemoTransport>,
     online: bool,
     pending_return: Option<Uuid>,
@@ -186,16 +207,17 @@ impl Demo {
     }
 
     pub fn for_provider(db: PathBuf, workspace: String, provider: DemoProvider) -> Result<Self, &'static str> {
+        let partial = Arc::new(AtomicBool::new(false));
         let (root, transport) = match provider {
             DemoProvider::OneDrive => {
-                let reader = PersonalOneDrive::open(DemoGraph { changed_revision: false, downloaded: false }, DEMO_ACCOUNT)
+                let reader = PersonalOneDrive::open(DemoGraph { partial: partial.clone(), ..DemoGraph::default() }, DEMO_ACCOUNT)
                     .map_err(|_| "The disposable app folder is unavailable.")?;
                 (reader.root().clone(), DemoTransport::OneDrive(reader))
             }
             DemoProvider::GoogleDrive => {
                 let open = || -> Result<_, FolderError> {
                     let grant = FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true)?;
-                    let mut picker = DriveFolderPicker::open(DemoDrive, grant)?;
+                    let mut picker = DriveFolderPicker::open(DemoDrive(partial.clone()), grant)?;
                     let root = picker.root_id().to_owned();
                     picker.folders(&root, false)?;
                     picker.select("drive-library")
@@ -205,6 +227,7 @@ impl Demo {
             }
         };
         Ok(Self {
+            partial,
             session: Session::new(db, workspace, root, transport),
             online: false,
             pending_return: None,
@@ -231,6 +254,14 @@ impl Demo {
                     FixtureOutcome::DifferentAccount => Some("This is a different account. Connect the original account to refresh this library."),
                 };
                 Request::Status
+            }
+            Request::FixturePartialRefresh => {
+                self.partial.store(true, Ordering::Relaxed);
+                let result = self.session.execute(Request::Refresh, self.online);
+                self.partial.store(false, Ordering::Relaxed);
+                return result.map(|library| FixtureView {
+                    library, online: self.online, pending_return: self.pending_return, connection_notice: None
+                });
             }
             Request::WorkOffline => {
                 self.pending_return = None;
@@ -273,7 +304,12 @@ mod tests {
             assert!(demo.execute(Request::OpenLibrary).is_err());
             let attempt = demo.execute(Request::BeginFixtureSignIn).unwrap().pending_return.unwrap();
             demo.execute(Request::FixtureReturn { state: attempt, outcome: FixtureOutcome::Approved }).unwrap();
-            demo.execute(Request::OpenLibrary).unwrap();
+            let initial = serde_json::to_value(demo.execute(Request::OpenLibrary).unwrap()).unwrap();
+            assert_eq!(initial["folders"], json!(["Journal","Journal/Nested empty","Journal/Unsupported only"]));
+            assert!(demo.execute(Request::FixturePartialRefresh).is_err());
+            let retained = serde_json::to_value(demo.execute(Request::Status).unwrap()).unwrap();
+            assert_eq!(retained["folders"], initial["folders"]);
+            assert_eq!(retained["paths"], initial["paths"]);
             let view = serde_json::to_value(demo.execute(Request::Open { path:path.into() }).unwrap()).unwrap();
             let editor = Uuid::parse_str(view["file"]["editor"].as_str().unwrap()).unwrap();
             let mut content = view["file"]["content"].clone();
@@ -283,7 +319,9 @@ mod tests {
             drop(demo);
 
             let mut offline = launch();
-            offline.execute(Request::OpenLibrary).unwrap();
+            let reopened = serde_json::to_value(offline.execute(Request::OpenLibrary).unwrap()).unwrap();
+            assert_eq!(reopened["folders"], initial["folders"]);
+            assert_eq!(reopened["paths"], initial["paths"]);
             let view = serde_json::to_value(offline.execute(Request::Open { path:path.into() }).unwrap()).unwrap();
             assert_eq!(view["file"]["pending"], true);
             assert_eq!(view["online"], false);
@@ -441,6 +479,7 @@ mod tests {
             DemoGraph {
                 changed_revision: false,
                 downloaded: false,
+                ..DemoGraph::default()
             },
             DEMO_ACCOUNT,
         )
@@ -451,6 +490,7 @@ mod tests {
             DemoGraph {
                 changed_revision: true,
                 downloaded: false,
+                ..DemoGraph::default()
             },
             DEMO_ACCOUNT,
         )
@@ -482,10 +522,10 @@ mod native_browse_tests {
         let root = personal_root("demo-drive".into(), "apps-vaultor".into()).unwrap();
         let mut session = Session::offline(db.clone(), "workspace".into(), root.clone());
         let other = personal_root("other-drive".into(), "other-root".into()).unwrap();
-        let wrong = PersonalOneDrive::open(DemoGraph { changed_revision:false, downloaded:false }, DEMO_ACCOUNT).unwrap();
+        let wrong = PersonalOneDrive::open(DemoGraph::default(), DEMO_ACCOUNT).unwrap();
         assert!(session.execute_with_provider(Request::OpenLibrary, &other, wrong).is_err());
         let mut browse = Browse::new(db.clone(), "workspace".into(), root.clone());
-        let open = browse.execute(Request::OpenLibrary, || Ok(DemoGraph { changed_revision:false, downloaded:false })).unwrap();
+        let open = browse.execute(Request::OpenLibrary, || Ok(DemoGraph::default())).unwrap();
         assert!(serde_json::to_value(open).unwrap()["paths"].as_array().unwrap().len() > 1);
         let old = browse.execute(Request::Open { path:"Journal/From another tool.md".into() },
             || panic!("Opening cached content must not request a token")).unwrap();

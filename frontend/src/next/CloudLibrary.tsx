@@ -12,6 +12,7 @@ type View = {
   opened: boolean;
   hasSavedFiles: boolean;
   paths: string[];
+  folders?: string[];
   matches: string[] | null;
   file: File | null;
   online: boolean;
@@ -19,7 +20,7 @@ type View = {
   connectionNotice: string | null;
 };
 export type CloudRequest =
-  | { op: 'status' | 'openLibrary' | 'refresh' | 'closeFile' | 'beginFixtureSignIn' | 'workOffline' }
+  | { op: 'status' | 'openLibrary' | 'refresh' | 'closeFile' | 'beginFixtureSignIn' | 'workOffline' | 'fixturePartialRefresh' }
   | { op: 'fixtureReturn'; state: string; outcome: FixtureOutcome }
   | { op: 'search'; query: string }
   | { op: 'open'; path: string }
@@ -99,8 +100,10 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
             onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>
           <button type="button" className="library-button" disabled={busy || (!nativeReader && (!view.online || !!view.pendingReturn))}
             onClick={() => {setQuery(''); void execute({op:'refresh'});}}>Refresh files</button>
+          {!nativeReader && view.online && <button type="button" className="library-button" disabled={busy}
+            onClick={() => void execute({op:'fixturePartialRefresh'})}>Simulate partial refresh</button>}
         </form>
-        <SyncedFiles paths={view.paths} matches={view.matches} root="" disabled={busy}
+        <SyncedFiles paths={view.paths} folderPaths={view.folders ?? []} matches={view.matches} root="" disabled={busy}
           onOpen={path => void execute({op:'open',path})}/>
       </>;
   const pane = view?.file && <SyncedNotePane key={view.file.editor}

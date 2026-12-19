@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-18. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-19. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1869,3 +1869,7 @@ The Windows and Android development flows hand off a confirmed location to the s
 ### 2026-12-18 — Route gated cloud readers through the normal Library and note editor
 
 The desktop provider browser mounts in the Library sidebar and opens supported Markdown in the regular synced note pane. The Android cloud route uses the standard editor for both native and injected provider reads. The disposable Windows and Android jobs passed both provider choices from the Library, regular editing and offline reopening. The focused Rust, JNI, renderer and Help checks also passed. Existing-file writeback stays disabled. See the [provider evidence and limits](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md#library-and-regular-editor-qualification). No stable Help or catalogue availability changed.
+
+### 2026-12-19 — Preserve Drive and OneDrive folders in the offline Library
+
+The cloud reader commits authorized folder paths in the same SQLite snapshot as Markdown. Windows and Android show an explicit empty state inside a cached folder with no supported files. Partial refresh retains the last complete tree. Legacy caches still infer folders from their Markdown until refreshed. GitHub and local folder navigation keep their existing sources. The providers remain qualification-only, so bundled Help availability is unchanged.

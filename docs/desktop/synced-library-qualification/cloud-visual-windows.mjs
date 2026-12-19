@@ -186,6 +186,23 @@ async function enter(provider, prefix, offline = false) {
   await tap(button('Open library'),'Open library in the real sidebar');
   await eventually(() => evaluate('!!document.querySelector(".next-synced-sidebar details") && !document.querySelector("[role=dialog]")'),'Library mounted outside setup');
 }
+async function emptyFolders(prefix, simulateFailure) {
+  await tap(label('Open folder Journal'),'Browse the authorized parent folder');
+  for (const [folder, captureName] of [['Nested empty','empty'], ['Unsupported only','unsupported']]) {
+    await tap(label('Open folder '+folder),'Open '+folder);
+    await eventually(() => evaluate(`document.querySelector('[aria-label="Synced files"]')?.textContent.includes(${JSON.stringify('Journal/'+folder)}) && document.querySelector('[aria-label="Synced files"]')?.textContent.includes('No supported files in this folder.')`),folder+' empty state');
+    if (simulateFailure && captureName === 'empty') {
+      await tap(sidebarButton('Simulate partial refresh'),'Reject a partial provider listing');
+      await eventually(() => evaluate('document.querySelector(".next-synced-sidebar [role=alert]")?.textContent.includes("Could not refresh")'),'Partial refresh error');
+      await eventually(() => evaluate(`document.querySelector('[aria-label="Synced files"]')?.textContent.includes("Journal/Nested empty")`),'Cached current folder retained');
+    }
+    if (!simulateFailure) await capture(prefix+'-'+captureName);
+    await tap(sidebarButton('Parent folder'),'Return to Journal');
+    assert.equal(await evaluate(`!!(${label('Open folder Partial result')})`),false);
+  }
+  await tap(sidebarButton('Parent folder'),'Return to library root');
+}
+
 async function openNote() {
   await tap(label('Open folder Journal'),'Expand Journal in the Library sidebar');
   await tap(sidebarButton('From another tool.md'),'Open the nested file from the sidebar');
@@ -195,6 +212,7 @@ try {
     const initial = await launch();
     assert(initial.path);
     await enter(provider,prefix);
+    await emptyFolders(prefix,true);
     await openNote();
     await eventually(() => evaluate(`${editor}?.textContent.includes('An external tool wrote this Markdown file.')`),'Regular note editor loaded the external Markdown');
     await capture(prefix+'-editor');
@@ -208,6 +226,7 @@ try {
     await quit(false);
     await launch();
     await enter(provider,prefix,true);
+    await emptyFolders(prefix,false);
     await openNote();
     await eventually(() => evaluate(`${editor}?.textContent.includes(${JSON.stringify('Local hosted edit '+prefix)})`),'Exact workspace edit after full process restart');
     await eventually(() => evaluate('document.querySelector(".next-synced-workspace")?.textContent.includes("Saved locally · Sync unavailable")'),'Pending edit did not claim upload');
