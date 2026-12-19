@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -74,7 +75,7 @@ class CloudLibraryFixtureTest {
             for ((provider, prefix) in listOf("OneDrive" to "onedrive", "Google Drive" to "drive")) {
                 try {
                     launch().use {
-                        enter(provider)
+                        enterReadyCloudLibrary(provider)
                         clickCloudControl("Connect test account")
                         clickCloudControl("Approve test account")
                         clickCloudControl("Open library")
@@ -83,7 +84,7 @@ class CloudLibraryFixtureTest {
                         showCloudLabel("Offline. Saved files are available.")
                     }
                     launch().use {
-                        enter(provider)
+                        enterReadyCloudLibrary(provider)
                         clickCloudControl("Open saved library")
                         emptyFolders(prefix, false)
                     }
@@ -94,6 +95,19 @@ class CloudLibraryFixtureTest {
         } finally {
             prefs.themeMode = priorTheme
         }
+    }
+
+
+    private fun enterReadyCloudLibrary(provider: String) {
+        // The overflow can be used while the workspace opens. Its Synced Library
+        // item is only added once the local writable workspace is ready.
+        compose.waitUntil(25_000) {
+            runCatching { compose.onNodeWithContentDescription("New note").fetchSemanticsNode() }.isSuccess
+        }
+        compose.onNodeWithContentDescription("Library options").performClick()
+        compose.onNodeWithText("Synced Library").performClick()
+        clickCloudControl(provider)
+        clickCloudControl("Continue")
     }
 
     private fun emptyFolders(prefix: String, simulateFailure: Boolean) {
