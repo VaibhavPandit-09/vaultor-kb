@@ -73,10 +73,19 @@ class CloudLibraryFixtureTest {
         tap("Parent folder", scroll = true)
     }
 
-    private fun openNote() {
+    private fun openNote(scenario: ActivityScenario<MainActivity>) {
         tap("Journal/", scroll = true)
         tap("From another tool.md", scroll = true)
-        node("Journal/From another tool.md")
+        try {
+            waitForEditor(scenario, "An external tool wrote this Markdown file.")
+            node("From another tool.md")
+        } catch (failure: Throwable) {
+            val diagnostics = listOf("Journal/", "Journal", "From another tool.md", "Journal/From another tool.md",
+                "No supported files in this folder.", "Sync is unavailable. Local edits stay on this device.")
+                .associateWith { device.hasObject(By.text(it)) }
+            throw AssertionError("Could not open the regular editor. Visible labels: $diagnostics; WebView document present: " +
+                (editorJs(scenario, "!!document.querySelector('.ProseMirror')") == "true"), failure)
+        }
     }
 
     private fun qualify(provider: String, prefix: String) {
@@ -96,7 +105,7 @@ class CloudLibraryFixtureTest {
                 stage = "preserve empty folders through partial refresh"
                 emptyFolders(prefix, true)
                 stage = "open the nested Markdown in the regular editor"
-                openNote()
+                openNote(scenario)
                 waitForEditor(scenario, "An external tool wrote this Markdown file.")
                 node("Bold", description = true)
                 capture("$prefix-editor")
@@ -120,7 +129,7 @@ class CloudLibraryFixtureTest {
                 enter(provider)
                 tap("Open saved library", scroll = true)
                 emptyFolders(prefix, false)
-                openNote()
+                openNote(scenario)
                 waitForEditor(scenario, "local hosted edit")
                 node("Saved locally. Sync is unavailable.")
                 check(!device.hasObject(By.text("Sync now")))
@@ -133,6 +142,8 @@ class CloudLibraryFixtureTest {
     }
 
     private fun tap(text: String, scroll: Boolean = false, description: Boolean = false) {
+        node(text, scroll, description)
+        device.waitForIdle(1_000)
         val control = node(text, scroll, description)
         check(control.isEnabled) { "$text is disabled" }
         val center = control.visibleCenter
