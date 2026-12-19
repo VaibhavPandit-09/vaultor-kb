@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'b171513a02c2c0217a37fecbe99d08038b9faef1' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'a24a19b6db5c2a6d2949bead734d2ab7f96b0ea1' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -180,10 +180,10 @@ jobs:
           adb install android-next/app/build/outputs/apk/debug/app-debug.apk
           adb install -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           output="$RUNNER_TEMP/cloud-journey.txt"
-          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#openSaveAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
+          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#preserveAuthorizedEmptyFoldersAfterRestart com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (1 test)' "$output"
           mkdir -p "$RUNNER_TEMP/android-cloud-captures"
-          for name in onedrive-destination onedrive-editor onedrive-offline onedrive-empty onedrive-unsupported drive-destination drive-editor drive-offline drive-empty drive-unsupported; do
+          for name in onedrive-empty onedrive-unsupported drive-empty drive-unsupported; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name.png" > "$RUNNER_TEMP/android-cloud-captures/$name.png"
             python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name.png"
           done

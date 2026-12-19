@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,22 +56,71 @@ class CloudLibraryFixtureTest {
         tap("Continue", scroll = true)
     }
 
+    @Test
+    fun preserveAuthorizedEmptyFoldersAfterRestart() {
+        assumeTrue(BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE)
+        val prefs = VaultorPreferences(instrumentation.targetContext)
+        val priorTheme = prefs.themeMode
+        try {
+            prefs.themeMode = ThemeMode.OLED
+            for ((provider, prefix) in listOf("OneDrive" to "onedrive", "Google Drive" to "drive")) {
+                try {
+                    launch().use {
+                        enter(provider)
+                        clickAccessible("Connect test account")
+                        clickAccessible("Approve test account")
+                        clickAccessible("Open library")
+                        emptyFolders(prefix, true)
+                        clickAccessible("Work offline")
+                        node("Offline. Saved files are available.", scroll = true)
+                    }
+                    launch().use {
+                        enter(provider)
+                        clickAccessible("Open saved library")
+                        emptyFolders(prefix, false)
+                    }
+                } catch (failure: Throwable) {
+                    throw AssertionError("$provider cached folders could not be qualified", failure)
+                }
+            }
+        } finally {
+            prefs.themeMode = priorTheme
+        }
+    }
+
     private fun emptyFolders(prefix: String, simulateFailure: Boolean) {
-        tap("Journal/", scroll = true)
+        clickAccessible("Journal/")
+        node("Journal", scroll = true)
         for ((folder, captureName) in listOf("Nested empty" to "empty", "Unsupported only" to "unsupported")) {
-            tap("$folder/", scroll = true)
+            clickAccessible("$folder/")
             node("Journal/$folder", scroll = true)
             node("No supported files in this folder.", scroll = true)
             if (simulateFailure && captureName == "empty") {
-                tap("Simulate partial refresh", scroll = true)
+                clickAccessible("Simulate partial refresh")
                 node("Could not refresh the online library. Saved files and local edits are still available.", scroll = true)
                 node("Journal/Nested empty", scroll = true)
             }
             if (!simulateFailure) capture("$prefix-$captureName")
-            tap("Parent folder", scroll = true)
+            clickAccessible("Parent folder")
+            node("Journal", scroll = true)
             check(!device.hasObject(By.text("Partial result/")))
         }
-        tap("Parent folder", scroll = true)
+        clickAccessible("Parent folder")
+        node("Journal/", scroll = true)
+    }
+
+    private fun clickAccessible(label: String) {
+        node(label, scroll = true)
+        // Use the app's actual accessible action rather than coordinates from a
+        // LazyColumn that can still be scrolling after a prior search for text.
+        until("accessible click for $label") {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val target = root?.findAccessibilityNodeInfosByText(label)
+                ?.firstOrNull { it.text?.toString() == label && it.isVisibleToUser && it.isEnabled }
+            if (target == null) false
+            else if (target.isClickable) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            else target.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        }
     }
 
     private fun openNote(scenario: ActivityScenario<MainActivity>) {
@@ -102,8 +152,6 @@ class CloudLibraryFixtureTest {
                 node("Library destination", scroll = true)
                 capture("$prefix-destination")
                 tap("Open library", scroll = true)
-                stage = "preserve empty folders through partial refresh"
-                emptyFolders(prefix, true)
                 stage = "open the nested Markdown in the regular editor"
                 openNote(scenario)
                 waitForEditor(scenario, "An external tool wrote this Markdown file.")
@@ -128,7 +176,6 @@ class CloudLibraryFixtureTest {
                 stage = "reopen the Library and cached edit without sign-in"
                 enter(provider)
                 tap("Open saved library", scroll = true)
-                emptyFolders(prefix, false)
                 openNote(scenario)
                 waitForEditor(scenario, "local hosted edit")
                 node("Saved locally. Sync is unavailable.")
