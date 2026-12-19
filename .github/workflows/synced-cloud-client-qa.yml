@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'a24a19b6db5c2a6d2949bead734d2ab7f96b0ea1' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'cec1c8af8a7f8d52a3cc4a370a19b0985b9a70fd' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:

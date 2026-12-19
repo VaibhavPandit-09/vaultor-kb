@@ -5,7 +5,13 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,11 +26,13 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class CloudLibraryFixtureTest {
+    @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
 
@@ -67,16 +75,16 @@ class CloudLibraryFixtureTest {
                 try {
                     launch().use {
                         enter(provider)
-                        clickAccessible("Connect test account")
-                        clickAccessible("Approve test account")
-                        clickAccessible("Open library")
+                        clickCloudControl("Connect test account")
+                        clickCloudControl("Approve test account")
+                        clickCloudControl("Open library")
                         emptyFolders(prefix, true)
-                        clickAccessible("Work offline")
-                        node("Offline. Saved files are available.", scroll = true)
+                        clickCloudControl("Work offline")
+                        showCloudLabel("Offline. Saved files are available.")
                     }
                     launch().use {
                         enter(provider)
-                        clickAccessible("Open saved library")
+                        clickCloudControl("Open saved library")
                         emptyFolders(prefix, false)
                     }
                 } catch (failure: Throwable) {
@@ -89,37 +97,36 @@ class CloudLibraryFixtureTest {
     }
 
     private fun emptyFolders(prefix: String, simulateFailure: Boolean) {
-        clickAccessible("Journal/")
-        node("Journal", scroll = true)
+        clickCloudControl("Journal/")
+        showCloudLabel("Journal")
         for ((folder, captureName) in listOf("Nested empty" to "empty", "Unsupported only" to "unsupported")) {
-            clickAccessible("$folder/")
-            node("Journal/$folder", scroll = true)
-            node("No supported files in this folder.", scroll = true)
+            clickCloudControl("$folder/")
+            showCloudLabel("Journal/$folder")
+            showCloudLabel("No supported files in this folder.")
             if (simulateFailure && captureName == "empty") {
-                clickAccessible("Simulate partial refresh")
-                node("Could not refresh the online library. Saved files and local edits are still available.", scroll = true)
-                node("Journal/Nested empty", scroll = true)
+                clickCloudControl("Simulate partial refresh")
+                showCloudLabel("Could not refresh the online library. Saved files and local edits are still available.")
+                showCloudLabel("Journal/Nested empty")
             }
             if (!simulateFailure) capture("$prefix-$captureName")
-            clickAccessible("Parent folder")
-            node("Journal", scroll = true)
-            check(!device.hasObject(By.text("Partial result/")))
+            clickCloudControl("Parent folder")
+            showCloudLabel("Journal")
+            check(compose.onAllNodesWithText("Partial result/").fetchSemanticsNodes().isEmpty())
         }
-        clickAccessible("Parent folder")
-        node("Journal/", scroll = true)
+        clickCloudControl("Parent folder")
+        showCloudLabel("Journal/")
     }
 
-    private fun clickAccessible(label: String) {
-        node(label, scroll = true)
-        // Use the app's actual accessible action rather than coordinates from a
-        // LazyColumn that can still be scrolling after a prior search for text.
-        until("accessible click for $label") {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
-            val target = root?.findAccessibilityNodeInfosByText(label)
-                ?.firstOrNull { it.text?.toString() == label && it.isVisibleToUser && it.isEnabled }
-            if (target == null) false
-            else if (target.isClickable) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            else target.parent?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    private fun clickCloudControl(label: String) {
+        showCloudLabel(label)
+        compose.onNodeWithText(label).performClick()
+    }
+
+    private fun showCloudLabel(label: String) {
+        compose.waitUntil(20_000) {
+            runCatching {
+                compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(label))
+            }.isSuccess
         }
     }
 
