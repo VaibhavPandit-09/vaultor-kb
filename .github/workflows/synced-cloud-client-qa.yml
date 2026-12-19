@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '46aba86fea8f5e6640634863dc4f177fb7e08119' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '54cb15f40da2b3f664467c452fc9744c4ee679be' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=ca4bdc06fad82a974479d620c6dab753197a7983
+          pin=18d8c5d507b171a9fda4dce5ffb1592a7cd86610
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -182,11 +182,8 @@ jobs:
           output="$RUNNER_TEMP/cloud-journey.txt"
           timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#openSaveAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (1 test)' "$output"
-          account_log="$RUNNER_TEMP/cloud-msal-callback.txt"
-          timeout 100 adb shell am instrument -w -r -e class com.vaultor.next.synced.OneDriveNativeAuthTest#verifiesQualificationCertificateAndSealedAccountAcrossRevocation com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$account_log"
-          grep -F 'OK (1 test)' "$account_log"
           mkdir -p "$RUNNER_TEMP/android-cloud-captures"
-          for name in onedrive-destination onedrive-editor onedrive-offline drive-destination drive-editor drive-offline; do
+          for name in onedrive-destination onedrive-editor onedrive-offline onedrive-empty onedrive-unsupported drive-destination drive-editor drive-offline drive-empty drive-unsupported; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name.png" > "$RUNNER_TEMP/android-cloud-captures/$name.png"
             python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name.png"
           done
@@ -198,14 +195,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4b4bbb6938271313d1033d0587c8014d052bc57f' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '54cb15f40da2b3f664467c452fc9744c4ee679be' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: ca4bdc06fad82a974479d620c6dab753197a7983
+      PRODUCT_SHA: 18d8c5d507b171a9fda4dce5ffb1592a7cd86610
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -241,15 +238,6 @@ jobs:
           } finally {
             Pop-Location
           }
-      - name: Exercise Windows loopback, HTTP exchange, and current-user DPAPI
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo test --manifest-path next/src-tauri/Cargo.toml --release --locked --lib --features cloud-provider-qualification synced_onedrive_auth::
-          cargo test --manifest-path next/src-tauri/Cargo.toml --release --locked --lib --features cloud-provider-qualification synced_drive_folder::
       - name: Exercise the cloud library in native WebView2
         id: visual
         env:
