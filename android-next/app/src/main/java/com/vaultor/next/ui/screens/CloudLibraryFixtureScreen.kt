@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -339,7 +340,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                         }
                     } else Modifier
                     TextButton(onClick = { run("open") { put("path", path) } }, enabled = !busy,
-                        modifier = probe.testTag("cloud-file-row")) {
+                        modifier = probe.heightIn(min = 48.dp).testTag("cloud-file-row")) {
                         Text(if (matches == null) path.substringAfterLast('/') else path)
                     }
                 }
