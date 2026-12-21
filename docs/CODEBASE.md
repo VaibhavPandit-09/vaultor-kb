@@ -1881,3 +1881,5 @@ The gated Drive and OneDrive readers reconnect from the current Library location
 The disposable reconnect walkthrough can inject session expiry independently of provider access. Its Android diagnostics distinguish pointer delivery, the file-open handler and the native result. The capture path uses synthetic note data only. Stable Help availability is unchanged.
 
 The Windows open location shows its name once in the sidebar, uses an identifiable search field and hides the clear action until a query or filtered result exists. An expired-session error sits beside the primary reconnect action.
+
+Windows native WebView2 qualification and Light/OLED screenshot review passed for the reconnect UI. Android pointer dispatch and native file/document response were verified, while Maven Central throttled the synchronized emulator build before APK compilation. See the [cloud qualification ledger](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md#reconnect-from-the-open-library).
