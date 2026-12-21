@@ -38,7 +38,7 @@ class CloudLibraryFixtureTest {
     private val device = UiDevice.getInstance(instrumentation)
 
     @Test
-    fun openSaveAndRestoreExternalMarkdown() {
+    fun reconnectAndRestoreExternalMarkdown() {
         assumeTrue(BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE)
         val prefs = VaultorPreferences(instrumentation.targetContext)
         val priorTheme = prefs.themeMode
@@ -56,13 +56,6 @@ class CloudLibraryFixtureTest {
         val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
             .putExtra("vaultor.cloud.qualification", true)
         return ActivityScenario.launch(intent)
-    }
-
-    private fun enter(provider: String) {
-        tap("Library options", description = true)
-        tap("Synced Library")
-        tap(provider, scroll = true)
-        tap("Continue", scroll = true)
     }
 
     @Test
@@ -144,37 +137,23 @@ class CloudLibraryFixtureTest {
         }
     }
 
-    private fun openNote(scenario: ActivityScenario<MainActivity>) {
-        tap("Journal/", scroll = true)
-        tap("From another tool.md", scroll = true)
-        try {
-            waitForEditor(scenario, "An external tool wrote this Markdown file.")
-            node("From another tool.md")
-        } catch (failure: Throwable) {
-            val diagnostics = listOf("Journal/", "Journal", "From another tool.md", "Journal/From another tool.md",
-                "No supported files in this folder.", "Sync is unavailable. Local edits stay on this device.")
-                .associateWith { device.hasObject(By.text(it)) }
-            throw AssertionError("Could not open the regular editor. Visible labels: $diagnostics; WebView document present: " +
-                (editorJs(scenario, "!!document.querySelector('.ProseMirror')") == "true"), failure)
-        }
-    }
-
     private fun qualify(provider: String, prefix: String) {
         var stage = "open the normal Library options"
         try {
             launch().use { scenario ->
-                enter(provider)
+                enterReadyCloudLibrary(provider)
                 stage = "cancel and return to the same destination chooser"
-                tap("Connect test account", scroll = true)
-                tap("Cancel test sign-in", scroll = true)
-                node("Sign-in cancelled.", scroll = true)
-                tap("Connect test account", scroll = true)
-                tap("Approve test account", scroll = true)
-                node("Library destination", scroll = true)
+                clickCloudControl("Connect test account")
+                clickCloudControl("Cancel test sign-in")
+                showCloudLabel("Sign-in cancelled.")
+                clickCloudControl("Connect test account")
+                clickCloudControl("Approve test account")
+                showCloudLabel("Library destination")
                 capture("$prefix-destination")
-                tap("Open library", scroll = true)
+                clickCloudControl("Open library")
                 stage = "open the nested Markdown in the regular editor"
-                openNote(scenario)
+                clickCloudControl("Journal/")
+                clickCloudControl("From another tool.md")
                 waitForEditor(scenario, "An external tool wrote this Markdown file.")
                 node("Bold", description = true)
                 capture("$prefix-editor")
@@ -190,20 +169,36 @@ class CloudLibraryFixtureTest {
                 node("Saved locally. Sync is unavailable.")
                 check(!device.hasObject(By.text("Sync now")))
                 tap("Back", description = true)
-                tap("Work offline", scroll = true)
-                node("Offline. Saved files are available.", scroll = true)
+                clickCloudControl("Work offline")
+                showCloudLabel("Offline. Saved files are available.")
             }
             launch().use { scenario ->
                 stage = "reopen the Library and cached edit without sign-in"
-                enter(provider)
-                tap("Open saved library", scroll = true)
-                openNote(scenario)
+                enterReadyCloudLibrary(provider)
+                clickCloudControl("Open saved library")
+                clickCloudControl("Journal/")
+                stage = "remain in Journal after cancelling or returning with another account"
+                clickCloudControl("Reconnect account")
+                clickCloudControl("Cancel test sign-in")
+                showCloudLabel("Sign-in cancelled.")
+                showCloudLabel("From another tool.md")
+                clickCloudControl("Reconnect account")
+                clickCloudControl("Return with a different account")
+                showCloudLabel("This is a different account. Connect the original account to refresh this library.")
+                showCloudLabel("From another tool.md")
+                stage = "reconnect original account to same folder and reopen the pending edit"
+                clickCloudControl("Reconnect account")
+                clickCloudControl("Approve test account")
+                showCloudLabel("Test account connected")
+                check(compose.onAllNodesWithText("Files refreshed.").fetchSemanticsNodes().isEmpty())
+                capture("$prefix-reconnected")
+                clickCloudControl("From another tool.md")
                 waitForEditor(scenario, "local hosted edit")
                 node("Saved locally. Sync is unavailable.")
                 check(!device.hasObject(By.text("Sync now")))
                 capture("$prefix-offline")
             }
-            println("$provider: regular editor opened from Library, saved locally and reopened offline")
+            println("$provider: original folder retained on cancel, wrong account and reconnect; pending edit reopened in the regular editor")
         } catch (failure: Throwable) {
             throw AssertionError("$provider qualification stage: $stage", failure)
         }

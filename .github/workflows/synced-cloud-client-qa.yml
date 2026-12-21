@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '23e2293dae89248e3fa734384c971a1308745437' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'c9ea208e70d57b718aeee4ca37093aa12c74ccdc' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=18d8c5d507b171a9fda4dce5ffb1592a7cd86610
+          pin=a8cf1d02bd4ec1fa822785ac162bb7ed15babfcc
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -180,10 +180,10 @@ jobs:
           adb install android-next/app/build/outputs/apk/debug/app-debug.apk
           adb install -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           output="$RUNNER_TEMP/cloud-journey.txt"
-          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#preserveAuthorizedEmptyFoldersAfterRestart com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
+          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#reconnectAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
           grep -F 'OK (1 test)' "$output"
           mkdir -p "$RUNNER_TEMP/android-cloud-captures"
-          for name in onedrive-empty onedrive-unsupported drive-empty drive-unsupported; do
+          for name in onedrive-reconnected onedrive-offline drive-reconnected drive-offline; do
             timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name.png" > "$RUNNER_TEMP/android-cloud-captures/$name.png"
             python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name.png"
           done
@@ -195,14 +195,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '54cb15f40da2b3f664467c452fc9744c4ee679be' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'c9ea208e70d57b718aeee4ca37093aa12c74ccdc' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: 18d8c5d507b171a9fda4dce5ffb1592a7cd86610
+      PRODUCT_SHA: a8cf1d02bd4ec1fa822785ac162bb7ed15babfcc
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -221,7 +221,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected a disposable unsigned hosted build' }
           git merge-base --is-ancestor $env:PRODUCT_SHA HEAD
-          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs'
+          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt'
           npm.cmd ci --prefix frontend
           npm.cmd exec --prefix frontend vitest -- run src/next/GoogleDriveSetup.test.tsx --root frontend
           npm.cmd ci --prefix next

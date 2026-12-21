@@ -186,23 +186,25 @@ async function enter(provider, prefix, offline = false) {
   await tap(button('Open library'),'Open library in the real sidebar');
   await eventually(() => evaluate('!!document.querySelector(".next-synced-sidebar details") && !document.querySelector("[role=dialog]")'),'Library mounted outside setup');
 }
-async function emptyFolders(prefix, simulateFailure) {
-  await tap(label('Open folder Journal'),'Browse the authorized parent folder');
-  for (const [folder, captureName] of [['Nested empty','empty'], ['Unsupported only','unsupported']]) {
-    await tap(label('Open folder '+folder),'Open '+folder);
-    await eventually(() => evaluate(`document.querySelector('[aria-label="Synced files"]')?.textContent.includes(${JSON.stringify('Journal/'+folder)}) && document.querySelector('[aria-label="Synced files"]')?.textContent.includes('No supported files in this folder.')`),folder+' empty state');
-    if (simulateFailure && captureName === 'empty') {
-      await tap(sidebarButton('Simulate partial refresh'),'Reject a partial provider listing');
-      await eventually(() => evaluate('document.querySelector(".next-synced-sidebar [role=alert]")?.textContent.includes("Could not refresh")'),'Partial refresh error');
-      await eventually(() => evaluate(`document.querySelector('[aria-label="Synced files"]')?.textContent.includes("Journal/Nested empty")`),'Cached current folder retained');
-    }
-    if (!simulateFailure) await capture(prefix+'-'+captureName);
-    await tap(sidebarButton('Parent folder'),'Return to Journal');
-    assert.equal(await evaluate(`!!(${label('Open folder Partial result')})`),false);
-  }
-  await tap(sidebarButton('Parent folder'),'Return to library root');
+async function reconnectInJournal(prefix) {
+  const journal = () => eventually(() => evaluate(`!!(${sidebarButton('From another tool.md')})`),'Original nested location retained');
+  const status = text => eventually(() => evaluate(`document.querySelector(".next-synced-sidebar")?.textContent.includes(${JSON.stringify(text)})`),text);
+  await tap(label('Open folder Journal'),'Browse cached Journal before reconnect');
+  await tap(sidebarButton('Reconnect account'),'Reconnect from inside the Library');
+  await tap(sidebarButton('Cancel test sign-in'),'Cancel without leaving Journal');
+  await status('Sign-in cancelled.');
+  await journal();
+  await tap(sidebarButton('Reconnect account'),'Restart account approval');
+  await tap(sidebarButton('Return with a different account'),'Reject a different account');
+  await status('This is a different account.');
+  await journal();
+  await tap(sidebarButton('Reconnect account'),'Reconnect the original account');
+  await tap(sidebarButton('Approve test account'),'Approve original account');
+  await status('Test account connected');
+  await journal();
+  assert.equal(await evaluate("document.querySelector('.next-synced-sidebar').textContent.includes('Files refreshed.')"),false);
+  await capture(prefix+'-reconnected');
 }
-
 async function openNote() {
   await tap(label('Open folder Journal'),'Expand Journal in the Library sidebar');
   await tap(sidebarButton('From another tool.md'),'Open the nested file from the sidebar');
@@ -212,7 +214,6 @@ try {
     const initial = await launch();
     assert(initial.path);
     await enter(provider,prefix);
-    await emptyFolders(prefix,true);
     await openNote();
     await eventually(() => evaluate(`${editor}?.textContent.includes('An external tool wrote this Markdown file.')`),'Regular note editor loaded the external Markdown');
     await capture(prefix+'-editor');
@@ -226,13 +227,13 @@ try {
     await quit(false);
     await launch();
     await enter(provider,prefix,true);
-    await emptyFolders(prefix,false);
-    await openNote();
+    await reconnectInJournal(prefix);
+    await tap(sidebarButton('From another tool.md'),'Reopen the local draft from the same folder');
     await eventually(() => evaluate(`${editor}?.textContent.includes(${JSON.stringify('Local hosted edit '+prefix)})`),'Exact workspace edit after full process restart');
     await eventually(() => evaluate('document.querySelector(".next-synced-workspace")?.textContent.includes("Saved locally · Sync unavailable")'),'Pending edit did not claim upload');
     await capture(prefix+'-offline');
     await quit(false);
-    console.log(JSON.stringify({sourceCommit,provider,normalSidebar:true,regularEditor:true,offlineSaveRestored:true,providerUpload:false}));
+    console.log(JSON.stringify({sourceCommit,provider,normalSidebar:true,regularEditor:true,reconnectCancelAndWrongAccount:true,originalFolderReconnected:true,offlineSaveRestored:true,providerUpload:false}));
   }
   assert(!credentialInLogs);
 } finally {
