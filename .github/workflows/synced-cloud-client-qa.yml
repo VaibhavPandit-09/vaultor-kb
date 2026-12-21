@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd8fffc43102559ef98a4a0bb10dc549557e1aeb7' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'b4a717e1fd9838388bdec37220f023e9548f83ae' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=85d1656d9047b61846342365903b5e324f2d2ea6
+          pin=31d79781ecd46bdb27380d44facd9a248f5db010
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

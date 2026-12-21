@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -165,7 +166,7 @@ class CloudLibraryFixtureTest {
                 stage = "save in the regular editor"
                 check(editorJs(scenario, "document.execCommand('insertText', false, ' local hosted edit ')") == "true")
                 waitForEditor(scenario, "local hosted edit")
-                node("Saved locally. Sync is unavailable.")
+                waitForLocalSave()
                 check(!device.hasObject(By.text("Sync now")))
                 tap("Back", description = true)
                 clickCloudControl("Work offline")
@@ -200,7 +201,7 @@ class CloudLibraryFixtureTest {
                 check(compose.onAllNodesWithText("Files refreshed.").fetchSemanticsNodes().isEmpty())
                 capture("$prefix-reconnected")
                 openEditorWithPointer(scenario, "local hosted edit", "$prefix-return-open")
-                node("Saved locally. Sync is unavailable.")
+                waitForLocalSave()
                 check(!device.hasObject(By.text("Sync now")))
                 capture("$prefix-offline")
             }
@@ -221,7 +222,11 @@ class CloudLibraryFixtureTest {
             capture("$label-target")
             check(visible.contains(center.x, center.y) && accessibility.isEnabled)
             check(device.click(center.x, center.y)) { "Could not send input to file row" }
-            node("Bold", description = true)
+            // The Compose rule owns the frame clock. A native pointer tap may complete
+            // the JNI request before the rule has advanced the screen swap.
+            compose.waitUntil(12_000) {
+                compose.onAllNodesWithContentDescription("Bold").fetchSemanticsNodes().isNotEmpty()
+            }
             waitForEditor(scenario, expected)
             println("Regular Markdown editor opened from its file row")
         } catch (failure: Throwable) {
@@ -261,8 +266,13 @@ class CloudLibraryFixtureTest {
         error("Timed out looking for $text")
     }
 
+    private fun waitForLocalSave() = compose.waitUntil(12_000) {
+        compose.onAllNodesWithText("Saved locally. Sync is unavailable.").fetchSemanticsNodes().isNotEmpty()
+    }
+
     private fun waitForEditor(scenario: ActivityScenario<MainActivity>, expected: String) =
         until("editor text") {
+            compose.waitForIdle()
             editorJs(scenario, "document.querySelector('.ProseMirror')?.textContent")?.contains(expected) == true
         }
 
