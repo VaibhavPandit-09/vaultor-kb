@@ -155,7 +155,8 @@ it.each(['Google Drive', 'OneDrive'])('reconnects %s inside the open Library and
     operations.push(op);
     if (op === 'refresh' && !reconnected) throw 'Reconnect to refresh files. Saved files and local edits are still available.';
     return {
-      location: 'Projects', opened: op !== 'status', hasSavedFiles: true, paths: [path], file: op === 'open' ? {
+      location: 'Projects', opened: op !== 'status', hasSavedFiles: true, paths: ['Nested/Another.md', path],
+      folders: ['Nested', 'Nested/Empty'], file: op === 'open' ? {
         editor: 'local', path, markdown: 'Pending content', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Pending content' }] }] },
         editable: true, pending: true, protected: true,
       } : null,
@@ -176,6 +177,12 @@ it.each(['Google Drive', 'OneDrive'])('reconnects %s inside the open Library and
     fireEvent.click(await screen.findByRole('button', { name: 'Open folder Nested' }));
     expect(screen.getAllByText('Projects')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Local edit.md' }));
+    await screen.findByText(/Saved locally · Sync unavailable/);
+    fireEvent.click(screen.getByRole('button', { name: 'Close synced note' }));
+    const currentNote = await screen.findByRole('button', { name: 'Local edit.md' });
+    expect(currentNote.getAttribute('aria-current')).toBe('true');
+    await waitFor(() => expect(document.activeElement).toBe(currentNote));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh files' }));
     await screen.findByRole('alert');
     expect(screen.getByRole('button', { name: 'Reconnect account' }).classList.contains('library-button-primary')).toBe(true);
@@ -183,8 +190,15 @@ it.each(['Google Drive', 'OneDrive'])('reconnects %s inside the open Library and
       fireEvent.click(screen.getByRole('button', { name: 'Reconnect account' }));
       if (isDrive) fireEvent.click(screen.getByRole('button', { name: 'Agree and reconnect' }));
       await screen.findByText(attempt === 0 ? 'Sign-in cancelled.' : /Account reconnected/);
-      expect(screen.getByRole('button', { name: 'Local edit.md' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Local edit.md' })).toBe(currentNote);
+      if (attempt === 0) {
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getAllByRole('button', { name: 'Reconnect account' })).toHaveLength(1);
+      }
     }
+    const files = screen.getByRole('region', { name: 'Synced files' });
+    expect(files.querySelector('.next-sync-file-list button')).toBe(currentNote);
+    expect(document.activeElement).toBe(currentNote);
     expect(operations.slice(-3)).toEqual(['refresh', 'reconnect', 'reconnect']);
     fireEvent.click(screen.getByRole('button', { name: 'Local edit.md' }));
     await screen.findByText(/Saved locally · Sync unavailable/);

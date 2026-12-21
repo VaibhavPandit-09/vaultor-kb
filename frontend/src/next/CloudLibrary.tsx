@@ -49,6 +49,11 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
   const [connecting, setConnecting] = useState(false);
   const [confirmReconnect, setConfirmReconnect] = useState(false);
   const [connectionMessage, setConnectionMessage] = useState('');
+  const [reconnectRequired, setReconnectRequired] = useState(false);
+  const [lastPath, setLastPath] = useState<string>();
+  const [returnFocus, setReturnFocus] = useState<'files' | 'reconnect'>();
+  const sidebarLocation = useRef<HTMLDetailsElement>(null);
+  const inSidebar = Boolean(mounts?.sidebar && mounts.editor);
   const running = useRef(false);
   const initialRequest = useRef(request);
   const dirty = Boolean(view?.file && document);
@@ -62,9 +67,14 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
     try {
       const next = await request(action);
       setView(next);
+      if (action.op === 'open' && next.file) setLastPath(next.file.path);
+      if (action.op === 'closeFile' && !next.file && inSidebar) setReturnFocus('files');
+      if (action.op === 'fixtureReturn' && inSidebar) setReturnFocus(next.online ? 'files' : 'reconnect');
       setDocument(undefined);
     } catch (failure) {
-      setError(typeof failure === 'string' ? failure : 'Synced Library could not complete this step.');
+      const nextError = typeof failure === 'string' ? failure : 'Synced Library could not complete this step.';
+      if (nativeReader && nextError.startsWith('Reconnect')) setReconnectRequired(true);
+      setError(nextError);
     } finally {
       running.current = false;
       setBusy(false);
@@ -95,6 +105,19 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
     return () => onBlockingChange(false);
   }, [dirty, busy, onBlockingChange]);
 
+  useEffect(() => {
+    if (!returnFocus || busy || view?.file) return;
+    const sidebar = sidebarLocation.current;
+    if (sidebar && (window.document.activeElement === window.document.body || sidebar.contains(window.document.activeElement))) {
+      const target = returnFocus === 'reconnect'
+        ? sidebar.querySelector<HTMLButtonElement>('button[data-cloud-reconnect]')
+        : sidebar.querySelector<HTMLButtonElement>('.next-sync-file-list button[aria-current="true"]')
+          ?? sidebar.querySelector<HTMLButtonElement>('.next-sync-file-list button');
+      (target ?? sidebar.querySelector('summary'))?.focus();
+    }
+    setReturnFocus(undefined);
+  }, [returnFocus, busy, view?.file]);
+
   async function reconnectAccount() {
     if (!reconnect || running.current) return;
     if (reconnectDisclosure && !confirmReconnect) {
@@ -106,11 +129,15 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
     setBusy(true);
     setConnecting(true);
     setConnectionMessage('');
+    setError('');
     try {
       const result = await reconnect();
-      if (result.connected) setError('');
-      setConnectionMessage(result.message);
+      setReconnectRequired(!result.connected);
+      if (inSidebar) setReturnFocus(result.connected ? 'files' : 'reconnect');
+      setConnectionMessage(result.connected ? 'Account reconnected.' : result.message);
     } catch (failure) {
+      setReconnectRequired(true);
+      if (inSidebar) setReturnFocus('reconnect');
       setConnectionMessage(typeof failure === 'string' ? failure : 'Could not reconnect. Saved files and edits are still available.');
     } finally {
       running.current = false;
@@ -123,7 +150,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
     if (view?.pendingReturn) void execute({op: 'fixtureReturn', state: view.pendingReturn, outcome});
   };
 
-  const browser = view?.opened && !view.file && <>
+  const browser = view?.opened && <div hidden={Boolean(view.file)}>
         <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions"
           onSubmit={event => {event.preventDefault(); void execute({op:'search',query});}}>
           <input aria-label="Search files offline" placeholder="Search files offline" type="search" value={query} disabled={busy} onChange={event => setQuery(event.target.value)}/>
@@ -132,12 +159,16 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
             onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>}
           <button type="button" className="library-button" disabled={busy || (!nativeReader && (!view.online || !!view.pendingReturn))}
             onClick={() => {setQuery(''); void execute({op:'refresh'});}}>Refresh files</button>
-          {!nativeReader && view.online && <button type="button" className="library-button" disabled={busy}
-            onClick={() => void execute({op:'fixturePartialRefresh'})}>Simulate partial refresh</button>}
         </form>
         <SyncedFiles paths={view.paths} folderPaths={view.folders ?? []} matches={view.matches} root="" disabled={busy}
-          onOpen={path => void execute({op:'open',path})}/>
-      </>;
+          filesFirst={inSidebar} openPath={lastPath} onOpen={path => void execute({op:'open',path})}/>
+        {!nativeReader && view.online && <div className="next-sync-fixture-actions">
+          <button type="button" className="library-button" disabled={busy}
+            onClick={() => void execute({op:'workOffline'})}>Work offline</button>
+          <button type="button" className="library-button" disabled={busy}
+            onClick={() => void execute({op:'fixturePartialRefresh'})}>Simulate partial refresh</button>
+        </div>}
+      </div>;
   const pane = view?.file && <SyncedNotePane key={view.file.editor}
         id={view.file.editor} path={view.file.path} markdown={view.file.markdown}
         content={view.file.content} readOnlyReason={view.file.readOnlyReason}
@@ -158,7 +189,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
         {connectionMessage && <p role="status">{connectionMessage}</p>}
         {reconnect && view.opened && <>
           {confirmReconnect && <p id="cloud-reconnect-disclosure">{reconnectDisclosure}</p>}
-          <button type="button" className={confirmReconnect || error.startsWith('Reconnect') ? "library-button library-button-primary" : "library-button"} disabled={busy}
+          <button type="button" data-cloud-reconnect className={confirmReconnect || reconnectRequired ? "library-button library-button-primary" : "library-button"} disabled={busy}
             aria-describedby={confirmReconnect ? 'cloud-reconnect-disclosure' : undefined}
             onClick={() => void reconnectAccount()}>{confirmReconnect ? 'Agree and reconnect' : 'Reconnect account'}</button>
           {(confirmReconnect || (connecting && cancelReconnect)) && <button type="button" className="library-button"
@@ -181,11 +212,9 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
           {(!view.opened || !mounts?.sidebar) && <p>{view.location}</p>}
           {!view.opened && <button type="button" className="library-button library-button-primary" disabled={busy}
             onClick={() => void execute({op: 'openLibrary'})}>Open library</button>}
-          {view.opened && <button type="button" className="library-button" disabled={busy}
-            onClick={() => void execute({op: 'workOffline'})}>Work offline</button>}
         </> : <>
           {view.hasSavedFiles && !view.connectionNotice && <p role="status">Offline. Saved files are available.</p>}
-          <button type="button" className="library-button library-button-primary" disabled={busy}
+          <button type="button" data-cloud-reconnect className="library-button library-button-primary" disabled={busy}
             onClick={() => void execute({op: 'beginFixtureSignIn'})}>{view.hasSavedFiles ? 'Reconnect account' : 'Connect test account'}</button>
           {!view.opened && view.hasSavedFiles && <button type="button" className="library-button" disabled={busy}
             onClick={() => void execute({op: 'openLibrary'})}>Open saved library</button>}
@@ -198,11 +227,13 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
   const feedback = <>{busy && <p role="status">Working…</p>}
     {error && !view?.file && (!nativeReader || !view) && <p role="alert">{error}</p>}</>;
   if (view?.opened && mounts?.sidebar && mounts.editor) {
+    const showRecoveryFirst = nativeReader ? reconnectRequired || confirmReconnect || connecting : !view.online || Boolean(view.pendingReturn);
     return <>
-      {createPortal(<details open className="next-synced-location">
+      {createPortal(<details open ref={sidebarLocation} className="next-synced-location">
         <summary>{view.location}</summary>
-        {connection}
+        {showRecoveryFirst && connection}
         {browser}
+        {!showRecoveryFirst && connection}
         {feedback}
         <button type="button" className="library-button" disabled={busy || dirty} onClick={close}>Close synced library</button>
       </details>, mounts.sidebar)}
