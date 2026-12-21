@@ -152,10 +152,8 @@ class CloudLibraryFixtureTest {
                 capture("$prefix-destination")
                 clickCloudControl("Open library")
                 stage = "open the nested Markdown in the regular editor"
-                clickCloudControl("Journal/")
-                clickCloudControl("From another tool.md")
-                waitForEditor(scenario, "An external tool wrote this Markdown file.")
-                node("Bold", description = true)
+                tap("Journal/", scroll = true)
+                openEditorWithPointer(scenario, "An external tool wrote this Markdown file.")
                 capture("$prefix-editor")
                 scenario.onActivity { activity ->
                     val editor = requireNotNull(findEditor(activity.window.decorView))
@@ -192,8 +190,7 @@ class CloudLibraryFixtureTest {
                 showCloudLabel("Test account connected")
                 check(compose.onAllNodesWithText("Files refreshed.").fetchSemanticsNodes().isEmpty())
                 capture("$prefix-reconnected")
-                clickCloudControl("From another tool.md")
-                waitForEditor(scenario, "local hosted edit")
+                openEditorWithPointer(scenario, "local hosted edit")
                 node("Saved locally. Sync is unavailable.")
                 check(!device.hasObject(By.text("Sync now")))
                 capture("$prefix-offline")
@@ -201,6 +198,22 @@ class CloudLibraryFixtureTest {
             println("$provider: original folder retained on cancel, wrong account and reconnect; pending edit reopened in the regular editor")
         } catch (failure: Throwable) {
             throw AssertionError("$provider qualification stage: $stage", failure)
+        }
+    }
+
+    private fun openEditorWithPointer(scenario: ActivityScenario<MainActivity>, expected: String) {
+        try {
+            showCloudLabel("From another tool.md")
+            tap("From another tool.md")
+            node("Bold", description = true)
+            waitForEditor(scenario, expected)
+            println("Regular Markdown editor opened from its file row")
+        } catch (failure: Throwable) {
+            val displayed = listOf("Journal/", "Journal", "From another tool.md", "Journal/From another tool.md",
+                "Synced Library", "Working…", "Wait for the current library operation.",
+                "The file is unavailable offline.", "Unable to open file.").filter { device.hasObject(By.text(it)) }
+            val editor = runCatching { editorJs(scenario, "!!document.querySelector('.ProseMirror')") }.getOrNull()
+            throw AssertionError("Pointer open did not reach the regular editor. Visible labels: $displayed, editor document: $editor", failure)
         }
     }
 
