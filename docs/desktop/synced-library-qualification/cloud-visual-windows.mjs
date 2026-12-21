@@ -332,15 +332,23 @@ async function nativeReaderJourney() {
     await tap(note,'Reach the note at 125% sidebar content zoom');
     await eventually(() => evaluate(`${editor}?.textContent.includes('Windows native-reader local edit')`),'Exact edit at larger text');
     await tap(label('Close synced note'),'Return to the enlarged sidebar');
-    const enlarged = await evaluate(`(()=> {
+    const enlargedState = () => evaluate(`(()=> {
       const button=${note}, region=document.querySelector('.next-synced-sidebar');
       return {horizontalOverflow:region.scrollWidth-region.clientWidth,focus:document.activeElement===button,
+        editorClosed:!document.querySelector('.next-synced-workspace .next-synced-note'),
+        activeTag:document.activeElement?.tagName,
         zoom:getComputedStyle(document.querySelector('.next-synced-location')).zoom};
     })()`);
+    try {
+      await eventually(async () => {const state=await enlargedState(); return state.editorClosed && state.focus;},
+        'Larger text editor closes and restores note focus');
+    } finally {
+      console.log(JSON.stringify({enlarged:await enlargedState()}));
+      await capture('windows-native-large-text');
+    }
+    const enlarged = await enlargedState();
     assert.equal(enlarged.zoom,'1.25');
     assert(enlarged.horizontalOverflow<=1,'Enlarged sidebar requires horizontal scrolling');
-    assert(enlarged.focus,'The enlarged note lost keyboard focus');
-    await capture('windows-native-large-text');
   }
   await quit(false);
 }

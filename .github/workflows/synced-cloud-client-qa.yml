@@ -214,7 +214,7 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '5f099d78253b61a583bf336d721d14f318e9862a' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '7efc594957f0cbb70f01e3ebf7c3e43b64db3ac6' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
