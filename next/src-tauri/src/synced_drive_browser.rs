@@ -58,10 +58,21 @@ impl<T: DriveGet> Browser<T> {
         Ok(Self::Library { session: Session::offline(database, workspace, location), saved: None })
     }
 
+    /// Verify the original account and immutable folder before replacing the native reader.
+    /// Reauthorization only changes the credential. Refresh remains a separate user action.
+    pub fn reconnect(&mut self, wire: T, grant: FullDriveGrant) -> Result<(), &'static str> {
+        let Self::Library { session, .. } = self else { return Err("Open the saved library first.") };
+        let location = session.location();
+        let reader = DriveFolder::open(wire, grant, &location.folder_id, Some(&location.account_id))
+            .map_err(|_| "Could not verify the original account and folder. Saved files and edits are still available.")?;
+        let verified = reader.root().clone();
+        session.reconnect(&verified, reader)
+    }
+
     pub fn library(&mut self, request: Request) -> Result<View, &'static str> {
         let Self::Library { session, saved } = self else { return Err("Choose a folder before opening the library.") };
         let opening = matches!(&request, Request::OpenLibrary);
-        let view = session.execute(request, saved.is_some())?;
+        let view = session.execute(request, session.has_transport())?;
         if opening {
             if let Some((database, workspace)) = saved.as_ref() {
                 let location = session.location();

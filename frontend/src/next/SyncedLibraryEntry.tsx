@@ -56,7 +56,12 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
   }
   if (confirmed && (provider === 'oneDrive' || provider === 'googleDrive')) {
     return <CloudLibrary nativeReader={provider === 'oneDrive' && nativeAvailable === true} openOnMount={provider === 'oneDrive' && nativeAvailable === true} mounts={mounts} close={props.close} onBlockingChange={props.onBlockingChange}
-      request={(request: CloudRequest) => invoke(provider === 'oneDrive' && nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request,provider})}/>;
+      request={(request: CloudRequest) => invoke(provider === 'oneDrive' && nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request,provider})}
+      reconnect={provider === 'oneDrive' && nativeAvailable ? async () => {
+        const result = await invoke<{ connected: boolean; message: string }>('onedrive_native_auth', {workspace: props.workspace, action: 'connect'});
+        return result.connected ? { ...result, message: 'Account reconnected. Refresh files when you’re ready.' } : result;
+      } : undefined}
+      cancelReconnect={() => void invoke('onedrive_native_auth', {workspace: props.workspace, action: 'cancel'}).catch(() => {})}/>;
   }
   const oneDriveSetup = nativeAvailable && provider === 'oneDrive';
   return <AppModal open title={destination ? 'Library destination' : 'Synced Library'}

@@ -55,7 +55,7 @@ private const val DRIVE_SCOPE = "https://www.googleapis.com/auth/drive"
 @Keep
 internal class GoogleDriveTransport(private val accessToken: String) {
     @Keep
-    fun read(raw: String, limit: Int): ByteArray {
+    fun read(raw: String, limit: Int): ByteArray? {
         val url = raw.toHttpUrl()
         check(url.isHttps && url.host == "www.googleapis.com" && url.port == 443
                 && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null
@@ -65,6 +65,7 @@ internal class GoogleDriveTransport(private val accessToken: String) {
                 || FILE_ROUTE.matches(route))
         val request = Request.Builder().url(url).header("Authorization", "Bearer $accessToken").build()
         return client.newCall(request).execute().use { response ->
+            if (response.code == 401) return@use null
             check(response.isSuccessful)
             val body = requireNotNull(response.body)
             check(body.contentLength() <= limit)
@@ -96,15 +97,16 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
     private var folders by mutableStateOf<List<Folder>>(emptyList())
     private var more by mutableStateOf(false)
     private var listed by mutableStateOf(false)
+    private var connectionNotice by mutableStateOf("")
 
     private val approval = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK || !consent) {
             busy = false
-            error = "Google Drive sign-in cancelled."
+            reportConnection("Google Drive sign-in cancelled.")
         } else {
             runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(result.data) }
                 .onSuccess(::accept)
-                .onFailure { busy = false; error = "Could not complete Google Drive sign-in." }
+                .onFailure { busy = false; reportConnection("Could not complete Google Drive sign-in.") }
         }
     }
 
@@ -131,7 +133,10 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
             MaterialTheme {
                 if (opened) {
                     CloudLibraryFixtureScreen(lease, session, onBack = ::close, openGitHub = {}, openOnEntry = true,
-                        nativeReader = { payload -> request(JSONObject().put("op", "library").put("request", JSONObject(payload))) })
+                        nativeReader = { payload -> request(JSONObject().put("op", "library").put("request", JSONObject(payload))) },
+                        reconnect = { consent = true; connect() }, reconnecting = busy, connectionNotice = connectionNotice,
+                        reconnectDisclosure = "Google grants access across your Drive. Vaultor opens files only inside the folder you chose.",
+                    )
                 } else {
                     BackHandler { if (!busy) close() }
                     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
@@ -200,18 +205,18 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
     private fun connect() {
         if (!consent || busy) return
         busy = true
-        error = ""
+        reportConnection("")
         val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE_SCOPE))).build()
         Identity.getAuthorizationClient(this).authorize(request)
             .addOnSuccessListener(this) { result ->
                 val resolution = result.pendingIntent
                 if (result.hasResolution() && resolution != null) {
                     runCatching { approval.launch(IntentSenderRequest.Builder(resolution.intentSender).build()) }
-                        .onFailure { busy = false; error = "Could not open Google Drive approval." }
+                        .onFailure { busy = false; reportConnection("Could not open Google Drive approval.") }
                 } else accept(result)
             }.addOnFailureListener(this) {
                 busy = false
-                error = "Could not start Google Drive sign-in."
+                reportConnection("Could not start Google Drive sign-in.")
             }
     }
 
@@ -220,17 +225,26 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         val token = result.accessToken
         val scopes = result.grantedScopes
         if (!consent || token.isNullOrBlank() || scopes.toSet() != setOf(DRIVE_SCOPE)) {
-            error = "Google Drive consent was incomplete."
+            reportConnection("Google Drive consent was incomplete.")
             return
         }
         launchDriveOperation {
             val resultView = request(JSONObject().put("op", "connect")
-                .put("scopes", scopes.joinToString(" ")).put("acknowledged", true), GoogleDriveTransport(token))
+                .put("scopes", scopes.joinToString(" ")).put("acknowledged", true)
+                .put("reconnect", opened), GoogleDriveTransport(token))
+            if (opened) {
+                connectionNotice = "Account reconnected. Refresh files when you’re ready."
+                return@launchDriveOperation
+            }
             val root = Folder(resultView.getString("root"), "My Drive")
             listed = false
             trail = listOf(root)
             list(trail)
         }
+    }
+
+    private fun reportConnection(notice: String) {
+        if (opened) connectionNotice = notice else error = notice
     }
 
     private fun launchDriveOperation(block: suspend () -> Unit) {
@@ -240,7 +254,10 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         lifecycleScope.launch {
             try { block() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = "Google Drive could not complete this step. Saved files remain on this device." }
+            catch (_: Exception) {
+                reportConnection(if (opened) "Could not reconnect to the original account and folder. Saved files remain on this device."
+                    else "Google Drive could not complete this step. Saved files remain on this device.")
+            }
             finally { busy = false }
         }
     }

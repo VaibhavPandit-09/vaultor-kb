@@ -222,10 +222,11 @@ fn google_drive_native_available(app: tauri::AppHandle) -> bool {
 enum DriveAction {
     Saved,
     OpenSaved,
-    Connect { acknowledged: bool },
+    Connect { acknowledged: bool, #[serde(default)] reconnect: bool },
     Folders { parent: String, next: bool },
     Select { folder: String },
     Library { request: vaultor_next::synced_cloud_session::Request },
+    Cancel,
     Disconnect,
 }
 
@@ -237,7 +238,7 @@ async fn google_drive_native(
     action: DriveAction,
     owner: tauri::State<'_, DesktopOwner>,
 ) -> Result<serde_json::Value, String> {
-    use std::sync::Mutex;
+    use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
     use vaultor_next::{
         synced_drive_browser::Browser,
         synced_drive_folder::{desktop_connect, DesktopDriveGet},
@@ -245,6 +246,7 @@ async fn google_drive_native(
     };
     type Slot = Option<(uuid::Uuid, Browser<DesktopDriveGet>)>;
     static SESSION: Mutex<Slot> = Mutex::new(None);
+    static SIGN_IN: Mutex<Option<(uuid::Uuid, Arc<AtomicBool>)>> = Mutex::new(None);
     if !google_drive_native_available(app.clone()) {
         return Err("Google Drive qualification is unavailable.".into());
     }
@@ -253,6 +255,13 @@ async fn google_drive_native(
     if !root.as_ref().and_then(|root| root.canonicalize().ok())
         .is_some_and(|path| path.to_string_lossy() == workspace) {
         return Err("The active workspace changed.".into());
+    }
+    if matches!(action, DriveAction::Cancel) {
+        let operation = SIGN_IN.lock().map_err(|_| "Sign-in is unavailable.")?;
+        if let Some((_, cancelled)) = operation.as_ref().filter(|(workspace, _)| *workspace == id) {
+            cancelled.store(true, Ordering::Release);
+        }
+        return Ok(serde_json::Value::Null);
     }
     let data = app.path().app_data_dir().map_err(|_| "The library cache is unavailable.")?;
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
@@ -268,7 +277,16 @@ async fn google_drive_native(
                 *slot = Some((id, browser));
                 serde_json::Value::Null
             }
-            DriveAction::Connect { acknowledged } => {
+            DriveAction::Connect { acknowledged, reconnect } => {
+                let cancelled = Arc::new(AtomicBool::new(false));
+                *SIGN_IN.lock().map_err(|_| "Sign-in is unavailable.")? = Some((id, cancelled.clone()));
+                struct ClearSignIn;
+                impl Drop for ClearSignIn {
+                    fn drop(&mut self) {
+                        if let Ok(mut operation) = SIGN_IN.lock() { *operation = None; }
+                    }
+                }
+                let _clear = ClearSignIn;
                 let result = desktop_connect(acknowledged, |url| {
                     let target: Vec<u16> = url.as_str().encode_utf16().chain(Some(0)).collect();
                     let open: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
@@ -278,11 +296,17 @@ async fn google_drive_native(
                     ) };
                     if result as isize <= 32 { return Err(FolderError::ReadFailed) }
                     Ok(())
-                }, || false).map_err(|_| "Could not connect to Google Drive. You can try again.")?;
+                }, || cancelled.load(Ordering::Acquire)).map_err(|_| "Could not connect to Google Drive. You can try again.")?;
                 let Some((grant, wire)) = result else { return Err("Google Drive sign-in cancelled.".into()) };
-                let (browser, drive_root) = Browser::connect(wire, grant)?;
-                *slot = Some((id, browser));
-                serde_json::json!({ "root": drive_root })
+                if reconnect {
+                    let (_, browser) = slot.as_mut().ok_or("Open the saved library first.")?;
+                    browser.reconnect(wire, grant)?;
+                    serde_json::Value::Null
+                } else {
+                    let (browser, drive_root) = Browser::connect(wire, grant)?;
+                    *slot = Some((id, browser));
+                    serde_json::json!({ "root": drive_root })
+                }
             }
             DriveAction::Folders { parent, next } => {
                 let (_, browser) = slot.as_mut().ok_or("Connect to Google Drive first.")?;
@@ -298,6 +322,7 @@ async fn google_drive_native(
                 let (_, browser) = slot.as_mut().ok_or("Connect to Google Drive first.")?;
                 serde_json::to_value(browser.library(request)?).map_err(|_| "Could not display this library.")?
             }
+            DriveAction::Cancel => unreachable!("handled before scheduling"),
             DriveAction::Disconnect => { *slot = None; serde_json::Value::Null }
         };
         Ok(value)
@@ -362,7 +387,10 @@ async fn onedrive_native_library(
                 id.to_string(), location)));
         }
         browser.as_mut().expect("browse initialized").1.execute(request, || {
-            let (verified, access) = auth.refresh().map_err(|_| "Reconnect to refresh. Saved files remain available.")?;
+            let (verified, access) = auth.refresh().map_err(|failure| match failure {
+                vaultor_next::synced_onedrive_auth::Error::Reconnect => "Reconnect to refresh files. Saved files and local edits are still available.",
+                _ => "Could not refresh the online library. Saved files and local edits are still available.",
+            })?;
             if verified != account {
                 return Err("Connect the original account to refresh this library.");
             }

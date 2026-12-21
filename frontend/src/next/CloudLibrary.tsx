@@ -29,11 +29,15 @@ export type CloudRequest =
 
 export type CloudMounts = { sidebar: HTMLElement | null; editor: HTMLElement | null };
 
-export default function CloudLibrary({ request, close, onBlockingChange, mounts, nativeReader = false, openOnMount = false }: {
+export default function CloudLibrary({ request, close, onBlockingChange, mounts, nativeReader = false, openOnMount = false,
+  reconnect, cancelReconnect, reconnectDisclosure }: {
   request: (request: CloudRequest) => Promise<View>;
   mounts?: CloudMounts;
   nativeReader?: boolean;
   openOnMount?: boolean;
+  reconnect?: () => Promise<{ connected: boolean; message: string }>;
+  cancelReconnect?: () => void;
+  reconnectDisclosure?: string;
   close: () => void;
   onBlockingChange: (blocked: boolean) => void;
 }) {
@@ -42,6 +46,9 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
   const [document, setDocument] = useState<JSONContent>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [confirmReconnect, setConfirmReconnect] = useState(false);
+  const [connectionMessage, setConnectionMessage] = useState('');
   const running = useRef(false);
   const initialRequest = useRef(request);
   const dirty = Boolean(view?.file && document);
@@ -51,6 +58,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
     running.current = true;
     setBusy(true);
     setError('');
+    setConnectionMessage('');
     try {
       const next = await request(action);
       setView(next);
@@ -87,6 +95,30 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
     return () => onBlockingChange(false);
   }, [dirty, busy, onBlockingChange]);
 
+  async function reconnectAccount() {
+    if (!reconnect || running.current) return;
+    if (reconnectDisclosure && !confirmReconnect) {
+      setConfirmReconnect(true);
+      return;
+    }
+    running.current = true;
+    setConfirmReconnect(false);
+    setBusy(true);
+    setConnecting(true);
+    setConnectionMessage('');
+    try {
+      const result = await reconnect();
+      if (result.connected) setError('');
+      setConnectionMessage(result.message);
+    } catch (failure) {
+      setConnectionMessage(typeof failure === 'string' ? failure : 'Could not reconnect. Saved files and edits are still available.');
+    } finally {
+      running.current = false;
+      setBusy(false);
+      setConnecting(false);
+    }
+  }
+
   const returnFromFixture = (outcome: FixtureOutcome) => {
     if (view?.pendingReturn) void execute({op: 'fixtureReturn', state: view.pendingReturn, outcome});
   };
@@ -122,6 +154,15 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
         <h3>{view.location}</h3>
         <p>Sync is unavailable. Local edits are kept on this device.</p>
         {view.connectionNotice && <p role="status">{view.connectionNotice}</p>}
+        {connectionMessage && <p role="status">{connectionMessage}</p>}
+        {reconnect && view.opened && <>
+          {confirmReconnect && <p id="cloud-reconnect-disclosure">{reconnectDisclosure}</p>}
+          <button type="button" className="library-button" disabled={busy}
+            aria-describedby={confirmReconnect ? 'cloud-reconnect-disclosure' : undefined}
+            onClick={() => void reconnectAccount()}>{confirmReconnect ? 'Agree and reconnect' : 'Reconnect account'}</button>
+          {(confirmReconnect || (connecting && cancelReconnect)) && <button type="button" className="library-button"
+            onClick={() => confirmReconnect ? setConfirmReconnect(false) : cancelReconnect?.()}>Cancel sign-in</button>}
+        </>}
         {!view.opened && <button type="button" className="library-button library-button-primary" disabled={busy}
           onClick={() => void execute({op:'openLibrary'})}>{view.hasSavedFiles ? 'Open saved files' : 'Download files'}</button>}
       </section>}
@@ -144,7 +185,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
         </> : <>
           {view.hasSavedFiles && <p role="status">Offline. Saved files are available.</p>}
           <button type="button" className="library-button library-button-primary" disabled={busy}
-            onClick={() => void execute({op: 'beginFixtureSignIn'})}>{view.hasSavedFiles ? 'Reconnect test account' : 'Connect test account'}</button>
+            onClick={() => void execute({op: 'beginFixtureSignIn'})}>{view.hasSavedFiles ? 'Reconnect account' : 'Connect test account'}</button>
           {!view.opened && view.hasSavedFiles && <button type="button" className="library-button" disabled={busy}
             onClick={() => void execute({op: 'openLibrary'})}>Open saved library</button>}
         </>}

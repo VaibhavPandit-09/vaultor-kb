@@ -84,20 +84,23 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
             if (!needsRead) return browse(root, request)
             return try {
                 active.readOnline { verified, wire -> browse(verified, request, wire) }
-            } catch (_: OneDriveAuthFailure) {
-                error("Reconnect to refresh. Saved files remain on this device.")
+            } catch (failure: OneDriveAuthFailure) {
+                error(if (failure.status == OneDriveAuthStatus.RECONNECT)
+                    "Reconnect to refresh files. Saved files and local edits are still available."
+                else "Could not refresh the online library. Saved files and local edits are still available.")
             }
         }
         fun runConnection(action: suspend (OneDriveNativeAuth) -> OneDriveAuthStatus) {
             if (busy) return
             busy = true
+            status = ""
             lifecycleScope.launch {
                 try {
                     status = when (action(connection())) {
                         OneDriveAuthStatus.CONNECTED -> {
                             destinationReady = true
                             showConnection = false
-                            ""
+                            if (showFiles) "Account reconnected. Refresh files when you’re ready." else ""
                         }
                         OneDriveAuthStatus.CANCELLED -> "Sign-in cancelled."
                         OneDriveAuthStatus.RECONNECT -> "Consent expired or was revoked. Reconnect to the same account."
@@ -118,7 +121,10 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     if (showFiles) {
                         CloudLibraryFixtureScreen(lease, ids.second.toString(), onBack = { showFiles = false },
-                            openGitHub = {}, nativeReader = ::requestFiles, openOnEntry = true)
+                            openGitHub = {}, nativeReader = ::requestFiles, openOnEntry = true,
+                            reconnect = { runConnection { it.connect(this@OneDriveQualificationActivity, true) } },
+                            reconnecting = busy, connectionNotice = status,
+                        )
                     } else Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BackHandler(enabled = busy || showConnection) { if (!busy) showConnection = false }

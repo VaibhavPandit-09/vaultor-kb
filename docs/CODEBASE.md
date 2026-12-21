@@ -1873,3 +1873,7 @@ The desktop provider browser mounts in the Library sidebar and opens supported M
 ### 2026-12-19 — Preserve Drive and OneDrive folders in the offline Library
 
 The cloud reader commits authorized folder paths in the same SQLite snapshot as Markdown. Windows and Android show an explicit empty state inside a cached folder with no supported files. Partial refresh retains the last complete tree. Legacy caches still infer folders from their Markdown until refreshed. GitHub and local folder navigation keep their existing sources. The providers remain qualification-only, so bundled Help availability is unchanged.
+
+#### Cloud library reconnect
+
+The gated Drive and OneDrive readers reconnect from the current Library location on Windows and Android. Drive renews its native reader only after verifying the original account and folder, while OneDrive checks the saved account and app root. No reconnect triggers a snapshot refresh or publishes pending edits.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,15 +41,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
-internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)? = null, openOnEntry: Boolean = false) {
+internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)? = null, openOnEntry: Boolean = false,
+    reconnect: (() -> Unit)? = null, reconnecting: Boolean = false, connectionNotice: String = "",
+    reconnectDisclosure: String? = null,
+) {
     val colors = LocalVaultorColors.current
     Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
-        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader, openOnEntry)
+        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader, openOnEntry, reconnect, reconnecting, connectionNotice, reconnectDisclosure)
     }
 }
 
 @Composable
-private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)?, openOnEntry: Boolean) {
+private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)?, openOnEntry: Boolean,
+    reconnect: (() -> Unit)?, reconnecting: Boolean, connectionNotice: String, reconnectDisclosure: String?,
+) {
     val screenContext = LocalContext.current
     val context = screenContext.applicationContext
     val scope = rememberCoroutineScope()
@@ -58,7 +64,9 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     var query by remember(lease) { mutableStateOf("") }
     var folder by remember(lease) { mutableStateOf("") }
     var message by remember(lease) { mutableStateOf<String?>(null) }
-    var busy by remember(lease) { mutableStateOf(false) }
+    var working by remember(lease) { mutableStateOf(false) }
+    var confirmReconnect by remember(lease) { mutableStateOf(false) }
+    val busy = working || reconnecting
     val file = view?.optJSONObject("file")
     val useInjectedTransport = BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE &&
         (screenContext as? Activity)?.intent?.getBooleanExtra("vaultor.cloud.qualification", false) == true
@@ -80,7 +88,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     fun run(op: String, args: JSONObject.() -> Unit = {}) {
         if (busy) return
         val payload = request(op).apply(args)
-        busy = true
+        working = true
         message = null
         scope.launch {
             try {
@@ -90,7 +98,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             } catch (failure: Exception) {
                 message = failure.message ?: "Synced Library could not complete this step."
             } finally {
-                busy = false
+                working = false
             }
         }
     }
@@ -105,6 +113,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         else onBack()
     }
 
+    LaunchedEffect(reconnecting) { if (reconnecting) message = null }
     LaunchedEffect(lease) { if (nativeReader != null) run(if (openOnEntry) "openLibrary" else "status") }
     val document = file?.optJSONObject("content")
     val showNativeEditor = document != null && file != null
@@ -126,7 +135,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 onSave = { editor, revision, _, _, _, title, content ->
                     if (busy) SaveOutcome.Error("Wait for the current library operation.")
                     else {
-                        busy = true
+                        working = true
                         try {
                             val payload = request("saveDocument").put("editor", editor).put("content", content)
                             view = exchange(payload)
@@ -135,7 +144,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                             throw cancelled
                         } catch (_: Exception) {
                             SaveOutcome.Error("Could not save this edit as Markdown.")
-                        } finally { busy = false }
+                        } finally { working = false }
                     }
                 },
                 onOpenLinkedNote = {}, onTogglePin = {}, onToggleMembership = { _, _, _ -> },
@@ -153,6 +162,14 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             )
         }
         return
+    }
+
+    if (confirmReconnect && reconnectDisclosure != null) {
+        AlertDialog(onDismissRequest = { confirmReconnect = false },
+            title = { Text("Reconnect account") }, text = { Text(reconnectDisclosure) },
+            confirmButton = { TextButton(onClick = { confirmReconnect = false; reconnect?.invoke() }) { Text("Agree and reconnect") } },
+            dismissButton = { TextButton(onClick = { confirmReconnect = false }) { Text("Cancel") } },
+        )
     }
 
     LazyColumn(
@@ -175,6 +192,12 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 if (nativeReader != null) {
                     Text(current.getString("location"), style = MaterialTheme.typography.titleMedium)
                     Text("Sync is unavailable. Local edits stay on this device.")
+                    if (connectionNotice.isNotEmpty()) Text(connectionNotice)
+                    if (reconnect != null && current.optBoolean("opened")) {
+                        TextButton(onClick = {
+                            if (reconnectDisclosure != null) confirmReconnect = true else reconnect()
+                        }, enabled = !busy) { Text("Reconnect account") }
+                    }
                     if (!current.optBoolean("opened")) {
                         Button(onClick = { run("openLibrary") }, enabled = !busy) {
                             Text(if (current.optBoolean("hasSavedFiles")) "Open saved files" else "Download files")
@@ -206,7 +229,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 } else {
                     if (cached) Text("Offline. Saved files are available.")
                     Button(onClick = { run("beginFixtureSignIn") }, enabled = !busy) {
-                        Text(if (cached) "Reconnect test account" else "Connect test account")
+                        Text(if (cached) "Reconnect account" else "Connect test account")
                     }
                     if (!opened && cached) TextButton(onClick = { run("openLibrary") }, enabled = !busy) {
                         Text("Open saved library")

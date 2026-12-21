@@ -60,6 +60,7 @@ pub enum FolderError {
     AmbiguousName,
     UnsupportedProvider,
     ReadFailed,
+    ReconnectRequired,
     IncompleteListing,
 }
 

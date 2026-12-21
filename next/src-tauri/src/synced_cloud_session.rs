@@ -99,6 +99,18 @@ impl<T: FolderTransport> Session<T> {
         &self.root
     }
 
+    pub fn has_transport(&self) -> bool {
+        self.transport.is_some()
+    }
+
+    pub fn reconnect(&mut self, location: &LibraryLocation, transport: T) -> Result<(), &'static str> {
+        if self.root.scope() != location.scope() {
+            return Err("This account does not match the saved library.");
+        }
+        self.transport = Some(transport);
+        Ok(())
+    }
+
     pub fn needs_provider(&self, request: &Request) -> Result<bool, &'static str> {
         match request {
             Request::Refresh => Ok(self.opened && self.editor.is_none()),
@@ -120,10 +132,7 @@ impl<T: FolderTransport> Session<T> {
         location: &LibraryLocation,
         transport: T,
     ) -> Result<View, &'static str> {
-        if self.root.scope() != location.scope() {
-            return Err("This account does not match the saved library.");
-        }
-        self.transport = Some(transport);
+        self.reconnect(location, transport)?;
         let result = self.execute(request, true);
         self.transport = None;
         result
@@ -301,8 +310,12 @@ fn display(bytes: &[u8]) -> Result<(String, bool, bool), &'static str> {
     Ok((normalized, crlf, editable))
 }
 
-fn cache_error(_: synced_cloud_cache::CacheError) -> &'static str {
-    "Could not refresh the online library. Saved files and local edits are still available."
+fn cache_error(error: synced_cloud_cache::CacheError) -> &'static str {
+    match error {
+        synced_cloud_cache::CacheError::Provider(crate::synced_cloud_folders::FolderError::ReconnectRequired) =>
+            "Reconnect to refresh files. Saved files and local edits are still available.",
+        _ => "Could not refresh the online library. Saved files and local edits are still available.",
+    }
 }
 fn local_error(_: crate::synced_library::Error) -> &'static str {
     "The offline operation could not be completed. Your existing files and edits remain on this device."

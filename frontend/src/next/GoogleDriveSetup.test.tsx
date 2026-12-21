@@ -131,3 +131,65 @@ it('keeps cloud-only folders navigable and leaves the GitHub path-only view unch
   expect(screen.queryByRole('button', {name:'Open folder Unsupported only'})).toBeNull();
   expect(screen.getByRole('button', {name:'Note.md'})).toBeTruthy();
 });
+
+it.each(['Google Drive', 'OneDrive'])('reconnects %s inside the open Library and leaves refresh and edits separate', async provider => {
+  const path = 'Nested/Local edit.md';
+  const isDrive = provider === 'Google Drive';
+  let attempts = 0;
+  let reconnected = false;
+  const operations: string[] = [];
+  const mounts = { sidebar: document.createElement('div'), editor: document.createElement('div') };
+  document.body.append(mounts.sidebar, mounts.editor);
+  invoke.mockImplementation(async (command, args) => {
+    if (command === 'onedrive_native_available') return !isDrive;
+    if (command === 'google_drive_native_available') return isDrive;
+    if (args.action?.op === 'saved') return { name: 'Projects' };
+    if (args.action?.op === 'openSaved') return null;
+    if (command === 'onedrive_native_auth' || args.action?.op === 'connect') {
+      operations.push('reconnect');
+      reconnected = ++attempts > 1;
+      if (isDrive && !reconnected) throw 'Sign-in cancelled.';
+      return { connected: reconnected, message: 'Sign-in cancelled.' };
+    }
+    const op = args.request?.op ?? args.action.request.op;
+    operations.push(op);
+    if (op === 'refresh' && !reconnected) throw 'Reconnect to refresh files. Saved files and local edits are still available.';
+    return {
+      location: 'Projects', opened: op !== 'status', hasSavedFiles: true, paths: [path], file: op === 'open' ? {
+        editor: 'local', path, markdown: 'Pending content', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Pending content' }] }] },
+        editable: true, pending: true, protected: true,
+      } : null,
+    };
+  });
+  const props = { workspace: 'fixture', close: () => {}, onBlockingChange: () => {}, mounts };
+  try {
+    render(<EscapeManagerProvider>{isDrive ? <GoogleDriveSetup {...props}/>
+      : <SyncedLibraryEntry {...props} cloudPreview githubAvailable={false}/>}</EscapeManagerProvider>);
+    if (isDrive) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Open saved library' }));
+    } else {
+      fireEvent.click(screen.getByRole('radio', { name: 'OneDrive' }));
+      await waitFor(() => expect((screen.getByRole('button', {name:'Continue'}) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open library' }));
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Open folder Nested' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh files' }));
+    await screen.findByRole('alert');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Reconnect account' }));
+      if (isDrive) fireEvent.click(screen.getByRole('button', { name: 'Agree and reconnect' }));
+      await screen.findByText(attempt === 0 ? 'Sign-in cancelled.' : /Account reconnected/);
+      expect(screen.getByRole('button', { name: 'Local edit.md' })).toBeTruthy();
+    }
+    expect(operations.slice(-3)).toEqual(['refresh', 'reconnect', 'reconnect']);
+    fireEvent.click(screen.getByRole('button', { name: 'Local edit.md' }));
+    await screen.findByText(/Saved locally · Sync unavailable/);
+    expect(screen.getByText('Pending content')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+  } finally {
+    cleanup();
+    mounts.sidebar.remove();
+    mounts.editor.remove();
+  }
+});

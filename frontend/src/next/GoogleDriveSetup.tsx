@@ -59,7 +59,13 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange, m
   }
 
   if (opened) return <CloudLibrary nativeReader openOnMount mounts={mounts} close={end} onBlockingChange={onBlockingChange}
-    request={(request: CloudRequest) => invokeDrive({ op: 'library', request })}/>;
+    request={(request: CloudRequest) => invokeDrive({ op: 'library', request })}
+    cancelReconnect={() => void invokeDrive({ op: 'cancel' }).catch(() => {})}
+    reconnectDisclosure="Google grants access across your Drive. Vaultor opens files only inside the folder you chose."
+    reconnect={async () => {
+      await invokeDrive({ op: 'connect', acknowledged: true, reconnect: true });
+      return { connected: true, message: 'Account reconnected. Refresh files when you’re ready.' };
+    }}/>;
 
   return <AppModal open title={trail.length ? "Choose a folder" : "Connect to Google Drive"} onClose={end} description="Use a disposable account in this qualification build.">
     <div className="next-sync-setup-stack">

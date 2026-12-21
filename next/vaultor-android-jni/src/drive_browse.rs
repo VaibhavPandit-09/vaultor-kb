@@ -27,10 +27,11 @@ impl DriveGet for Reader {
             let url = env.new_string(url.as_str())?;
             let response = env.call_method(self.wire.as_obj(), "read", "(Ljava/lang/String;I)[B",
                 &[JValue::Object(url.as_ref()), JValue::Int(limit as i32)])?.l()?;
-            env.convert_byte_array(JByteArray::from(response))
+            if response.is_null() { return Ok(None); }
+            env.convert_byte_array(JByteArray::from(response)).map(Some)
         });
         if env.exception_check().unwrap_or(false) { let _ = env.exception_clear(); }
-        result.map_err(|_| FolderError::ReadFailed)
+        result.map_err(|_| FolderError::ReadFailed)?.ok_or(FolderError::ReconnectRequired)
     }
 }
 
@@ -39,7 +40,7 @@ impl DriveGet for Reader {
 enum Action {
     Saved,
     OpenSaved,
-    Connect { scopes: String, acknowledged: bool },
+    Connect { scopes: String, acknowledged: bool, #[serde(default)] reconnect: bool },
     Folders { parent: String, next: bool },
     Select { folder: String },
     Library { request: Request },
@@ -88,17 +89,25 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGoog
                 if applies { *slot = None; }
                 serde_json::Value::Null
             }
-            Action::Connect { scopes, acknowledged } => {
+            Action::Connect { scopes, acknowledged, reconnect } => {
                 let grant = FullDriveGrant::verify(&scopes, acknowledged).map_err(|_| "Google Drive consent is incomplete.")?;
                 if wire.is_null() { return Err("Google Drive sign-in is unavailable.".into()); }
                 let reader = Reader {
                     vm: env.get_java_vm().map_err(|_| "Drive reader unavailable.")?,
                     wire: env.new_global_ref(wire).map_err(|_| "Drive reader unavailable.")?,
                 };
-                let (browser, root) = Browser::connect(reader, grant)?;
                 if identity(lease) != Some(workspace) { return Err("The local workspace changed.".into()); }
-                *slot = Some((lease, session, browser));
-                serde_json::json!({ "root": root })
+                if reconnect {
+                    let (_, _, browser) = slot.as_mut().filter(|_| applies)
+                        .ok_or("Open the saved library first.")?;
+                    browser.reconnect(reader, grant)?;
+                    serde_json::Value::Null
+                } else {
+                    let (browser, root) = Browser::connect(reader, grant)?;
+                    if identity(lease) != Some(workspace) { return Err("The local workspace changed.".into()); }
+                    *slot = Some((lease, session, browser));
+                    serde_json::json!({ "root": root })
+                }
             }
             action if applies => match action {
                 Action::Folders { parent, next } => {

@@ -571,6 +571,61 @@ mod tests {
         assert_eq!(opened["file"]["pending"], true);
     }
 
+    #[test]
+    fn drive_reconnect_keeps_the_selected_library_and_pending_edit_without_refreshing() {
+        use crate::{synced_cloud_session::{Request, Session}, synced_drive_browser::Browser};
+        struct ReconnectWire {
+            account: &'static str,
+            metadata_only: bool,
+        }
+        impl DriveGet for ReconnectWire {
+            fn get(&mut self, url: &Url, limit: usize) -> Result<Vec<u8>, FolderError> {
+                if url.path() == "/drive/v3/about" {
+                    return serde_json::to_vec(&json!({"user":{"permissionId":self.account}}))
+                        .map_err(|_| FolderError::InvalidResponse);
+                }
+                if self.metadata_only && url.path() != "/drive/v3/files/chosen" {
+                    return Err(FolderError::ReconnectRequired);
+                }
+                Wire { added: true, bad_bytes: false }.get(url, limit)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("reconnect.sqlite");
+        let grant = || FullDriveGrant::check(true, FULL_DRIVE_SCOPE, true).unwrap();
+        let wire = |account, metadata_only| ReconnectWire { account, metadata_only };
+        let reader = DriveFolder::open(wire("fixture-account", false), grant(), "chosen", None).unwrap();
+        let location = reader.root().clone();
+        let mut browser = Browser::Library {
+            session: Session::new(database.clone(), "workspace".into(), location, reader),
+            saved: Some((database.clone(), "workspace".into())),
+        };
+        browser.library(Request::OpenLibrary).unwrap();
+        let path = "Nested/Externally added.md";
+        let open = || Request::Open { path: path.into() };
+        let file = serde_json::to_value(browser.library(open()).unwrap()).unwrap();
+        let editor = serde_json::from_value(file["file"]["editor"].clone()).unwrap();
+        browser.library(Request::Save { editor, markdown: "# Unsynced local edit".into() }).unwrap();
+        drop(browser);
+        let mut browser = Browser::<ReconnectWire>::reopen_saved(database, "workspace".into()).unwrap();
+        browser.library(Request::OpenLibrary).unwrap();
+        assert!(browser.library(Request::Refresh).err().unwrap().starts_with("Reconnect"));
+        assert!(browser.reconnect(wire("different-account", true), grant()).is_err());
+        assert!(browser.library(Request::Refresh).err().unwrap().starts_with("Reconnect"));
+
+        // This transport allows identity checks but rejects content listing as an expired grant.
+        // The reconnect must succeed without listing, and the attempted refresh must retain the edit.
+        browser.reconnect(wire("fixture-account", true), grant()).unwrap();
+        assert!(browser.library(Request::Refresh).err().unwrap().starts_with("Reconnect"));
+        browser.reconnect(wire("fixture-account", false), grant()).unwrap();
+        let file = serde_json::to_value(browser.library(open()).unwrap()).unwrap();
+        assert_eq!(file["file"]["path"], path);
+        assert_eq!(file["file"]["markdown"], "# Unsynced local edit");
+        assert_eq!(file["file"]["pending"], true);
+        browser.library(Request::CloseFile).unwrap();
+        browser.library(Request::Refresh).unwrap();
+    }
+
     #[derive(Default)]
     struct RecoveryWire {
         created: Option<serde_json::Value>,
@@ -1131,6 +1186,9 @@ mod desktop_transport {
                 .bearer_auth(self.access.as_str())
                 .send()
                 .map_err(|_| FolderError::ReadFailed)?;
+            if response.status().as_u16() == 401 {
+                return Err(FolderError::ReconnectRequired);
+            }
             read_bounded(response, max).map(|mut bytes| std::mem::take(&mut *bytes))
         }
     }
