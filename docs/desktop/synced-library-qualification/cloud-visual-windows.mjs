@@ -306,8 +306,19 @@ async function nativeReaderJourney() {
   if (mode === 'native-after') {
     assert(geometry.visible,'The note needs sidebar scrolling after native reconnect');
     assert(geometry.focused,'Focus did not return to the original note');
-    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await evaluate(`(()=> {
+      window.__cloudLayoutFixture.keyTrace=[];
+      const target=${note};
+      for (const event of ['keydown','keypress','click']) {
+        target.addEventListener(event, e=>window.__cloudLayoutFixture.keyTrace.push({type:e.type,trusted:e.isTrusted}),{once:true});
+      }
+      return true;
+    })()`);
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    const keyTrace = await evaluate('window.__cloudLayoutFixture.keyTrace');
+    console.log(JSON.stringify({keyTrace}));
+    assert(keyTrace.some(event=>event.type==='click'&&event.trusted),'Enter did not dispatch a trusted click on the focused note');
   } else {
     await tap(note,'Open the baseline note after measured reconnect');
   }
