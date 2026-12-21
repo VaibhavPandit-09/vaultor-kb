@@ -245,7 +245,9 @@ class CloudLibraryFixtureTest {
                 }
                 scenario.onActivity {
                     val minimum = 48 * it.resources.displayMetrics.density
-                    check(row.boundsInWindow.height >= minimum - 1f) { "Visible note row is shorter than 48 dp" }
+                    check(row.boundsInWindow.height >= minimum - 1f) {
+                        "Visible note row is shorter than 48 dp: row=${row.boundsInWindow} density=${it.resources.displayMetrics.density}"
+                    }
                 }
             }
             val accessibility = node("From another tool.md")
