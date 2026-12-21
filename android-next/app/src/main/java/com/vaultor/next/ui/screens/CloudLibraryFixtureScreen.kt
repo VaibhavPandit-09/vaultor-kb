@@ -2,6 +2,7 @@ package com.vaultor.next.ui.screens
 
 import android.content.Intent
 import android.app.Activity
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -86,16 +90,23 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     }
 
     fun run(op: String, args: JSONObject.() -> Unit = {}) {
+        if (useInjectedTransport && op == "open") Log.i("VaultorCloudProbe", "open action busy=$busy working=$working")
         if (busy) return
         val payload = request(op).apply(args)
         working = true
         message = null
         scope.launch {
             try {
-                view = exchange(payload)
+                val response = exchange(payload)
+                if (useInjectedTransport && op == "open") {
+                    val openedFile = response.optJSONObject("file")
+                    Log.i("VaultorCloudProbe", "open reply file=${openedFile != null} document=${openedFile?.optJSONObject("content") != null}")
+                }
+                view = response
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                if (useInjectedTransport && op == "open") Log.i("VaultorCloudProbe", "open rejected ${failure.javaClass.simpleName}")
                 message = failure.message ?: "Synced Library could not complete this step."
             } finally {
                 working = false
@@ -227,7 +238,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                         Button(onClick = { run("openLibrary") }, enabled = !busy) { Text("Open library") }
                     }
                 } else {
-                    if (cached) Text("Offline. Saved files are available.")
+                    if (cached && current.isNull("connectionNotice")) Text("Offline. Saved files are available.")
                     Button(onClick = { run("beginFixtureSignIn") }, enabled = !busy) {
                         Text(if (cached) "Reconnect account" else "Connect test account")
                     }
@@ -236,6 +247,9 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                     }
                 }
                 if (!current.isNull("connectionNotice")) Text(current.getString("connectionNotice"))
+                if (opened && !online && pending == null && current.isNull("connectionNotice")) {
+                    TextButton(onClick = { run("fixtureExpireSession") }, enabled = !busy) { Text("Simulate session expiry") }
+                }
             }
         }
         when {
@@ -312,7 +326,18 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                     TextButton(onClick = { folder = prefix + name }, enabled = !busy) { Text("$name/") }
                 }
                 items(files, key = { "file:$it" }) { path ->
-                    TextButton(onClick = { run("open") { put("path", path) } }, enabled = !busy) {
+                    val probe = if (useInjectedTransport) Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+                                    Log.i("VaultorCloudProbe", "file row pointer ${event.type}")
+                                }
+                            }
+                        }
+                    } else Modifier
+                    TextButton(onClick = { run("open") { put("path", path) } }, enabled = !busy,
+                        modifier = probe.testTag("cloud-file-row")) {
                         Text(if (matches == null) path.substringAfterLast('/') else path)
                     }
                 }

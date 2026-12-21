@@ -17,6 +17,7 @@ pub enum Request {
         outcome: FixtureOutcome,
     },
     WorkOffline,
+    FixtureExpireSession,
     FixturePartialRefresh,
     OpenLibrary,
     Refresh,
@@ -146,7 +147,7 @@ impl<T: FolderTransport> Session<T> {
         let mut matches = None;
         match request {
             Request::Status => {}
-            Request::BeginFixtureSignIn | Request::FixtureReturn { .. } | Request::WorkOffline | Request::FixturePartialRefresh => {
+            Request::BeginFixtureSignIn | Request::FixtureReturn { .. } | Request::WorkOffline | Request::FixtureExpireSession | Request::FixturePartialRefresh => {
                 return Err("Connection actions require the test account driver.");
             }
             Request::OpenLibrary => {

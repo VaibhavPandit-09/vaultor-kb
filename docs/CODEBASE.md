@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-19. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-21. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -1877,3 +1877,5 @@ The cloud reader commits authorized folder paths in the same SQLite snapshot as 
 #### Cloud library reconnect
 
 The gated Drive and OneDrive readers reconnect from the current Library location on Windows and Android. Drive renews its native reader only after verifying the original account and folder, while OneDrive checks the saved account and app root. No reconnect triggers a snapshot refresh or publishes pending edits.
+
+The disposable reconnect walkthrough can inject session expiry independently of provider access. Its Android diagnostics distinguish pointer delivery, the file-open handler and the native result. The capture path uses synthetic note data only. Stable Help availability is unchanged.

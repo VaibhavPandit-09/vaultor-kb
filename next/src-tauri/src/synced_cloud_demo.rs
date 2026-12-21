@@ -263,6 +263,12 @@ impl Demo {
                     library, online: self.online, pending_return: self.pending_return, connection_notice: None
                 });
             }
+            Request::FixtureExpireSession => {
+                self.pending_return = None;
+                self.online = false;
+                self.notice = Some("Session expired. Saved files and local edits are still available.");
+                Request::Status
+            }
             Request::WorkOffline => {
                 self.pending_return = None;
                 self.online = false;

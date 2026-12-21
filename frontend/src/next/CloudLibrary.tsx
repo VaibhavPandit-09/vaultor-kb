@@ -20,7 +20,7 @@ type View = {
   connectionNotice: string | null;
 };
 export type CloudRequest =
-  | { op: 'status' | 'openLibrary' | 'refresh' | 'closeFile' | 'beginFixtureSignIn' | 'workOffline' | 'fixturePartialRefresh' }
+  | { op: 'status' | 'openLibrary' | 'refresh' | 'closeFile' | 'beginFixtureSignIn' | 'workOffline' | 'fixtureExpireSession' | 'fixturePartialRefresh' }
   | { op: 'fixtureReturn'; state: string; outcome: FixtureOutcome }
   | { op: 'search'; query: string }
   | { op: 'open'; path: string }
@@ -183,13 +183,16 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
           {view.opened && <button type="button" className="library-button" disabled={busy}
             onClick={() => void execute({op: 'workOffline'})}>Work offline</button>}
         </> : <>
-          {view.hasSavedFiles && <p role="status">Offline. Saved files are available.</p>}
+          {view.hasSavedFiles && !view.connectionNotice && <p role="status">Offline. Saved files are available.</p>}
           <button type="button" className="library-button library-button-primary" disabled={busy}
             onClick={() => void execute({op: 'beginFixtureSignIn'})}>{view.hasSavedFiles ? 'Reconnect account' : 'Connect test account'}</button>
           {!view.opened && view.hasSavedFiles && <button type="button" className="library-button" disabled={busy}
             onClick={() => void execute({op: 'openLibrary'})}>Open saved library</button>}
         </>}
         {view.connectionNotice && <p role="status">{view.connectionNotice}</p>}
+        {view.opened && !view.online && !view.pendingReturn && !view.connectionNotice &&
+          <button type="button" className="library-button" disabled={busy}
+            onClick={() => void execute({op: 'fixtureExpireSession'})}>Simulate session expiry</button>}
       </section>}</>;
   const feedback = <>{busy && <p role="status">Working…</p>}
     {error && !view?.file && <p role="alert">{error}</p>}</>;
