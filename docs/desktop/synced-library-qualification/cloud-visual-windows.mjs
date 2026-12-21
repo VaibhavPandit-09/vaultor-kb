@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
 
-const [install, fixture, sourceCommit] = process.argv.slice(2);
+const [install, fixture, sourceCommit, mode] = process.argv.slice(2);
 assert.equal(process.platform, 'win32');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert(!process.env.VAULTOR_QUALIFICATION_UPDATE_PORT);
@@ -218,8 +218,107 @@ async function openNote() {
   await tap(label('Open folder Journal'),'Expand Journal in the Library sidebar');
   await tap(sidebarButton('From another tool.md'),'Open the nested file from the sidebar');
 }
+// Intercept only this disposable renderer's OneDrive command responses. Native shell,
+// editor, SQLite fixture and input handling remain real. No auth browser is started.
+function installNativeReaderFixture(workspace) {
+  const tauri = window.__TAURI_INTERNALS__;
+  const urls = new Map(['onedrive_native_available','onedrive_native_library','onedrive_native_auth']
+    .map(command => [tauri.convertFileSrc(command,'ipc'), command]));
+  const realFetch = window.fetch.bind(window);
+  const callFixture = request => tauri.invoke('cloud_provider_fixture', {workspace, request, provider:'oneDrive'});
+  const state = window.__cloudLayoutFixture = { bound:false, outcome:'approved', requests:[], expire: () => callFixture({op:'fixtureExpireSession'}) };
+  window.fetch = async (url, options) => {
+    const command = urls.get(url);
+    if (!command || options?.method !== 'POST') return realFetch(url, options);
+    const reply = (value, ok=true) => new Response(JSON.stringify(value), {
+      headers:{'Content-Type':'application/json','Tauri-Response':ok?'ok':'error'},
+    });
+    try {
+      if (command === 'onedrive_native_available') return reply(true);
+      const args = JSON.parse(options.body);
+      if (args.workspace !== workspace) return reply('Unexpected qualification workspace.',false);
+      if (command === 'onedrive_native_auth') {
+        if (args.action !== 'connect') return reply('Unexpected qualification auth action.',false);
+        const {pendingReturn} = await callFixture({op:'beginFixtureSignIn'});
+        const result = await callFixture({op:'fixtureReturn',state:pendingReturn,outcome:state.outcome});
+        state.bound ||= result.online;
+        return reply({connected:result.online,message:result.connectionNotice ?? 'Personal OneDrive app folder verified.'});
+      }
+      if (!state.bound) return reply('Connect a disposable account first.',false);
+      state.requests.push(args.request.op);
+      const {online,pendingReturn,connectionNotice,...view} = await callFixture(args.request);
+      return reply(view);
+    } catch (error) {
+      return reply(typeof error === 'string' ? error : 'The controlled response failed.',false);
+    }
+  };
+  return true;
+}
+
+async function nativeReaderJourney() {
+  const initial = await launch();
+  assert(initial.path);
+  assert(await evaluate(`(${installNativeReaderFixture.toString()})(${JSON.stringify(initial.path)})`));
+  const note = sidebarButton('From another tool.md');
+  const status = value => eventually(() => evaluate(`document.querySelector(".next-synced-sidebar")?.textContent.includes(${JSON.stringify(value)})`),value);
+  await tap(opener,'Real Library sidebar setup entry');
+  await tap(`[...document.querySelectorAll('[role="dialog"] label')].find(el=>el.textContent.trim()==="OneDrive")`,'OneDrive choice');
+  await tap(button('Continue'),'Continue to native account setup');
+  await tap(button('Sign in with Microsoft'),'Approve controlled native-reader account');
+  await tap(button('Open library'),'Open native-reader location');
+  await openNote();
+  await eventually(() => evaluate(`${editor}?.textContent.includes('An external tool wrote this Markdown file.')`),'Regular editor loaded');
+  await tap(editor,'Focus regular note editor');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'End',code:'End',windowsVirtualKeyCode:35,modifiers:2});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'End',code:'End',windowsVirtualKeyCode:35,modifiers:2});
+  await send('Input.insertText',{text:' Windows native-reader local edit'});
+  await tap(editorButton('Save locally'),'Save through regular note editor');
+  await eventually(() => evaluate('document.querySelector(".next-synced-workspace")?.textContent.includes("Saved locally · Sync unavailable")'),'Saved offline status');
+  await tap(label('Close synced note'),'Return to original folder');
+  const journalRetained = await eventually(() => evaluate(`(!!(${note}) || !!(${label('Open folder Journal')})) && {preserved:!!(${note})}`),'Library returned after closing the editor');
+  if (mode === 'native-after') assert.equal(journalRetained.preserved,true);
+  if (!journalRetained.preserved) await tap(label('Open folder Journal'),'Restore Journal manually for baseline reconnect');
+  await evaluate('window.__cloudLayoutFixture.expire().then(()=>true)');
+  await tap(sidebarButton('Refresh files'),'Request refresh after controlled expiry');
+  await status('Reconnect to refresh');
+  await capture('windows-native-expired');
+  const requestsBefore = await evaluate('window.__cloudLayoutFixture.requests.slice()');
+  for (const [outcome,message] of [['cancelled','Sign-in cancelled.'],['differentAccount','This is a different account.'],['approved','Account reconnected.']]) {
+    await evaluate(`window.__cloudLayoutFixture.outcome=${JSON.stringify(outcome)}`);
+    await tap(sidebarButton('Reconnect account'),'Reconnect '+outcome);
+    await status(message);
+    if (outcome !== 'approved') {
+      assert.equal(await evaluate("[...document.querySelectorAll('.next-synced-sidebar button')].filter(el=>el.textContent.trim()==='Reconnect account').length"),1);
+      await capture('windows-native-'+outcome);
+    }
+  }
+  assert.deepEqual(await evaluate('window.__cloudLayoutFixture.requests'),requestsBefore);
+  assert(await evaluate(`!!(${note}) && document.querySelector('.next-synced-sidebar').textContent.includes('Journal')`));
+  const geometry = await evaluate(`(()=> {
+    const el=${note}, region=document.querySelector('.next-synced-sidebar');
+    const r=el.getBoundingClientRect(), c=region.getBoundingClientRect();
+    const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
+    return {viewport:[innerWidth,innerHeight],scrollTop:region.scrollTop,note:[r.top,r.bottom],clip:[c.top,c.bottom],
+      visible:r.top>=c.top&&r.bottom<=c.bottom&&el.contains(document.elementFromPoint(x,y)),focused:document.activeElement===el};
+  })()`);
+  console.log(JSON.stringify({sourceCommit,mode,journalRetained:journalRetained.preserved,geometry}));
+  await capture('windows-native-'+mode);
+  if (mode === 'native-after') {
+    assert(geometry.visible,'The note needs sidebar scrolling after native reconnect');
+    assert(geometry.focused,'Focus did not return to the original note');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  } else {
+    await tap(note,'Open the baseline note after measured reconnect');
+  }
+  await eventually(() => evaluate(`${editor}?.textContent.includes('Windows native-reader local edit')`),'Exact local edit reopened after reconnect');
+  assert.equal(await evaluate(`!!(${editorButton('Sync now')})`),false);
+  await capture('windows-native-pending-edit');
+  await quit(false);
+}
 try {
-  for (const [provider,prefix] of [['OneDrive','windows-onedrive'],['Google Drive','windows-drive']]) {
+  if (mode?.startsWith('native-')) await nativeReaderJourney();
+  else for (const [provider,prefix] of [['OneDrive','windows-onedrive'],['Google Drive','windows-drive']]) {
     const initial = await launch();
     assert(initial.path);
     await enter(provider,prefix);
