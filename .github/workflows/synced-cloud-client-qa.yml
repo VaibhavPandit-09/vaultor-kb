@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4ed6b142a1536e3e86cab98fb445ec832595b4c9' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'b27bf4474ced26c80ba721ff6f3a9e619cbcb7fa' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -41,7 +41,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           pin=31d79781ecd46bdb27380d44facd9a248f5db010
           git merge-base --is-ancestor "$pin" HEAD
-          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt'
+          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt' ':(exclude)docs/CODEBASE.md' ':(exclude)docs/architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p qualification
           {
@@ -112,7 +112,7 @@ jobs:
           }
           GRADLE
           kotlin_marker='https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.2.0/org.jetbrains.kotlin.android.gradle.plugin-2.2.0.pom'
-          for delay in 0 15 45; do
+          for delay in 0 30 120; do
             sleep "$delay"
             status=$(curl --silent --show-error --max-time 20 --write-out '%{http_code}' --output /dev/null "$kotlin_marker")
             case "$status" in
