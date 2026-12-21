@@ -1883,3 +1883,5 @@ The disposable reconnect walkthrough can inject session expiry independently of 
 The Windows open location shows its name once in the sidebar, uses an identifiable search field and hides the clear action until a query or filtered result exists. An expired-session error sits beside the primary reconnect action.
 
 Windows native WebView2 qualification and Light/OLED screenshot review passed for the reconnect UI. Android pointer dispatch and the native file/document response were verified. After the Maven throttle cleared, the same disposable APK workflow passed the synchronized Android reconnect journey and Light/OLED capture review. The navigation recovery required test synchronization only. See the [cloud qualification ledger](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md#reconnect-from-the-open-library).
+
+Android keeps search and refresh on one wrapping action row and puts simulated transport controls below the regular file list. The current folder and cached note can remain reachable after reconnect without shrinking touch targets or disabling scroll for larger text. Provider gating and stable Help availability are unchanged.

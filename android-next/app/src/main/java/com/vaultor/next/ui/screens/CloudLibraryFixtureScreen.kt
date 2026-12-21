@@ -5,6 +5,7 @@ import android.app.Activity
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -232,9 +233,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 } else if (online) {
                     Text(if (opened) "Test account connected" else "Library destination", style = MaterialTheme.typography.titleMedium)
                     Text(current.optString("location"))
-                    if (opened) {
-                        TextButton(onClick = { run("workOffline") }, enabled = !busy) { Text("Work offline") }
-                    } else {
+                    if (!opened) {
                         Button(onClick = { run("openLibrary") }, enabled = !busy) { Text("Open library") }
                     }
                 } else {
@@ -307,14 +306,17 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                 item(key = "search") {
                     OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
                         label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth().testTag("cloud-search"))
-                    TextButton(onClick = { run("search") { put("query", query) } }, enabled = !busy) { Text("Search") }
-                    if (matches != null) TextButton(onClick = { query = ""; run("search") { put("query", "") } }, enabled = !busy) { Text("Clear search") }
-                    TextButton(onClick = { query = ""; run("refresh") },
-                        enabled = !busy && (nativeReader != null || (view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true))) {
-                        Text("Refresh files")
-                    }
-                    if (nativeReader == null && view?.optBoolean("online") == true) {
-                        TextButton(onClick = { run("fixturePartialRefresh") }, enabled = !busy) { Text("Simulate partial refresh") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { run("search") { put("query", query) } }, enabled = !busy) { Text("Search") }
+                        if (matches != null) {
+                            TextButton(onClick = { query = ""; run("search") { put("query", "") } }, enabled = !busy) {
+                                Text("Clear search")
+                            }
+                        }
+                        TextButton(onClick = { query = ""; run("refresh") },
+                            enabled = !busy && (nativeReader != null || (view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true))) {
+                            Text("Refresh files")
+                        }
                     }
                     if (matches == null && current.isNotEmpty()) {
                         TextButton(onClick = { folder = current.substringBeforeLast('/', "") }, enabled = !busy) { Text("Parent folder") }
@@ -339,6 +341,14 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                     TextButton(onClick = { run("open") { put("path", path) } }, enabled = !busy,
                         modifier = probe.testTag("cloud-file-row")) {
                         Text(if (matches == null) path.substringAfterLast('/') else path)
+                    }
+                }
+                if (nativeReader == null && view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true) {
+                    item(key = "fixture-actions") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { run("workOffline") }, enabled = !busy) { Text("Work offline") }
+                            TextButton(onClick = { run("fixturePartialRefresh") }, enabled = !busy) { Text("Simulate partial refresh") }
+                        }
                     }
                 }
             }
