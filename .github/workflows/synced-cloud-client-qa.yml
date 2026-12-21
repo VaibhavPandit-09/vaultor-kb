@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'b27bf4474ced26c80ba721ff6f3a9e619cbcb7fa' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '45f11b7f9d18eed995be000c7519d482463c718c' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=31d79781ecd46bdb27380d44facd9a248f5db010
+          pin=be7f9ef2a6b7d5b6cabd13d24d693a0ff10920bb
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt' ':(exclude)docs/CODEBASE.md' ':(exclude)docs/architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -183,6 +183,18 @@ jobs:
           adb logcat -c
           result=0
           timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#reconnectAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output" || result=$?
+          if [[ "$result" == 0 ]] && grep -Fq 'OK (1 test)' "$output"; then
+            scaled="$RUNNER_TEMP/cloud-larger-text.txt"
+            previous_scale="$(adb shell settings get system font_scale | tr -d '\r')"
+            adb shell settings put system font_scale 1.5
+            timeout 100 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#openCachedNoteAtLargerFontSize com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$scaled" || result=$?
+            if [[ "$previous_scale" == null ]]; then
+              adb shell settings delete system font_scale
+            else
+              adb shell settings put system font_scale "$previous_scale"
+            fi
+            grep -Fq 'OK (1 test)' "$scaled" || result=1
+          fi
           adb logcat -d -s VaultorCloudProbe:I '*:S' | tail -80
           mkdir -p "$RUNNER_TEMP/android-cloud-captures"
           names="$(timeout 15 adb shell run-as com.vaultor.app.next.dev ls files/cloud-captures | tr -d '\r' || true)"

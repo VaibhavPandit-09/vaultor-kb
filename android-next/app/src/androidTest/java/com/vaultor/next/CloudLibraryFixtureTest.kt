@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -51,6 +52,22 @@ class CloudLibraryFixtureTest {
             }
         } finally {
             prefs.themeMode = priorTheme
+        }
+    }
+
+    @Test
+    fun openCachedNoteAtLargerFontSize() {
+        assumeTrue(BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE)
+        launch().use { scenario ->
+            scenario.onActivity { check(it.resources.configuration.fontScale >= 1.4f) }
+            enterReadyCloudLibrary("Google Drive")
+            clickCloudControl("Open saved library")
+            clickCloudControl("Journal/")
+            showCloudLabel("Reconnect account")
+            compose.onNodeWithText("Reconnect account").assertIsDisplayed()
+            openEditorWithPointer(scenario, "local hosted edit", "drive-large-text")
+            waitForLocalSave()
+            capture("drive-large-text-editor")
         }
     }
 
@@ -186,21 +203,26 @@ class CloudLibraryFixtureTest {
                 clickCloudControl("Reconnect account")
                 clickCloudControl("Cancel test sign-in")
                 showCloudLabel("Sign-in cancelled.")
+                check(compose.onAllNodesWithText("Reconnect account").fetchSemanticsNodes().size == 1)
                 capture("$prefix-cancelled")
                 showCloudLabel("From another tool.md")
                 clickCloudControl("Reconnect account")
                 clickCloudControl("Return with a different account")
                 showCloudLabel("This is a different account. Connect the original account to refresh this library.")
+                check(compose.onAllNodesWithText("Reconnect account").fetchSemanticsNodes().size == 1)
                 showCloudLabel("From another tool.md")
                 stage = "reconnect original account to same folder and reopen the pending edit"
                 clickCloudControl("Reconnect account")
                 showCloudLabel("Test account approval")
                 capture("$prefix-resume")
                 clickCloudControl("Approve test account")
-                showCloudLabel("Test account connected")
+                compose.waitUntil(12_000) {
+                    compose.onAllNodesWithText("Test account connected").fetchSemanticsNodes().isNotEmpty()
+                }
+                scenario.onActivity { check(it.resources.configuration.fontScale == 1f) }
                 check(compose.onAllNodesWithText("Files refreshed.").fetchSemanticsNodes().isEmpty())
                 capture("$prefix-reconnected")
-                openEditorWithPointer(scenario, "local hosted edit", "$prefix-return-open")
+                openEditorWithPointer(scenario, "local hosted edit", "$prefix-return-open", scroll = false)
                 waitForLocalSave()
                 check(!device.hasObject(By.text("Sync now")))
                 capture("$prefix-offline")
@@ -211,10 +233,21 @@ class CloudLibraryFixtureTest {
         }
     }
 
-    private fun openEditorWithPointer(scenario: ActivityScenario<MainActivity>, expected: String, label: String) {
+    private fun openEditorWithPointer(scenario: ActivityScenario<MainActivity>, expected: String, label: String, scroll: Boolean = true) {
         try {
-            showCloudLabel("From another tool.md")
-            val row = compose.onNodeWithText("From another tool.md").fetchSemanticsNode()
+            if (scroll) showCloudLabel("From another tool.md")
+            val target = compose.onNodeWithText("From another tool.md").assertIsDisplayed()
+            val row = target.fetchSemanticsNode()
+            if (!scroll) {
+                val viewport = compose.onNodeWithTag("cloud-library-scroll").fetchSemanticsNode().boundsInWindow
+                check(row.boundsInWindow.top >= viewport.top && row.boundsInWindow.bottom <= viewport.bottom) {
+                    "The note row was clipped just after reconnect: row=${row.boundsInWindow} viewport=$viewport"
+                }
+                scenario.onActivity {
+                    val minimum = 48 * it.resources.displayMetrics.density
+                    check(row.boundsInWindow.height >= minimum - 1f) { "Visible note row is shorter than 48 dp" }
+                }
+            }
             val accessibility = node("From another tool.md")
             val visible = accessibility.visibleBounds
             val center = accessibility.visibleCenter
