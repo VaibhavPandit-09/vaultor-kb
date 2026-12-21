@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'f87d0f26289b48ad33a648a7c569f238e02db4c3' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd8fffc43102559ef98a4a0bb10dc549557e1aeb7' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=a8cf1d02bd4ec1fa822785ac162bb7ed15babfcc
+          pin=85d1656d9047b61846342365903b5e324f2d2ea6
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -180,14 +180,21 @@ jobs:
           adb install android-next/app/build/outputs/apk/debug/app-debug.apk
           adb install -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           output="$RUNNER_TEMP/cloud-journey.txt"
-          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#reconnectAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
-          grep -F 'OK (1 test)' "$output"
+          adb logcat -c
+          result=0
+          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#reconnectAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output" || result=$?
+          adb logcat -d -s VaultorCloudProbe:I '*:S' | tail -80
           mkdir -p "$RUNNER_TEMP/android-cloud-captures"
-          for name in onedrive-reconnected onedrive-offline drive-reconnected drive-offline; do
-            timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name.png" > "$RUNNER_TEMP/android-cloud-captures/$name.png"
-            python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name.png"
+          names="$(timeout 15 adb shell run-as com.vaultor.app.next.dev ls files/cloud-captures | tr -d '\r' || true)"
+          for name in $names; do
+            [[ "$name" =~ ^(onedrive|drive)-[a-z-]+[.]png$ ]] || continue
+            timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name" > "$RUNNER_TEMP/android-cloud-captures/$name"
+            python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name"
           done
+          test "$result" = 0
+          grep -F 'OK (1 test)' "$output"
       - name: Retain only synthetic Android screenshots
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: android-synced-cloud-ui
@@ -195,14 +202,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'c9ea208e70d57b718aeee4ca37093aa12c74ccdc' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd8fffc43102559ef98a4a0bb10dc549557e1aeb7' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: a8cf1d02bd4ec1fa822785ac162bb7ed15babfcc
+      PRODUCT_SHA: 85d1656d9047b61846342365903b5e324f2d2ea6
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -249,6 +256,7 @@ jobs:
           New-Item -ItemType Directory -Path (Join-Path $fixture 'workspace') -Force | Out-Null
           node docs/desktop/synced-library-qualification/cloud-visual-windows.mjs (Resolve-Path next/src-tauri/target/release) $fixture $env:PRODUCT_SHA
       - name: Retain only synthetic Windows screenshots
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-synced-cloud-ui

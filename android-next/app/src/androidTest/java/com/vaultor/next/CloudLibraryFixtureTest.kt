@@ -45,6 +45,7 @@ class CloudLibraryFixtureTest {
         try {
             prefs.themeMode = ThemeMode.OLED
             for ((provider, prefix) in listOf("OneDrive" to "onedrive", "Google Drive" to "drive")) {
+                prefs.themeMode = if (prefix == "onedrive") ThemeMode.Light else ThemeMode.OLED
                 qualify(provider, prefix)
             }
         } finally {
@@ -153,7 +154,7 @@ class CloudLibraryFixtureTest {
                 clickCloudControl("Open library")
                 stage = "open the nested Markdown in the regular editor"
                 tap("Journal/", scroll = true)
-                openEditorWithPointer(scenario, "An external tool wrote this Markdown file.")
+                openEditorWithPointer(scenario, "An external tool wrote this Markdown file.", "$prefix-first-open")
                 capture("$prefix-editor")
                 scenario.onActivity { activity ->
                     val editor = requireNotNull(findEditor(activity.window.decorView))
@@ -175,10 +176,16 @@ class CloudLibraryFixtureTest {
                 enterReadyCloudLibrary(provider)
                 clickCloudControl("Open saved library")
                 clickCloudControl("Journal/")
+                clickCloudControl("Simulate session expiry")
+                showCloudLabel("Session expired. Saved files and local edits are still available.")
+                showCloudLabel("Reconnect account")
+                check(compose.onAllNodesWithText("Reconnect account").fetchSemanticsNodes().size == 1)
+                capture("$prefix-expired")
                 stage = "remain in Journal after cancelling or returning with another account"
                 clickCloudControl("Reconnect account")
                 clickCloudControl("Cancel test sign-in")
                 showCloudLabel("Sign-in cancelled.")
+                capture("$prefix-cancelled")
                 showCloudLabel("From another tool.md")
                 clickCloudControl("Reconnect account")
                 clickCloudControl("Return with a different account")
@@ -186,11 +193,13 @@ class CloudLibraryFixtureTest {
                 showCloudLabel("From another tool.md")
                 stage = "reconnect original account to same folder and reopen the pending edit"
                 clickCloudControl("Reconnect account")
+                showCloudLabel("Test account approval")
+                capture("$prefix-resume")
                 clickCloudControl("Approve test account")
                 showCloudLabel("Test account connected")
                 check(compose.onAllNodesWithText("Files refreshed.").fetchSemanticsNodes().isEmpty())
                 capture("$prefix-reconnected")
-                openEditorWithPointer(scenario, "local hosted edit")
+                openEditorWithPointer(scenario, "local hosted edit", "$prefix-return-open")
                 node("Saved locally. Sync is unavailable.")
                 check(!device.hasObject(By.text("Sync now")))
                 capture("$prefix-offline")
@@ -201,14 +210,22 @@ class CloudLibraryFixtureTest {
         }
     }
 
-    private fun openEditorWithPointer(scenario: ActivityScenario<MainActivity>, expected: String) {
+    private fun openEditorWithPointer(scenario: ActivityScenario<MainActivity>, expected: String, label: String) {
         try {
             showCloudLabel("From another tool.md")
-            tap("From another tool.md")
+            val row = compose.onNodeWithText("From another tool.md").fetchSemanticsNode()
+            val accessibility = node("From another tool.md")
+            val visible = accessibility.visibleBounds
+            val center = accessibility.visibleCenter
+            println("$label compose=${row.boundsInWindow} visible=$visible center=$center enabled=${accessibility.isEnabled} clickable=${accessibility.isClickable}")
+            capture("$label-target")
+            check(visible.contains(center.x, center.y) && accessibility.isEnabled)
+            check(device.click(center.x, center.y)) { "Could not send input to file row" }
             node("Bold", description = true)
             waitForEditor(scenario, expected)
             println("Regular Markdown editor opened from its file row")
         } catch (failure: Throwable) {
+            capture("$label-failed")
             val displayed = listOf("Journal/", "Journal", "From another tool.md", "Journal/From another tool.md",
                 "Synced Library", "Working…", "Wait for the current library operation.",
                 "The file is unavailable offline.", "Unable to open file.").filter { device.hasObject(By.text(it)) }
