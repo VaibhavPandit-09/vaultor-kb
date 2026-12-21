@@ -202,14 +202,14 @@ jobs:
           retention-days: 2
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == 'd8fffc43102559ef98a4a0bb10dc549557e1aeb7' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '2634931de554b4ad4b7a41e3b682c3784b923be0' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: 85d1656d9047b61846342365903b5e324f2d2ea6
+      PRODUCT_SHA: 31d79781ecd46bdb27380d44facd9a248f5db010
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

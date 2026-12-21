@@ -211,6 +211,8 @@ async function reconnectInJournal(prefix) {
   await journal();
   assert.equal(await evaluate("document.querySelector('.next-synced-sidebar').textContent.includes('Files refreshed.')"),false);
   await capture(prefix+'-reconnected');
+  await evaluate(`(${sidebarButton('From another tool.md')})?.scrollIntoView({block:'nearest',behavior:'instant'})`);
+  await capture(prefix+'-folder');
 }
 async function openNote() {
   await tap(label('Open folder Journal'),'Expand Journal in the Library sidebar');
@@ -233,9 +235,12 @@ try {
     assert.equal(await evaluate(`!!(${editorButton('Sync now')})`),false);
     await quit(false);
     await launch();
-    await tap(label('Appearance'),'Select the visual review theme');
-    const theme = provider === 'OneDrive' ? 'Light' : 'OLED black';
-    await tap(`[...document.querySelectorAll('.next-appearance-options button')].find(el=>el.textContent.trim()===${JSON.stringify(theme)})`,'Apply '+theme);
+    await tap('document.querySelector(".next-sidebar button[title=Settings]")','Open Settings to select the visual review theme');
+    const theme = provider === 'OneDrive' ? 'Light' : 'OLED';
+    const themeOption = `[...document.querySelectorAll('.next-settings [role="radio"]')].find(el=>el.textContent.trim()===${JSON.stringify(theme)})`;
+    await tap(themeOption,'Apply '+theme);
+    await eventually(() => evaluate(`(${themeOption})?.getAttribute("aria-checked")==="true" && document.querySelector(".settings-save-status")?.textContent==="Saved"`), 'Theme applied and saved');
+    await tap(label('Close settings'),'Return to the Library');
     await enter(provider,prefix,true);
     await reconnectInJournal(prefix);
     await tap(sidebarButton('From another tool.md'),'Reopen the local draft from the same folder');
