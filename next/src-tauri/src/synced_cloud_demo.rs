@@ -423,7 +423,12 @@ mod tests {
             .online
         );
         demo.execute(Request::OpenLibrary).unwrap();
-        demo.execute(Request::WorkOffline).unwrap();
+        let expired = demo.execute(Request::FixtureExpireSession).unwrap();
+        assert!(!expired.online);
+        assert!(expired.connection_notice.unwrap().starts_with("Session expired."));
+        let cached = serde_json::to_value(expired).unwrap();
+        assert_eq!(cached["opened"], true);
+        assert_eq!(cached["hasSavedFiles"], true);
         assert!(demo.execute(Request::Refresh).is_err());
         let state = demo
             .execute(Request::BeginFixtureSignIn)

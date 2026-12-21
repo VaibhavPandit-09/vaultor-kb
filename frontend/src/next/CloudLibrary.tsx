@@ -126,10 +126,10 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
   const browser = view?.opened && !view.file && <>
         <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions"
           onSubmit={event => {event.preventDefault(); void execute({op:'search',query});}}>
-          <input aria-label="Search files offline" type="search" value={query} disabled={busy} onChange={event => setQuery(event.target.value)}/>
+          <input aria-label="Search files offline" placeholder="Search files offline" type="search" value={query} disabled={busy} onChange={event => setQuery(event.target.value)}/>
           <button type="submit" className="library-button" disabled={busy}>Search</button>
-          <button type="button" className="library-button" disabled={busy}
-            onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>
+          {(query || view.matches) && <button type="button" className="library-button" disabled={busy}
+            onClick={() => {setQuery(''); void execute({op:'search',query:''});}}>Clear search</button>}
           <button type="button" className="library-button" disabled={busy || (!nativeReader && (!view.online || !!view.pendingReturn))}
             onClick={() => {setQuery(''); void execute({op:'refresh'});}}>Refresh files</button>
           {!nativeReader && view.online && <button type="button" className="library-button" disabled={busy}
@@ -151,13 +151,14 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
             onClick={() => void execute({op: openOnMount ? 'openLibrary' : 'status'})}>{openOnMount ? 'Retry opening library' : 'Retry connection status'}</button>
         : <p role="status">{openOnMount ? 'Opening library…' : 'Checking connection…'}</p>)}
       {view && nativeReader && !view.file && <section className="next-sync-setup-stack" aria-label="Library location">
-        <h3>{view.location}</h3>
+        {(!view.opened || !mounts?.sidebar) && <h3>{view.location}</h3>}
         <p>Sync is unavailable. Local edits are kept on this device.</p>
         {view.connectionNotice && <p role="status">{view.connectionNotice}</p>}
+        {error && <p role="alert">{error}</p>}
         {connectionMessage && <p role="status">{connectionMessage}</p>}
         {reconnect && view.opened && <>
           {confirmReconnect && <p id="cloud-reconnect-disclosure">{reconnectDisclosure}</p>}
-          <button type="button" className="library-button" disabled={busy}
+          <button type="button" className={confirmReconnect || error.startsWith('Reconnect') ? "library-button library-button-primary" : "library-button"} disabled={busy}
             aria-describedby={confirmReconnect ? 'cloud-reconnect-disclosure' : undefined}
             onClick={() => void reconnectAccount()}>{confirmReconnect ? 'Agree and reconnect' : 'Reconnect account'}</button>
           {(confirmReconnect || (connecting && cancelReconnect)) && <button type="button" className="library-button"
@@ -177,7 +178,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
             onClick={() => returnFromFixture('cancelled')}>Cancel test sign-in</button>
         </> : view.online ? <>
           <h3>{view.opened ? 'Test account connected' : 'Library destination'}</h3>
-          <p>{view.location}</p>
+          {(!view.opened || !mounts?.sidebar) && <p>{view.location}</p>}
           {!view.opened && <button type="button" className="library-button library-button-primary" disabled={busy}
             onClick={() => void execute({op: 'openLibrary'})}>Open library</button>}
           {view.opened && <button type="button" className="library-button" disabled={busy}
@@ -195,7 +196,7 @@ export default function CloudLibrary({ request, close, onBlockingChange, mounts,
             onClick={() => void execute({op: 'fixtureExpireSession'})}>Simulate session expiry</button>}
       </section>}</>;
   const feedback = <>{busy && <p role="status">Working…</p>}
-    {error && !view?.file && <p role="alert">{error}</p>}</>;
+    {error && !view?.file && (!nativeReader || !view) && <p role="alert">{error}</p>}</>;
   if (view?.opened && mounts?.sidebar && mounts.editor) {
     return <>
       {createPortal(<details open className="next-synced-location">

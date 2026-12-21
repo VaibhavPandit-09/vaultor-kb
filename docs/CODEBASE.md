@@ -1879,3 +1879,5 @@ The cloud reader commits authorized folder paths in the same SQLite snapshot as 
 The gated Drive and OneDrive readers reconnect from the current Library location on Windows and Android. Drive renews its native reader only after verifying the original account and folder, while OneDrive checks the saved account and app root. No reconnect triggers a snapshot refresh or publishes pending edits.
 
 The disposable reconnect walkthrough can inject session expiry independently of provider access. Its Android diagnostics distinguish pointer delivery, the file-open handler and the native result. The capture path uses synthetic note data only. Stable Help availability is unchanged.
+
+The Windows open location shows its name once in the sidebar, uses an identifiable search field and hides the clear action until a query or filtered result exists. An expired-session error sits beside the primary reconnect action.

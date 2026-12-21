@@ -174,8 +174,11 @@ it.each(['Google Drive', 'OneDrive'])('reconnects %s inside the open Library and
       fireEvent.click(await screen.findByRole('button', { name: 'Open library' }));
     }
     fireEvent.click(await screen.findByRole('button', { name: 'Open folder Nested' }));
+    expect(screen.getAllByText('Projects')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh files' }));
     await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Reconnect account' }).classList.contains('library-button-primary')).toBe(true);
     for (let attempt = 0; attempt < 2; attempt++) {
       fireEvent.click(screen.getByRole('button', { name: 'Reconnect account' }));
       if (isDrive) fireEvent.click(screen.getByRole('button', { name: 'Agree and reconnect' }));
