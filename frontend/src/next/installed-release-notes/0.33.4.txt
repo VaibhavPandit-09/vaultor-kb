@@ -1,0 +1,5 @@
+Vaultor Next 0.33.4 for Windows
+
+Open your connected Synced Library in the sidebar. Browse nested folders and open Markdown in the regular note editor. Save locally to keep an edit on this device, then select Sync now when you are ready to send it. Read-only files and conflicting changes are indicated in the editor.
+
+To update from 0.33.3, open Settings → Application and Storage → Check for updates.

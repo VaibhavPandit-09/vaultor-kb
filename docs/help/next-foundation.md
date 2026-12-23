@@ -320,8 +320,16 @@ Live writing feedback is Off by default. Turn it on from the editor’s **Live O
 
 In a managed note, choose **Writing** in the desktop toolbar or press **Ctrl+Alt+R**. **Format → Review writing** also opens the inspector. In docked mode, find it under **More formatting actions**. You can resize the inspector with its divider or the arrow keys when the divider has focus. It docks when the open panes fit and opens as a drawer in narrower layouts. You can close it with Escape from inside the panel. Choose a dictionary dialect and select **Check note**. Use **Check current paragraph** to limit the review to the paragraph where you left the cursor. Larger notes can be reviewed one section at a time. Filter the current results by category and use **Next finding** or **Previous finding** to bring the exact affected text into view and briefly emphasize it without moving the caret. Applying a suggestion refreshes the checked section and keeps review open. Undo in the editor reverts the correction. Use **Ignore** to hide a finding in this note or **Clear ignored findings for this note** to show those findings on the next check. Manual review remains available when live feedback is Off. Live checks pause while manual review is open. Closing review, turning off live feedback, and live inactivity release their worker use. Linked Markdown does not offer this command. In a live correction, use **Ignore** for that note or add a spelling word to the **personal** or **workspace** dictionary. These actions update future checks without editing the note.
 
-### GitHub Synced Library on Android
+### Open a synced Markdown file on Windows
 
-In a configured build, open Library options in a local workspace and choose **GitHub Synced Library**. Choose **Connect GitHub**. Press and hold the displayed code to select it. Enter it only on GitHub’s verification page. After approval, load repositories and choose a writable destination. Check visibility before you publish. Anyone can read changes synced to a public repository.
+After setup, expand the connected location in the Library sidebar. Open its folders or search the cached files, then select a Markdown file to open it in the regular editor. Select **Save locally** to keep an edit available after restart. Select **Sync now** to send the saved edit. If the online version changed, review both copies in the editor before choosing which to keep. Files with unsupported Markdown syntax are read-only.
 
-Choose a branch and folder, then use **Pull branch** to cache Markdown. Search works offline. **Save Markdown** keeps your edits on this device. **Sync note** publishes the selected note. Reopen the same repository, branch and folder to find pending work. If access changes, reload repositories and select a valid grant again. When two versions differ, compare them before keeping your local version or accepting the repository version. Keeping your local version still requires Sync.
+### Reconnect a Synced Library on Windows
+
+Choose **Reconnect account** in the Library sidebar when access expires. Your cached files and saved changes stay available. Reconnecting leaves queued edits on this device until you choose **Sync now**. Closing the note returns keyboard focus to its row in the same folder.
+
+### Synced Library on Android
+
+When access expires, **Reconnect account** stays above the folder contents. You can reconnect and reopen your saved edit in the same folder. Choose **Sync now** when you are ready to send it.
+
+Open **Synced Library** from Library after connecting GitHub. Tap folders to browse the selected location and Back to return to the previous folder. Tap Markdown to open the regular note editor. Saved edits remain available offline. Select **Sync now** to send an edit after reconnecting. Read-only Markdown stays readable. Review both versions if the remote file changed.

@@ -516,6 +516,7 @@ impl<T: GraphqlHttp> Provider for Github<T> {
                 return Err(Error::Limit);
             }
             for child in children {
+                // This namespace is excluded from the library's write scope.
                 if prefix.is_empty() && child.name.eq_ignore_ascii_case(".github") {
                     continue;
                 }
@@ -783,7 +784,8 @@ mod windows_http {
 #[cfg(any(feature = "synced-library-qualification", test))]
 #[path = "synced_library_mock_http.rs"]
 pub mod mock;
-#[cfg(feature = "synced-library-fixture")]
+
+#[cfg(any(feature = "synced-library-fixture", test))]
 #[path = "synced_library_android_mock_http.rs"]
 pub mod android_mock;
 

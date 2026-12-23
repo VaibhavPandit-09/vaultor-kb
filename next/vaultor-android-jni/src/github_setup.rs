@@ -364,6 +364,7 @@ enum Request {
         path: String,
     },
     CloseNote,
+    SaveDocument { editor: Uuid, content: serde_json::Value },
     SaveNote {
         editor: Uuid,
         markdown: String,
@@ -628,11 +629,19 @@ fn run_setup<'local>(
             .start(&mut http, &clock)
             .map(|_| ())
             .map_err(message),
-        Request::Poll { id } => session
-            .auth
-            .poll(id, &mut http, &mut vault, &clock)
-            .map(|_| ())
-            .map_err(message),
+        Request::Poll { id } => {
+            let polled = session.auth.poll(id, &mut http, &mut vault, &clock).map_err(message);
+            if let (Ok(_), Some(selected), Some(handle), Some(_)) = (
+                &polled, &session.selected, session.auth.view(&clock).connection_handle, &branch,
+            ) {
+                let checked = session.auth.with_app_access(handle, &mut http, &mut vault, &clock,
+                    |http, token, account| grants::revalidate(http, token, app.app_id, account, &selected.grant));
+                if checked.is_err() {
+                    session.auth.disconnect(&mut vault).map_err(message)?;
+                    Err("Could not restore access to this library. Reconnect with the account that has access. Your saved files and edits are still available.")
+                } else { Ok(()) }
+            } else { polled.map(|_| ()) }
+        },
         Request::Cancel { id } => session
             .auth
             .cancel(id, &mut vault, &clock)
@@ -647,6 +656,12 @@ fn run_setup<'local>(
         Request::CloseNote => {
             session.browser.close();
             Ok(())
+        }
+        Request::SaveDocument { editor, content } => {
+            let selected = branch.as_deref().ok_or("Choose a location first.")?;
+            session.browser.save_document(&mut cache, selected, editor, &content)
+                .map(|()| notice = Some("Saved on this device"))
+                .map_err(|_| "This change could not be saved safely.")
         }
         Request::SaveNote { editor, markdown } => {
             let selected = branch.as_deref().ok_or("Choose a location first.")?;

@@ -6,8 +6,8 @@ import GoogleDriveSetup from './GoogleDriveSetup';
 import SyncedLibraryFixture from './SyncedLibraryFixture';
 import { SyncedLibraryStoragePicker } from './SyncedLibraryStoragePicker';
 
-export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, mounts, ...props }:
-  ComponentProps<typeof SyncedLibraryFixture> & { cloudPreview: boolean; githubAvailable: boolean; mounts?: CloudMounts }) {
+export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, mounts, openGitHub, ...props }:
+  ComponentProps<typeof SyncedLibraryFixture> & { cloudPreview: boolean; githubAvailable: boolean; mounts?: CloudMounts; openGitHub?: () => void }) {
   const [provider, setProvider] = useState<'github' | 'oneDrive' | 'googleDrive' | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [driveAvailable, setDriveAvailable] = useState(false);
@@ -99,7 +99,11 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
         {oneDriveSetup && nativeBusy && needSignIn && <button type="button" className="library-button"
           onClick={() => void invoke('onedrive_native_auth', {workspace: props.workspace, action: 'cancel'}).catch(() => {})}>Cancel sign-in</button>}
         <button type="button" className="library-button library-button-primary" disabled={!provider || nativeBusy || (provider === 'oneDrive' && nativeAvailable === null)}
-          onClick={() => oneDriveSetup ? void prepareOneDrive(needSignIn) : setConfirmed(true)}>
+          onClick={() => {
+            if (oneDriveSetup) void prepareOneDrive(needSignIn);
+            else if (provider === 'github' && openGitHub) openGitHub();
+            else setConfirmed(true);
+          }}>
           {oneDriveSetup && needSignIn ? 'Sign in with Microsoft' : 'Continue'}
         </button>
       </>}

@@ -1,0 +1,4 @@
+## What’s New
+
+- Reconnect from the Synced Library sidebar while keeping cached files and saved edits available. Sync still runs only when you choose **Sync now**.
+- Closing a synced note returns keyboard focus to that file in the current folder.

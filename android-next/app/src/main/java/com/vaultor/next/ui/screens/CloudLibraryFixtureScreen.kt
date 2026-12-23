@@ -5,6 +5,7 @@ import android.app.Activity
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,6 +70,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     var view by remember(lease) { mutableStateOf<JSONObject?>(null) }
     var query by remember(lease) { mutableStateOf("") }
     var folder by remember(lease) { mutableStateOf("") }
+    var recentPath by remember(lease) { mutableStateOf<String?>(null) }
     var message by remember(lease) { mutableStateOf<String?>(null) }
     var working by remember(lease) { mutableStateOf(false) }
     var confirmReconnect by remember(lease) { mutableStateOf(false) }
@@ -105,6 +107,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                     Log.i("VaultorCloudProbe", "open reply file=${openedFile != null} document=${openedFile?.optJSONObject("content") != null}")
                 }
                 view = response
+                if (op == "open") recentPath = response.optJSONObject("file")?.optString("path")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -185,170 +188,191 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
         )
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp).testTag("cloud-library-scroll"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "heading") {
-            TextButton(onClick = { back() }, enabled = !busy) { Text(if (file == null) "Back to Library" else "Back to files") }
-            Text("Synced Library", style = MaterialTheme.typography.titleLarge)
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (busy) Text("Working…")
-            if (view == null && message != null && nativeReader != null) {
-                TextButton(onClick = { run(if (openOnEntry) "openLibrary" else "status") }, enabled = !busy) {
-                    Text(if (openOnEntry) "Retry opening library" else "Retry connection status")
-                }
+    val pinnedReconnect = view?.takeIf { file == null && it.optBoolean("opened") }?.let { current ->
+        if (nativeReader == null) !current.optBoolean("online") && current.isNull("pendingReturn")
+        else reconnect != null && message?.startsWith("Reconnect") == true
+    } == true
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+        if (pinnedReconnect) {
+            Text("Offline. Saved files are available.", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = {
+                if (nativeReader == null) run("beginFixtureSignIn")
+                else if (reconnectDisclosure != null) confirmReconnect = true else reconnect?.invoke()
+            }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Reconnect account")
             }
         }
-        view?.takeIf { file == null }?.let { current ->
-            item(key = "connection") {
-                if (nativeReader != null) {
-                    Text(current.getString("location"), style = MaterialTheme.typography.titleMedium)
-                    Text("Sync is unavailable. Local edits stay on this device.")
-                    if (connectionNotice.isNotEmpty()) Text(connectionNotice)
-                    if (reconnect != null && current.optBoolean("opened")) {
-                        TextButton(onClick = {
-                            if (reconnectDisclosure != null) confirmReconnect = true else reconnect()
-                        }, enabled = !busy) { Text("Reconnect account") }
+        LazyColumn(
+            Modifier.weight(1f).testTag("cloud-library-scroll"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "heading") {
+                TextButton(onClick = { back() }, enabled = !busy) { Text(if (file == null) "Back to Library" else "Back to files") }
+                Text("Synced Library", style = MaterialTheme.typography.titleLarge)
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (busy) Text("Working…")
+                if (view == null && message != null && nativeReader != null) {
+                    TextButton(onClick = { run(if (openOnEntry) "openLibrary" else "status") }, enabled = !busy) {
+                        Text(if (openOnEntry) "Retry opening library" else "Retry connection status")
                     }
-                    if (!current.optBoolean("opened")) {
-                        Button(onClick = { run("openLibrary") }, enabled = !busy) {
-                            Text(if (current.optBoolean("hasSavedFiles")) "Open saved files" else "Download files")
+                }
+            }
+            view?.takeIf { file == null }?.let { current ->
+                item(key = "connection") {
+                    if (nativeReader != null) {
+                        Text(current.getString("location"), style = MaterialTheme.typography.titleMedium)
+                        Text("Sync is unavailable. Local edits stay on this device.")
+                        if (connectionNotice.isNotEmpty()) Text(connectionNotice)
+                        if (reconnect != null && current.optBoolean("opened") && !pinnedReconnect) {
+                            TextButton(onClick = {
+                                if (reconnectDisclosure != null) confirmReconnect = true else reconnect()
+                            }, enabled = !busy) { Text("Reconnect account") }
                         }
-                    }
-                    return@item
-                }
-                val pending = current.optString("pendingReturn").takeUnless { current.isNull("pendingReturn") }
-                val online = current.optBoolean("online")
-                val opened = current.optBoolean("opened")
-                val cached = current.optBoolean("hasSavedFiles")
-                if (pending != null) {
-                    fun finish(outcome: String) = run("fixtureReturn") {
-                        put("state", pending)
-                        put("outcome", outcome)
-                    }
-                    Text("Test account approval", style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = { finish("approved") }, enabled = !busy) { Text("Approve test account") }
-                    TextButton(onClick = { finish("differentAccount") }, enabled = !busy) { Text("Return with a different account") }
-                    TextButton(onClick = { finish("cancelled") }, enabled = !busy) { Text("Cancel test sign-in") }
-                } else if (online) {
-                    Text(if (opened) "Test account connected" else "Library destination", style = MaterialTheme.typography.titleMedium)
-                    Text(current.optString("location"))
-                    if (!opened) {
-                        Button(onClick = { run("openLibrary") }, enabled = !busy) { Text("Open library") }
-                    }
-                } else {
-                    if (cached && current.isNull("connectionNotice")) Text("Offline. Saved files are available.")
-                    Button(onClick = { run("beginFixtureSignIn") }, enabled = !busy) {
-                        Text(if (cached) "Reconnect account" else "Connect test account")
-                    }
-                    if (!opened && cached) TextButton(onClick = { run("openLibrary") }, enabled = !busy) {
-                        Text("Open saved library")
-                    }
-                }
-                if (!current.isNull("connectionNotice")) Text(current.getString("connectionNotice"))
-                if (opened && !online && pending == null && current.isNull("connectionNotice")) {
-                    TextButton(onClick = { run("fixtureExpireSession") }, enabled = !busy) { Text("Simulate session expiry") }
-                }
-            }
-        }
-        when {
-            view == null && nativeReader == null -> item(key = "choose-storage") {
-                val available = listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive) +
-                    if (driveAvailable || useInjectedTransport) listOf(SyncedStorage.GoogleDrive) else emptyList()
-                SyncedLibraryStoragePicker(available, storage) { storage = it }
-                Button(onClick = {
-                    when (storage) {
-                        SyncedStorage.GitHub -> openGitHub()
-                        SyncedStorage.GoogleDrive -> if (useInjectedTransport) run("status") else
-                            screenContext.startActivity(Intent().setClassName(
-                                screenContext.packageName, "com.vaultor.next.synced.GoogleDriveQualificationActivity",
-                            ).putExtra("lease", lease))
-                        SyncedStorage.OneDrive -> {
-                            if (!useInjectedTransport && oneDriveAvailable) {
-                                screenContext.startActivity(Intent().setClassName(
-                                    screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
-                                ).putExtra("workspace", workspaceId).putExtra("lease", lease))
-                            } else run("status")
-                        }
-                        null -> Unit
-                    }
-                },
-                    enabled = storage != null && !busy) { Text("Continue") }
-            }
-            view?.optBoolean("opened") != true -> Unit
-            file != null -> item(key = "file:" + file.getString("editor")) {
-                Text(file.getString("path"), style = MaterialTheme.typography.titleMedium)
-                Text(if (file.optBoolean("pending")) "Saved locally. Sync is unavailable." else "Available offline")
-                Text(file.optString("readOnlyReason", "Available to read offline"))
-                Text(file.getString("markdown"))
-                if (!file.isNull("conflict")) {
-                    Text("Review conflicting changes", style = MaterialTheme.typography.titleMedium)
-                    Text(file.getString("conflict"))
-                    if (!file.isNull("onlineMarkdown")) {
-                        Text("Online version", style = MaterialTheme.typography.labelLarge)
-                        Text(file.getString("onlineMarkdown"))
-                    }
-                }
-            }
-            else -> {
-                val paths = pathList(view?.optJSONArray("paths"))
-                val matches = view?.optJSONArray("matches")?.let(::pathList)
-                val folderPaths = pathList(view?.optJSONArray("folders"))
-                val current = folder.takeIf { it.isEmpty() || it in folderPaths || paths.any { path -> path.startsWith("$it/") } }.orEmpty()
-                val prefix = if (current.isEmpty()) "" else "$current/"
-                val visible = paths.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
-                val folders = if (matches == null) {
-                    val cached = folderPaths.filter { it.startsWith(prefix) && it != current }
-                        .map { it.removePrefix(prefix).substringBefore('/') }
-                    (cached + visible.mapNotNull { name -> name.substringBefore('/').takeIf { '/' in name } }).distinct()
-                } else emptyList()
-                val files = matches ?: visible.filter { '/' !in it }.map { prefix + it }
-                item(key = "search") {
-                    OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
-                        label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth().testTag("cloud-search"))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { run("search") { put("query", query) } }, enabled = !busy) { Text("Search") }
-                        if (matches != null) {
-                            TextButton(onClick = { query = ""; run("search") { put("query", "") } }, enabled = !busy) {
-                                Text("Clear search")
+                        if (!current.optBoolean("opened")) {
+                            Button(onClick = { run("openLibrary") }, enabled = !busy) {
+                                Text(if (current.optBoolean("hasSavedFiles")) "Open saved files" else "Download files")
                             }
                         }
-                        TextButton(onClick = { query = ""; run("refresh") },
-                            enabled = !busy && (nativeReader != null || (view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true))) {
-                            Text("Refresh files")
+                        return@item
+                    }
+                    val pending = current.optString("pendingReturn").takeUnless { current.isNull("pendingReturn") }
+                    val online = current.optBoolean("online")
+                    val opened = current.optBoolean("opened")
+                    val cached = current.optBoolean("hasSavedFiles")
+                    if (pending != null) {
+                        fun finish(outcome: String) = run("fixtureReturn") {
+                            put("state", pending)
+                            put("outcome", outcome)
+                        }
+                        Text("Test account approval", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = { finish("approved") }, enabled = !busy) { Text("Approve test account") }
+                        TextButton(onClick = { finish("differentAccount") }, enabled = !busy) { Text("Return with a different account") }
+                        TextButton(onClick = { finish("cancelled") }, enabled = !busy) { Text("Cancel test sign-in") }
+                    } else if (online) {
+                        Text(if (opened) "Test account connected" else "Library destination", style = MaterialTheme.typography.titleMedium)
+                        Text(current.optString("location"))
+                        if (!opened) {
+                            Button(onClick = { run("openLibrary") }, enabled = !busy) { Text("Open library") }
+                        }
+                    } else {
+                        if (!pinnedReconnect) {
+                            if (cached && current.isNull("connectionNotice")) Text("Offline. Saved files are available.")
+                            Button(onClick = { run("beginFixtureSignIn") }, enabled = !busy) {
+                                Text(if (cached) "Reconnect account" else "Connect test account")
+                            }
+                        }
+                        if (!opened && cached) TextButton(onClick = { run("openLibrary") }, enabled = !busy) {
+                            Text("Open saved library")
                         }
                     }
-                    if (matches == null && current.isNotEmpty()) {
-                        TextButton(onClick = { folder = current.substringBeforeLast('/', "") }, enabled = !busy) { Text("Parent folder") }
-                        Text(current)
+                    if (!current.isNull("connectionNotice")) Text(current.getString("connectionNotice"))
+                    if (opened && !online && pending == null && current.isNull("connectionNotice")) {
+                        TextButton(onClick = { run("fixtureExpireSession") }, enabled = !busy) { Text("Simulate session expiry") }
                     }
-                    if (files.isEmpty() && folders.isEmpty()) Text(if (matches == null) "No supported files in this folder." else "No matching files.")
                 }
-                items(folders, key = { "folder:$it" }) { name ->
-                    TextButton(onClick = { folder = prefix + name }, enabled = !busy) { Text("$name/") }
+            }
+            when {
+                view == null && nativeReader == null -> item(key = "choose-storage") {
+                    val available = listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive) +
+                        if (driveAvailable || useInjectedTransport) listOf(SyncedStorage.GoogleDrive) else emptyList()
+                    SyncedLibraryStoragePicker(available, storage) { storage = it }
+                    Button(onClick = {
+                        when (storage) {
+                            SyncedStorage.GitHub -> openGitHub()
+                            SyncedStorage.GoogleDrive -> if (useInjectedTransport) run("status") else
+                                screenContext.startActivity(Intent().setClassName(
+                                    screenContext.packageName, "com.vaultor.next.synced.GoogleDriveQualificationActivity",
+                                ).putExtra("lease", lease))
+                            SyncedStorage.OneDrive -> {
+                                if (!useInjectedTransport && oneDriveAvailable) {
+                                    screenContext.startActivity(Intent().setClassName(
+                                        screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
+                                    ).putExtra("workspace", workspaceId).putExtra("lease", lease))
+                                } else run("status")
+                            }
+                            null -> Unit
+                        }
+                    },
+                        enabled = storage != null && !busy) { Text("Continue") }
                 }
-                items(files, key = { "file:$it" }) { path ->
-                    val probe = if (useInjectedTransport) Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
-                                    Log.i("VaultorCloudProbe", "file row pointer ${event.type}")
+                view?.optBoolean("opened") != true -> Unit
+                file != null -> item(key = "file:" + file.getString("editor")) {
+                    Text(file.getString("path"), style = MaterialTheme.typography.titleMedium)
+                    Text(if (file.optBoolean("pending")) "Saved locally. Sync is unavailable." else "Available offline")
+                    Text(file.optString("readOnlyReason", "Available to read offline"))
+                    Text(file.getString("markdown"))
+                    if (!file.isNull("conflict")) {
+                        Text("Review conflicting changes", style = MaterialTheme.typography.titleMedium)
+                        Text(file.getString("conflict"))
+                        if (!file.isNull("onlineMarkdown")) {
+                            Text("Online version", style = MaterialTheme.typography.labelLarge)
+                            Text(file.getString("onlineMarkdown"))
+                        }
+                    }
+                }
+                else -> {
+                    val paths = pathList(view?.optJSONArray("paths"))
+                    val matches = view?.optJSONArray("matches")?.let(::pathList)
+                    val folderPaths = pathList(view?.optJSONArray("folders"))
+                    val current = folder.takeIf { it.isEmpty() || it in folderPaths || paths.any { path -> path.startsWith("$it/") } }.orEmpty()
+                    val prefix = if (current.isEmpty()) "" else "$current/"
+                    val visible = paths.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+                    val folders = if (matches == null) {
+                        val cached = folderPaths.filter { it.startsWith(prefix) && it != current }
+                            .map { it.removePrefix(prefix).substringBefore('/') }
+                        (cached + visible.mapNotNull { name -> name.substringBefore('/').takeIf { '/' in name } }).distinct()
+                    } else emptyList()
+                    val files = matches ?: visible.filter { '/' !in it }.map { prefix + it }
+                    item(key = "search") {
+                        OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
+                            label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth().testTag("cloud-search"))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { run("search") { put("query", query) } }, enabled = !busy) { Text("Search") }
+                            if (matches != null) {
+                                TextButton(onClick = { query = ""; run("search") { put("query", "") } }, enabled = !busy) {
+                                    Text("Clear search")
                                 }
                             }
+                            TextButton(onClick = { query = ""; run("refresh") },
+                                enabled = !busy && (nativeReader != null || (view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true))) {
+                                Text("Refresh files")
+                            }
                         }
-                    } else Modifier
-                    TextButton(onClick = { run("open") { put("path", path) } }, enabled = !busy,
-                        modifier = probe.heightIn(min = 48.dp).testTag("cloud-file-row")) {
-                        Text(if (matches == null) path.substringAfterLast('/') else path)
+                        if (matches == null && current.isNotEmpty()) {
+                            TextButton(onClick = { folder = current.substringBeforeLast('/', "") }, enabled = !busy) { Text("Parent folder") }
+                            Text(current)
+                        }
+                        if (files.isEmpty() && folders.isEmpty()) Text(if (matches == null) "No supported files in this folder." else "No matching files.")
                     }
-                }
-                if (nativeReader == null && view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true) {
-                    item(key = "fixture-actions") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { run("workOffline") }, enabled = !busy) { Text("Work offline") }
-                            TextButton(onClick = { run("fixturePartialRefresh") }, enabled = !busy) { Text("Simulate partial refresh") }
+                    val recentInFolder = matches == null && recentPath?.let(files::contains) == true
+                    val folderRows = folders.map { prefix + it }
+                    val rows = if (recentInFolder) files.sortedBy { it != recentPath } + folderRows else folderRows + files
+                    items(rows, key = { it }) { path ->
+                        if (path in folderRows) {
+                            TextButton(onClick = { folder = path }, enabled = !busy) { Text("${path.substringAfterLast('/')}/") }
+                        } else {
+                            val probe = if (useInjectedTransport) Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+                                            Log.i("VaultorCloudProbe", "file row pointer ${event.type}")
+                                        }
+                                    }
+                                }
+                            } else Modifier
+                            TextButton(onClick = { run("open") { put("path", path) } }, enabled = !busy,
+                                modifier = probe.heightIn(min = 48.dp).testTag("cloud-file-row")) {
+                                Text(if (matches == null) path.substringAfterLast('/') else path)
+                            }
+                        }
+                    }
+                    if (nativeReader == null && view?.optBoolean("online") == true && view?.isNull("pendingReturn") == true) {
+                        item(key = "fixture-actions") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { run("workOffline") }, enabled = !busy) { Text("Work offline") }
+                                TextButton(onClick = { run("fixturePartialRefresh") }, enabled = !busy) { Text("Simulate partial refresh") }
+                            }
                         }
                     }
                 }

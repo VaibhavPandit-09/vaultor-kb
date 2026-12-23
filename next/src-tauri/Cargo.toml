@@ -1,6 +1,6 @@
 [package]
 name = "vaultor-next"
-version = "0.33.3"
+version = "0.33.5"
 edition = "2021"
 default-run = "vaultor-next"
 

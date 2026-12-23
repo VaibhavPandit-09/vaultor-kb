@@ -106,3 +106,5 @@ Search matches paths and the latest locally visible Markdown within the selected
 Android can reuse the shared `FolderScope`, `Github::in_folder`, `Github::verify_folder` and `Library::search_paths`. Its native session must persist the choice by workspace, immutable repository and branch, isolate the root and each directory's outbox, and invalidate stale editor handles. Empty input must be an explicit root selection. The browser opens the fixed GitHub device verification page without putting a code or token in the URL. Public and private repositories require the same exact native deployment pins, selected installation and user push permission. Internal or unverified visibility is refused.
 
 For the separately qualified Drive and OneDrive work, see [cloud folder adapters](SYNCED-LIBRARY-CLOUD-PROVIDERS.md).
+
+The Windows Library sidebar expands the active connected location. Cached Markdown opens in the workspace editor and local Save is separate from Sync now. Conflict review preserves both versions until the user chooses. Files the editor cannot round-trip safely remain read-only.

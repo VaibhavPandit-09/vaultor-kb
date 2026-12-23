@@ -185,6 +185,8 @@ pub enum Request {
     SelectFolder { path: Option<String> },
     Search { query: String },
     OpenNote { path: String },
+    CloseNote { session: Uuid },
+    SaveDocument { session: Uuid, content: serde_json::Value },
     Save { session: Uuid, markdown: String },
     PullBranch { branch: String },
     Sync { session: Uuid },
@@ -303,6 +305,16 @@ impl Session {
             }
             Request::PollAuthorization { id } => {
                 self.auth.poll(id, &mut self.network, &mut self.vault, &self.clock).map_err(message)?;
+                if let (Some(app), Some(grant), Some(handle), Some(_)) = (
+                    &self.app, &self.selected, self.auth.view(&self.clock).connection_handle, &self.notes.branch,
+                ) {
+                    let checked = self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                        |http, token, account| grants::revalidate(http, token, app.app_id, account, grant));
+                    if checked.is_err() {
+                        self.auth.disconnect(&mut self.vault).map_err(message)?;
+                        return Err("Could not restore access to this library. Reconnect with the account that has access. Your saved files and edits are still available.".into());
+                    }
+                }
             }
             Request::CancelAuthorization { id } => {
                 self.auth.cancel(id, &mut self.vault, &self.clock).map_err(message)?;
@@ -425,6 +437,8 @@ impl Session {
             }
             Request::Search { query } => matches = Some(self.notes.search(&query).map_err(local)?),
             Request::OpenNote { path } => self.notes.open(path).map_err(local)?,
+            Request::CloseNote { session } => self.notes.close(session).map_err(local)?,
+            Request::SaveDocument { session, content } => self.notes.save_document(session, &content)?,
             Request::Save { session, markdown } => self.notes.save(session, &markdown).map_err(local)?,
             Request::Resolve { session, review, keep_local } => {
                 self.notes.resolve(session, review, keep_local).map_err(local)?;

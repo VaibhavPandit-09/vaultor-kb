@@ -78,6 +78,18 @@ mod tests {
     }
 
     #[test]
+    fn managed_editor_marks_cannot_be_silently_dropped_from_a_synced_save() {
+        let source = "# Heading\n\nOriginal **bold** text.\n";
+        let content = project(source).content.unwrap();
+        for mark in ["underline", "highlight", "textStyle"] {
+            let mut candidate = content.clone();
+            candidate["content"][1]["content"][0]["marks"] = serde_json::json!([{ "type": mark }]);
+            assert!(patch(source, &candidate).unwrap_err().contains("not supported"));
+        }
+        assert_eq!(patch(source, &content).unwrap(), source);
+    }
+
+    #[test]
     fn unsupported_source_stays_read_only() {
         let source = "Ordinary text\n\n<div>Preserve this verbatim.</div>\n";
         assert!(project(source).content.is_none());

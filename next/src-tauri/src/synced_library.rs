@@ -335,7 +335,7 @@ impl<'db> Library<'db> {
     }
 
     /// Cloud folders and Markdown are published in the same SQLite transaction.
-    pub(crate) fn replace_cloud_snapshot(
+    pub fn replace_cloud_snapshot(
         &mut self,
         previous: Option<&SnapshotVersion>,
         commit: &str,
@@ -345,7 +345,8 @@ impl<'db> Library<'db> {
         self.replace_snapshot_inner(previous, commit, notes, Some(folders))
     }
 
-    pub(crate) fn cloud_folder_paths(&self) -> Result<Vec<String>, Error> {
+    /// Read the explicitly cached directories in this selected location.
+    pub fn cloud_folder_paths(&self) -> Result<Vec<String>, Error> {
         let mut query = self.db.prepare(
             "SELECT path FROM sync_library_folders WHERE library_id = ?1 ORDER BY path",
         )?;
@@ -1074,6 +1075,27 @@ mod tests {
             library.plan("new.md").unwrap().unwrap().1,
             Plan::Conflict(Conflict::RemoteCreated)
         );
+    }
+
+    #[test]
+    fn folder_inventory_reopens_and_rolls_back_with_its_note_snapshot() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let note = RemoteNote { path: PATH, blob: "old-blob", markdown: ORIGINAL };
+        let mut library = open(&mut db, "folders");
+        library.replace_cloud_snapshot(None, "first", &[note], &["Projects", "Projects/Empty"]).unwrap();
+        let saved = library.snapshot_version().unwrap().unwrap();
+        library.enqueue(&saved, PATH, EDITED).unwrap();
+        let replacement = RemoteNote { path: "Another.md", blob: "new-blob", markdown: ORIGINAL };
+        assert!(matches!(
+            library.replace_cloud_snapshot(Some(&saved), "broken", &[replacement], &["New", "New/../Invalid"]),
+            Err(Error::InvalidPath)
+        ));
+        let mut reopened = open(&mut db, "folders");
+        assert_eq!(reopened.cloud_folder_paths().unwrap(), ["Projects", "Projects/Empty"]);
+        assert_eq!(reopened.snapshot_version().unwrap(), Some(saved));
+        assert_eq!(reopened.paths().unwrap(), [PATH]);
+        assert_eq!(reopened.open_editor(PATH).unwrap().markdown.as_deref(), Some(EDITED));
+        assert!(open(&mut db, "other").cloud_folder_paths().unwrap().is_empty());
     }
 
     #[test]

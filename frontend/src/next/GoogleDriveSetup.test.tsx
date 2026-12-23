@@ -65,6 +65,19 @@ it('admits a consented folder into the regular editor and saves locally without 
 });
 
 
+it('hands GitHub selection back to the normal Library without opening a cloud transport', async () => {
+  const openGitHub = vi.fn();
+  invoke.mockResolvedValue(false);
+  render(<EscapeManagerProvider><SyncedLibraryEntry workspace="fixture" close={() => {}}
+    onBlockingChange={() => {}} cloudPreview githubAvailable openGitHub={openGitHub}/></EscapeManagerProvider>);
+  fireEvent.click(screen.getByRole('radio', {name: 'GitHub'}));
+  fireEvent.click(screen.getByRole('button', {name: 'Continue'}));
+  expect(openGitHub).toHaveBeenCalledOnce();
+  expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+    'onedrive_native_available', 'google_drive_native_available',
+  ]);
+});
+
 it('returns from Microsoft consent to the destination and opens the files in one action', async () => {
   let consented = false;
   let attempts = 0;
