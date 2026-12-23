@@ -87,6 +87,18 @@ class NativeSyncedEditorJourneyTest {
                     shell("cmd connectivity airplane-mode disable")
                     shell("svc wifi enable")
                     waitForNetwork(true)
+                    stage = "reconnect from the same folder with the saved edit pending"
+                    check(device.pressBack())
+                    node("field-notes.md", scroll = true)
+                    tap("Connection settings", scroll = true)
+                    tap("Disconnect GitHub", scroll = true)
+                    tap("Reconnect account", scroll = true)
+                    tap("Copy code & open GitHub", scroll = true)
+                    node("Refresh files", scroll = true)
+                    tap("field-notes.md", scroll = true)
+                    waitForEditor(scenario, "local fixture")
+                    node("Changes waiting to sync")
+                    stage = "sync explicitly after reconnect"
                     tap("Sync now")
                     try {
                         node("Sync confirmed")

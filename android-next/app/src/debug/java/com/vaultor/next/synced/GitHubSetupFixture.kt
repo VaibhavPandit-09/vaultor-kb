@@ -81,6 +81,7 @@ private class GitHubSetupFixture : Interceptor, GitHubSetupFixtureControls {
         return when (request.url.encodedPath) {
             "/login/device/code" -> {
                 check(form.keys == setOf("client_id"))
+                deviceApproved.set(false)
                 """{"device_code":"fixture_setup_device","user_code":"DEMO-SETUP","verification_uri":"https://github.com/login/device","expires_in":60,"interval":2}"""
             }
             "/login/oauth/access_token" -> when (form["grant_type"]) {

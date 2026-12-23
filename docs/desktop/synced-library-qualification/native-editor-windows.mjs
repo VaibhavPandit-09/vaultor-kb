@@ -214,6 +214,18 @@ try {
   await tap('[...document.querySelectorAll(".next-synced-note button")].find(el=>el.textContent.trim()==="Save locally")','Save in the outbox');
   await eventually(()=>evaluate('document.querySelector(".next-synced-note")?.textContent.includes("Changes waiting to sync")'),'Saved without publishing');
   await tap(label('Close synced note'),'Close the saved note');
+  await eventually(()=>evaluate(`document.activeElement === ${sidebarButton('field-notes.md')}`),'Focus returned to the exact file row');
+  await tap(sidebarButton('Connection settings'),'Open connection settings from the folder');
+  await tap(button('Connection settings'),'Expand connection settings');
+  await tap(button('Disconnect'),'Disconnect without clearing the outbox');
+  await eventually(()=>evaluate(`!${button('Disconnect')}`),'Disconnect finished');
+  await tap(label('Close modal'),'Return to the same folder');
+  await tap(sidebarButton('Reconnect account'),'Reconnect from cached files');
+  await tap(button('Approve simulated device'),'Approve the replacement grant');
+  await eventually(()=>evaluate("!document.querySelector('.next-sync-fixture')"),'Grant validated and setup dismissed');
+  await tap(sidebarButton('field-notes.md'),'Reopen the same cached file');
+  await eventually(()=>evaluate(`${note}?.textContent.includes("locally edited") && document.querySelector(".next-synced-note")?.textContent.includes("Changes waiting to sync")`),'Reconnect preserved the exact queued edit');
+  await tap(label('Close synced note'),'Close before restart');
   await quit(false);
   await launch();
   await openNested();
