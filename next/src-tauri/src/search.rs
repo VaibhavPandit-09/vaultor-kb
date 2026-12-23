@@ -2,6 +2,7 @@ use crate::domain::{error, Workspace};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,6 +83,41 @@ fn search_snippet(raw: &str) -> Option<Value> {
     }
     (!text.trim().is_empty()).then(|| json!({"text":text,"highlights":highlights}))
 }
+fn page_snippets(
+    db: &rusqlite::Connection,
+    expression: &str,
+    seqs: &[i64],
+) -> Result<HashMap<i64, Value>, String> {
+    let Some((first, rest)) = seqs.split_first() else {
+        return Ok(HashMap::new());
+    };
+    let (min, max) = rest.iter().fold((*first, *first), |(min, max), &seq| {
+        (min.min(seq), max.max(seq))
+    });
+    let ids = serde_json::to_string(seqs).map_err(error)?;
+    // The bare rowid bounds let FTS5 seek into the match stream once. The
+    // unary plus keeps page membership outside the FTS plan, avoiding one
+    // FTS cursor per selected row while restricting snippet work to this page.
+    let mut stmt = db.prepare(
+        "SELECT rowid,snippet(note_search,1,char(1),char(2),' ... ',24)
+         FROM note_search
+         WHERE note_search MATCH ?1 AND rowid BETWEEN ?2 AND ?3
+           AND +rowid IN (SELECT value FROM json_each(?4))",
+    ).map_err(error)?;
+    let rows = stmt.query_map(params![expression, min, max, ids], |row| {
+        let text: String = row.get(1)?;
+        Ok((row.get::<_, i64>(0)?, search_snippet(&text)))
+    }).map_err(error)?;
+    let mut snippets = HashMap::new();
+    for row in rows {
+        let (seq, snippet) = row.map_err(error)?;
+        if let Some(snippet) = snippet {
+            snippets.insert(seq, snippet);
+        }
+    }
+    Ok(snippets)
+}
+
 impl Workspace {
     pub(crate) fn search(
         &self,
@@ -217,10 +253,7 @@ impl Workspace {
             )
             .map_err(error)?;
         let limit = limit.unwrap_or(100).clamp(1, 100) as usize;
-        let excerpt = if options.content && filtered {
-            "(SELECT snippet(note_search,1,char(1),char(2),' ... ',24) FROM note_search WHERE rowid=r.seq AND note_search MATCH ?2)"
-        } else { "NULL" };
-        let sql=format!("SELECT r.seq,r.id,r.title,r.revision,r.updated_at,{key},CASE WHEN r.id LIKE 'linked:%' THEN 'linked' ELSE COALESCE((SELECT kind FROM managed_originals WHERE resource_id=r.id),'note') END,{category},{excerpt},(SELECT d.path FROM linked_documents d WHERE d.id=substr(r.id,8) AND r.id LIKE 'linked:%') FROM visible_resources r WHERE {predicate} AND (?3=0 OR {comparison}) ORDER BY {sort} LIMIT ?6 OFFSET ?13");
+        let sql=format!("SELECT r.seq,r.id,r.title,r.revision,r.updated_at,{key},CASE WHEN r.id LIKE 'linked:%' THEN 'linked' ELSE COALESCE((SELECT kind FROM managed_originals WHERE resource_id=r.id),'note') END,{category},(SELECT d.path FROM linked_documents d WHERE d.id=substr(r.id,8) AND r.id LIKE 'linked:%') FROM visible_resources r WHERE {predicate} AND (?3=0 OR {comparison}) ORDER BY {sort} LIMIT ?6 OFFSET ?13");
         let seq = cursor.as_ref().map_or(0, |c| c.seq);
         // Created uses integer comparison, other sorts compare text keys.
         let pivot = if options.order == "created" && options.view != "recent" {
@@ -231,10 +264,19 @@ impl Workspace {
         let mut stmt = self.db.prepare(&sql).map_err(error)?;
         let mut rows=stmt.query_map(params![options.collection,expr,cursor.is_some(),pivot,seq,(limit+1) as i64,options.view=="trash",options.tag,options.view,tag_list,options.any_tag,options.query,offset],|r|{
             let key=if options.order=="created" && options.view!="recent" {r.get::<_,i64>(0)?.to_string()}else{r.get::<_,String>(5)?};
-            Ok((r.get::<_,i64>(0)?,key,json!({"id":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"revision":r.get::<_,i64>(3)?,"updatedAt":r.get::<_,String>(4)?,"kind":r.get::<_,String>(6)?,"fileCategory":r.get::<_,String>(7)?,"searchSnippet":r.get::<_,Option<String>>(8)?.as_deref().and_then(search_snippet),"sourcePath":r.get::<_,Option<String>>(9)?})))
+            Ok((r.get::<_,i64>(0)?,key,json!({"id":r.get::<_,String>(1)?,"title":r.get::<_,String>(2)?,"revision":r.get::<_,i64>(3)?,"updatedAt":r.get::<_,String>(4)?,"kind":r.get::<_,String>(6)?,"fileCategory":r.get::<_,String>(7)?,"searchSnippet":null,"sourcePath":r.get::<_,Option<String>>(8)?})))
         }).map_err(error)?.collect::<Result<Vec<_>,_>>().map_err(error)?;
         let more = rows.len() > limit;
         rows.truncate(limit);
+        if let Some(expression) = expr.as_deref().filter(|_| options.content && !rows.is_empty()) {
+            let seqs: Vec<_> = rows.iter().map(|row| row.0).collect();
+            let mut snippets = page_snippets(&self.db, expression, &seqs)?;
+            for (seq, _, item) in &mut rows {
+                if let Some(snippet) = snippets.remove(seq) {
+                    item["searchSnippet"] = snippet;
+                }
+            }
+        }
         let next = if more {
             let row = rows.last().unwrap();
             json!(SearchCursor {
@@ -249,5 +291,30 @@ impl Workspace {
         Ok(
             json!({"items":rows.into_iter().map(|r|r.2).collect::<Vec<_>>(),"next":next,"total":total}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_snippets;
+    use rusqlite::Connection;
+    use serde_json::json;
+
+    #[test]
+    fn snippets_follow_the_page_ids_and_keep_utf16_ranges() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE VIRTUAL TABLE note_search USING fts5(title,body);
+             INSERT INTO note_search(rowid,title,body) VALUES
+                (1,'First','😀 nebula'),
+                (2,'Outside the page','nebula'),
+                (3,'Filename-only hit','plain text'),
+                (4,'nebula','Title match');",
+        ).unwrap();
+        let snippets = page_snippets(&db, r#""nebula"*"#, &[4, 3, 1]).unwrap();
+        assert_eq!(snippets.len(), 2);
+        assert_eq!(snippets[&1], json!({"text":"😀 nebula","highlights":[{"start":3,"end":9}]}));
+        assert_eq!(snippets[&4], json!({"text":"Title match","highlights":[]}));
+        assert!(page_snippets(&db, r#""nebula"*"#, &[]).unwrap().is_empty());
     }
 }
