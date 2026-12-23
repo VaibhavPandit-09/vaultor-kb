@@ -188,3 +188,7 @@ Windows. Keep the feature out of a Mac installer until native
 credential storage and grant validation are added and qualified there. Confirm
 Help reflects the platform availability and preserve the existing Mac signing
 and updater path.
+
+## Windows 0.33.5 reconnect
+
+The shared desktop Library places Reconnect account beside cached files and returns keyboard focus to the same note when the editor closes. Mac qualification should exercise reconnect, queued edits and explicit Sync using its existing native setup and signing lane. The Windows hosted result is platform-specific.

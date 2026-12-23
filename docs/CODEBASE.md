@@ -535,11 +535,14 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
-### 2026-12-23 — Keep the current synced folder usable during reconnect
+### 2026-12-23 — Android 0.2.10 reconnect candidate
 
-The active Windows and Android GitHub Library views offer Reconnect account beside the cached files. The native setup verifies the selected grant on return. Reconnection neither refreshes the tree nor publishes the outbox. Both platforms prioritize the recently opened file in the current folder. Windows restores focus to its row; Android wraps search and refresh controls, maintains 48 dp file targets, and keeps the disconnected action outside the folder’s scrolling content.
+Reconnect stays outside the scrollable folder contents. The regular Synced Library and editor retain the selected folder and queued Markdown when the existing grant is reauthorized. Explicit Sync remains separate. The [Android-only emulator qualification](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/51284853906/job/158421167212) exercised this change at 125% text size with simulated provider responses. Code 52 preserves the existing application identity and update verification policy.
 
-The shared cache can commit explicit folder paths together with note content. It keeps the previous tree and queued edits on a failed snapshot. GitHub still derives its tree from note paths. Drive and OneDrive activation and release configuration remain on the separate provider line. The source of the shared storage, compact file layout and reconnect behavior is the development branch’s previously qualified provider work.
+### 2026-12-23 — Windows 0.33.5 reconnect candidate
+
+The Windows Library reconnect action revalidates the selected GitHub grant. Cached notes and pending writes stay scoped to the selected repository and folder, and explicit Sync remains the only publication action. Closing a synced editor restores keyboard focus to the previously opened file row. The Windows file handling and shared cache match the hosted WebView2 qualification on product 7f45371c. Android runtime, new provider gates and updater trust policy are unchanged from the canonical source baseline.
+
 
 ### 2026-12-23 — Reconcile the published Windows and Android source lines
 
