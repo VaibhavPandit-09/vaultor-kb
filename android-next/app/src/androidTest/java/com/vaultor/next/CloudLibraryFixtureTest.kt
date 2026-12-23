@@ -71,9 +71,31 @@ class CloudLibraryFixtureTest {
         }
     }
 
-    private fun launch(): ActivityScenario<MainActivity> {
+    @Test
+    fun opensConfiguredNativeProvidersWithoutTheFixtureIntent() {
+        check(BuildConfig.DEBUG && BuildConfig.CLOUD_NATIVE_AUTH &&
+            BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty())
+        for ((provider, signIn) in listOf(
+            "OneDrive" to "Sign in with Microsoft",
+            "Google Drive" to "Connect Google Drive",
+        )) {
+            launch(injected = false).use {
+                enterReadyCloudLibrary(provider)
+                compose.waitUntil(20_000) { device.hasObject(By.text(signIn)) }
+                check(!device.hasObject(By.text("Connect test account")))
+                if (provider == "OneDrive") {
+                    tap("Back to Library")
+                } else {
+                    check(device.pressBack())
+                }
+                compose.waitUntil(20_000) { device.hasObject(By.text("Continue")) }
+            }
+        }
+    }
+
+    private fun launch(injected: Boolean = true): ActivityScenario<MainActivity> {
         val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
-            .putExtra("vaultor.cloud.qualification", true)
+            .putExtra("vaultor.cloud.qualification", injected)
         return ActivityScenario.launch(intent)
     }
 

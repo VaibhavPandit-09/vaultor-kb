@@ -67,7 +67,7 @@ export default function GoogleDriveSetup({ workspace, close, onBlockingChange, m
       return { connected: true, message: 'Account reconnected. Refresh files when you’re ready.' };
     }}/>;
 
-  return <AppModal open title={trail.length ? "Choose a folder" : "Connect to Google Drive"} onClose={end} description="Use a disposable account in this qualification build.">
+  return <AppModal open title={trail.length ? "Choose a folder" : "Connect to Google Drive"} onClose={end} description="Choose where this library is stored. Saved files stay available offline.">
     <div className="next-sync-setup-stack">
       {!trail.length ? <>
         {saved && <>

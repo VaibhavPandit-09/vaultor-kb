@@ -209,10 +209,16 @@ async fn cloud_provider_fixture(
 }
 
 #[cfg(all(windows, feature = "cloud-provider-qualification"))]
+fn cloud_native_qualification(app: &tauri::AppHandle) -> bool {
+    app.config().identifier == "com.vaultor.next.experimental"
+        && matches!(option_env!("VAULTOR_CLOUD_NATIVE_QUALIFICATION"), Some("enabled"))
+}
+
+#[cfg(all(windows, feature = "cloud-provider-qualification"))]
 #[tauri::command]
 fn google_drive_native_available(app: tauri::AppHandle) -> bool {
-    cloud_provider_fixture_available()
-        && app.config().identifier == "com.vaultor.next.experimental"
+    (cloud_native_qualification(&app) || (cloud_provider_fixture_available()
+        && app.config().identifier == "com.vaultor.next.experimental"))
         && vaultor_next::synced_drive_folder::desktop_enabled()
 }
 
@@ -333,11 +339,14 @@ async fn google_drive_native(
 
 #[cfg(all(windows, feature = "cloud-provider-qualification"))]
 fn onedrive_qualification_client(app: &tauri::AppHandle) -> Option<uuid::Uuid> {
-    if !cloud_provider_fixture_available() || app.config().identifier != "com.vaultor.next.experimental" {
-        return None;
+    let parse = |id: &str| uuid::Uuid::parse_str(id).ok().filter(|id| !id.is_nil());
+    if cloud_native_qualification(app) {
+        return option_env!("VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID").and_then(parse);
     }
-    std::env::var("VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID")
-        .ok().and_then(|id| uuid::Uuid::parse_str(&id).ok()).filter(|id| !id.is_nil())
+    if cloud_provider_fixture_available() && app.config().identifier == "com.vaultor.next.experimental" {
+        return std::env::var("VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID").ok().as_deref().and_then(parse);
+    }
+    None
 }
 
 #[cfg(all(windows, feature = "cloud-provider-qualification"))]

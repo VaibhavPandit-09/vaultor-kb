@@ -870,6 +870,13 @@ mod tests {
     }
 }
 
+fn valid_desktop_client_id(id: &str) -> bool {
+    id.len() <= 255
+        && id.strip_suffix(".apps.googleusercontent.com").is_some_and(|prefix| {
+            !prefix.is_empty() && prefix.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
 /// Windows browser authorization for folder sync. The native caller must retain
 /// the PKCE verifier and bind the loopback listener before asking for this URL.
 pub struct FolderAuthorization {
@@ -913,13 +920,7 @@ impl FolderAuthorization {
             return Err(FolderError::UnsupportedProvider);
         }
         let client = client_id
-            .filter(|id| {
-                id.len() <= 255
-                    && id.ends_with(".apps.googleusercontent.com")
-                    && id
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
-            })
+            .filter(|id| valid_desktop_client_id(id))
             .ok_or(FolderError::InvalidLocation)?;
         let base64url = |value: &str| {
             value
@@ -1029,7 +1030,7 @@ mod desktop_transport {
 
     pub fn enabled() -> bool {
         FullDriveGrant::verify(FULL_DRIVE_SCOPE, true).is_ok()
-            && option_env!("VAULTOR_GOOGLE_DRIVE_DESKTOP_CLIENT_ID").is_some_and(|value| !value.is_empty())
+            && option_env!("VAULTOR_GOOGLE_DRIVE_DESKTOP_CLIENT_ID").is_some_and(super::valid_desktop_client_id)
     }
 
     #[cfg(all(windows, feature = "cloud-provider-qualification"))]

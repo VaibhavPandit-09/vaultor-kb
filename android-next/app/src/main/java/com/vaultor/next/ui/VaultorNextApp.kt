@@ -124,6 +124,7 @@ import com.vaultor.next.ui.screens.LibraryScreen
 import com.vaultor.next.BuildConfig
 import com.vaultor.next.ui.screens.SyncedLibraryFixtureScreen
 import com.vaultor.next.ui.screens.CloudLibraryFixtureScreen
+import com.vaultor.next.ui.screens.availableCloudStorage
 import com.vaultor.next.ui.screens.GitHubAuthorizationFixtureScreen
 import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.ui.screens.GitHubSetupScreen
@@ -212,6 +213,7 @@ fun VaultorNextApp(
     val syncedLibraryAvailable = remember {
         runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false)
     } || syncedFixtureAvailable
+    val cloudStorageAvailable = remember(context) { availableCloudStorage(context).isNotEmpty() }
 
     var legacyState by remember { mutableStateOf(LegacyResetManager.inspect(context)) }
     if (!legacyState.markerCompleted && legacyState.legacyArtifactsPresent) {
@@ -861,8 +863,8 @@ fun VaultorNextApp(
                 is AppRoute.CloudStorageSetup -> {
                     if (activeWorkspace.id == route.workspaceId && BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
                         key(route.lease) {
-                            CloudLibraryFixtureScreen(route.lease, route.workspaceId, onBack = { popRoute() }, openGitHub = {
-                                pushRoute(AppRoute.GitHubSetup(route.workspaceId, route.lease, disposable = true, setup = true))
+                            CloudLibraryFixtureScreen(route.lease, route.workspaceId, onBack = { popRoute() }, githubAvailable = syncedLibraryAvailable, openGitHub = {
+                                pushRoute(AppRoute.GitHubSetup(route.workspaceId, route.lease, disposable = syncedFixtureAvailable, setup = true))
                             })
                         }
                     }
@@ -1088,14 +1090,14 @@ fun VaultorNextApp(
                                                             onClick = { libOverflowOpen = false; importMarkdown() },
                                                         )
                                                     }
-                                                    if (workspaceReady && !activeWorkspace.isHosted && syncedLibraryAvailable) {
+                                                    if (workspaceReady && !activeWorkspace.isHosted && (syncedLibraryAvailable || cloudStorageAvailable)) {
                                                         DropdownMenuItem(
                                                             text = { Text("Synced Library setup") },
                                                             onClick = {
                                                                 libOverflowOpen = false
                                                                 val workspaceId = activeWorkspace.id
                                                                 localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
-                                                                    if (BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
+                                                                    if (cloudStorageAvailable) {
                                                                         pushRoute(AppRoute.CloudStorageSetup(workspaceId, lease))
                                                                     } else {
                                                                         pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixtureAvailable, setup = true))

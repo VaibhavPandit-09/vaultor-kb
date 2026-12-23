@@ -1,5 +1,6 @@
 package com.vaultor.next.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.app.Activity
 import android.util.Log
@@ -47,20 +48,35 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun cloudFixtureRequested(context: Context): Boolean =
+    BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE &&
+        (context as? Activity)?.intent?.getBooleanExtra("vaultor.cloud.qualification", false) == true
+
+internal fun availableCloudStorage(context: Context): List<SyncedStorage> {
+    if (!BuildConfig.DEBUG || !BuildConfig.CLOUD_PROVIDER_FIXTURE) return emptyList()
+    if (cloudFixtureRequested(context)) return listOf(SyncedStorage.GoogleDrive, SyncedStorage.OneDrive)
+    if (!BuildConfig.CLOUD_NATIVE_AUTH) return emptyList()
+    return buildList {
+        if (BuildConfig.GOOGLE_DRIVE_QUALIFICATION &&
+            runCatching { VaultorRust.nativeGoogleDriveAvailable() }.getOrDefault(false)) add(SyncedStorage.GoogleDrive)
+        if (BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()) add(SyncedStorage.OneDrive)
+    }
+}
+
 @Composable
 internal fun CloudLibraryFixtureScreen(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)? = null, openOnEntry: Boolean = false,
     reconnect: (() -> Unit)? = null, reconnecting: Boolean = false, connectionNotice: String = "",
-    reconnectDisclosure: String? = null,
+    reconnectDisclosure: String? = null, githubAvailable: Boolean = false,
 ) {
     val colors = LocalVaultorColors.current
     Surface(Modifier.fillMaxSize(), color = colors.canvas, contentColor = colors.primaryText) {
-        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader, openOnEntry, reconnect, reconnecting, connectionNotice, reconnectDisclosure)
+        CloudLibraryFixtureContent(lease, workspaceId, onBack, openGitHub, nativeReader, openOnEntry, reconnect, reconnecting, connectionNotice, reconnectDisclosure, githubAvailable)
     }
 }
 
 @Composable
 private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack: () -> Unit, openGitHub: () -> Unit, nativeReader: (suspend (String) -> JSONObject)?, openOnEntry: Boolean,
-    reconnect: (() -> Unit)?, reconnecting: Boolean, connectionNotice: String, reconnectDisclosure: String?,
+    reconnect: (() -> Unit)?, reconnecting: Boolean, connectionNotice: String, reconnectDisclosure: String?, githubAvailable: Boolean,
 ) {
     val screenContext = LocalContext.current
     val context = screenContext.applicationContext
@@ -76,11 +92,10 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
     var confirmReconnect by remember(lease) { mutableStateOf(false) }
     val busy = working || reconnecting
     val file = view?.optJSONObject("file")
-    val useInjectedTransport = BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE &&
-        (screenContext as? Activity)?.intent?.getBooleanExtra("vaultor.cloud.qualification", false) == true
-    val oneDriveAvailable = BuildConfig.CLOUD_NATIVE_AUTH && BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()
-    val driveAvailable = BuildConfig.GOOGLE_DRIVE_QUALIFICATION &&
-        runCatching { VaultorRust.nativeGoogleDriveAvailable() }.getOrDefault(false)
+    val useInjectedTransport = cloudFixtureRequested(screenContext)
+    val available = remember(screenContext, githubAvailable) {
+        (if (githubAvailable) listOf(SyncedStorage.GitHub) else emptyList()) + availableCloudStorage(screenContext)
+    }
 
     suspend fun exchange(payload: JSONObject): JSONObject {
         val request = payload.toString()
@@ -273,8 +288,6 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
             }
             when {
                 view == null && nativeReader == null -> item(key = "choose-storage") {
-                    val available = listOf(SyncedStorage.GitHub, SyncedStorage.OneDrive) +
-                        if (driveAvailable || useInjectedTransport) listOf(SyncedStorage.GoogleDrive) else emptyList()
                     SyncedLibraryStoragePicker(available, storage) { storage = it }
                     Button(onClick = {
                         when (storage) {
@@ -284,7 +297,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                                     screenContext.packageName, "com.vaultor.next.synced.GoogleDriveQualificationActivity",
                                 ).putExtra("lease", lease))
                             SyncedStorage.OneDrive -> {
-                                if (!useInjectedTransport && oneDriveAvailable) {
+                                if (!useInjectedTransport) {
                                     screenContext.startActivity(Intent().setClassName(
                                         screenContext.packageName, "com.vaultor.next.synced.OneDriveQualificationActivity",
                                     ).putExtra("workspace", workspaceId).putExtra("lease", lease))
@@ -293,7 +306,7 @@ private fun CloudLibraryFixtureContent(lease: Long, workspaceId: String, onBack:
                             null -> Unit
                         }
                     },
-                        enabled = storage != null && !busy) { Text("Continue") }
+                        enabled = storage?.let(available::contains) == true && !busy) { Text("Continue") }
                 }
                 view?.optBoolean("opened") != true -> Unit
                 file != null -> item(key = "file:" + file.getString("editor")) {

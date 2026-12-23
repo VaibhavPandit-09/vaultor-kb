@@ -37,7 +37,7 @@ async function launch() {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env, VAULTOR_NEXT_WORKSPACE: join(fixture, 'workspace'),
-      VAULTOR_NEXT_CLOUD_PROVIDER_TEST: '1',
+      VAULTOR_NEXT_CLOUD_PROVIDER_TEST: mode === 'publisher-entry' ? '0' : '1',
       WEBVIEW2_USER_DATA_FOLDER: profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1',
     },
@@ -255,6 +255,24 @@ function installNativeReaderFixture(workspace) {
   return true;
 }
 
+async function publisherEntry() {
+  await launch();
+  assert.equal(await invoke('cloud_provider_fixture_available'), false);
+  assert.equal(await invoke('onedrive_native_available'), true);
+  assert.equal(await invoke('google_drive_native_available'), true);
+  for (const [provider, prompt] of [['OneDrive', 'Sign in with Microsoft'], ['Google Drive', 'Connect to Google Drive']]) {
+    await tap(opener, 'Real Library sidebar setup entry');
+    await tap(`[...document.querySelectorAll('[role="dialog"] label')].find(el=>el.textContent.trim()===${JSON.stringify(provider)})`, provider + ' choice');
+    await tap(button('Continue'), 'Continue to native setup');
+    await visibleText(prompt);
+    assert.equal(await evaluate(`document.querySelector('[role="dialog"]')?.textContent.includes("Connect test account")`), false);
+    await tap(label('Close modal'), 'Cancel before browser authorization');
+    await eventually(() => evaluate(`!document.querySelector('[role="dialog"]')`), 'Setup closed');
+  }
+  await quit(false);
+  console.log(JSON.stringify({sourceCommit, nativeSetup:['OneDrive','Google Drive'], fixture:false, authorizationStarted:false}));
+}
+
 async function nativeReaderJourney() {
   const initial = await launch();
   assert(initial.path);
@@ -353,7 +371,8 @@ async function nativeReaderJourney() {
   await quit(false);
 }
 try {
-  if (mode?.startsWith('native-')) await nativeReaderJourney();
+  if (mode === 'publisher-entry') await publisherEntry();
+  else if (mode?.startsWith('native-')) await nativeReaderJourney();
   else for (const [provider,prefix] of [['OneDrive','windows-onedrive'],['Google Drive','windows-drive']]) {
     const initial = await launch();
     assert(initial.path);

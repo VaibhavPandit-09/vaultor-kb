@@ -6,11 +6,11 @@ import GoogleDriveSetup from './GoogleDriveSetup';
 import SyncedLibraryFixture from './SyncedLibraryFixture';
 import { SyncedLibraryStoragePicker } from './SyncedLibraryStoragePicker';
 
-export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, mounts, openGitHub, ...props }:
-  ComponentProps<typeof SyncedLibraryFixture> & { cloudPreview: boolean; githubAvailable: boolean; mounts?: CloudMounts; openGitHub?: () => void }) {
+export default function SyncedLibraryEntry({ cloudPreview, fixtureTransport = false, githubAvailable, mounts, openGitHub, ...props }:
+  ComponentProps<typeof SyncedLibraryFixture> & { cloudPreview: boolean; fixtureTransport?: boolean; githubAvailable: boolean; mounts?: CloudMounts; openGitHub?: () => void }) {
   const [provider, setProvider] = useState<'github' | 'oneDrive' | 'googleDrive' | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [driveAvailable, setDriveAvailable] = useState(false);
+  const [driveAvailable, setDriveAvailable] = useState<boolean | null>(null);
   const [nativeAvailable, setNativeAvailable] = useState<boolean | null>(null);
   const [nativeBusy, setNativeBusy] = useState(false);
   const [nativeStatus, setNativeStatus] = useState('');
@@ -25,7 +25,7 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
     }).catch(() => { if (active) setNativeAvailable(false); });
     void invoke<boolean>('google_drive_native_available').then(available => {
       if (active) setDriveAvailable(available);
-    }).catch(() => {});
+    }).catch(() => { if (active) setDriveAvailable(false); });
     return () => { active = false; };
   }, [cloudPreview]);
   const requestOneDrive = (request: CloudRequest) =>
@@ -54,7 +54,8 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
   if (confirmed && provider === 'googleDrive' && driveAvailable) {
     return <GoogleDriveSetup workspace={props.workspace} close={props.close} onBlockingChange={props.onBlockingChange} mounts={mounts}/>;
   }
-  if (confirmed && (provider === 'oneDrive' || provider === 'googleDrive')) {
+  if (confirmed && ((provider === 'oneDrive' && nativeAvailable === true) ||
+    (fixtureTransport && (provider === 'oneDrive' || provider === 'googleDrive')))) {
     return <CloudLibrary nativeReader={provider === 'oneDrive' && nativeAvailable === true} openOnMount={provider === 'oneDrive' && nativeAvailable === true} mounts={mounts} close={props.close} onBlockingChange={props.onBlockingChange}
       request={(request: CloudRequest) => invoke(provider === 'oneDrive' && nativeAvailable ? 'onedrive_native_library' : 'cloud_provider_fixture',{workspace:props.workspace,request,provider})}
       reconnect={provider === 'oneDrive' && nativeAvailable ? async () => {
@@ -64,6 +65,11 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
       cancelReconnect={() => void invoke('onedrive_native_auth', {workspace: props.workspace, action: 'cancel'}).catch(() => {})}/>;
   }
   const oneDriveSetup = nativeAvailable && provider === 'oneDrive';
+  const storageAvailable = [
+    ...(githubAvailable ? ['github' as const] : []),
+    ...(nativeAvailable || fixtureTransport ? ['oneDrive' as const] : []),
+    ...(driveAvailable || fixtureTransport ? ['googleDrive' as const] : []),
+  ];
   return <AppModal open title={destination ? 'Library destination' : 'Synced Library'}
     description={destination ? 'Files in this folder will be available offline.' : 'Choose where this library is stored.'}
     onClose={() => { if (!nativeBusy) props.close(); }}>
@@ -87,7 +93,7 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
           }}>Change storage</button>
         </div>}
       </> : <>
-        <SyncedLibraryStoragePicker available={[...(githubAvailable ? ['github' as const] : []), 'oneDrive', 'googleDrive']}
+        <SyncedLibraryStoragePicker available={storageAvailable}
           selected={provider} choose={choice => {
             if (nativeBusy) return;
             setProvider(choice);
@@ -98,7 +104,8 @@ export default function SyncedLibraryEntry({ cloudPreview, githubAvailable, moun
         {oneDriveSetup && nativeBusy && <p role="status">Checking connection…</p>}
         {oneDriveSetup && nativeBusy && needSignIn && <button type="button" className="library-button"
           onClick={() => void invoke('onedrive_native_auth', {workspace: props.workspace, action: 'cancel'}).catch(() => {})}>Cancel sign-in</button>}
-        <button type="button" className="library-button library-button-primary" disabled={!provider || nativeBusy || (provider === 'oneDrive' && nativeAvailable === null)}
+        <button type="button" className="library-button library-button-primary" disabled={!provider || nativeBusy || !storageAvailable.includes(provider)
+          || (provider === 'oneDrive' && nativeAvailable === null) || (provider === 'googleDrive' && driveAvailable === null)}
           onClick={() => {
             if (oneDriveSetup) void prepareOneDrive(needSignIn);
             else if (provider === 'github' && openGitHub) openGitHub();

@@ -9,12 +9,13 @@ def cloudNativeAuth = findProperty("vaultorCloudNativeAuth") == "true"
 if (googleDriveQualification && !cloudNativeAuth) {
     throw new GradleException("Google Drive qualification requires a disposable native auth build")
 }
-def onedriveQualificationClient = (findProperty("vaultorOneDriveQualificationClientId") ?: "").toString()
+def onedriveQualificationClient = providers.gradleProperty("vaultorOneDriveQualificationClientId")
+        .orElse(providers.environmentVariable("VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID")).getOrElse("")
 if (cloudNativeAuth && (findProperty("vaultorCloudProviderFixture") != "true" ||
         findProperty("vaultorAndroidRelease") == "true")) {
     throw new GradleException("Native OneDrive sign-in is restricted to cloud qualification")
 }
-if (onedriveQualificationClient && (!cloudNativeAuth || !(onedriveQualificationClient ==~
+if (onedriveQualificationClient && (!cloudNativeAuth || onedriveQualificationClient == "00000000-0000-0000-0000-000000000000" || !(onedriveQualificationClient ==~
         /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/))) {
     throw new GradleException("Expected a qualification Microsoft public client ID")
 }

@@ -133,7 +133,7 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                         if (busy) Text("Checking connection…")
                         if (status.isNotEmpty()) Text(status)
                         if (destinationReady && !showConnection) {
-                            Text("Apps / Vaultor Sync Qualification")
+                            Text("Personal OneDrive app folder")
                             Text("Sync is unavailable. Local edits are kept on this device.")
                             Button(enabled = !busy, onClick = { showFiles = true }) { Text("Open library") }
                             TextButton(enabled = !busy, onClick = { showConnection = true }) { Text("Connection settings") }

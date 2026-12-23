@@ -95,6 +95,30 @@ it('restores the normal Synced Library after switching away from a gated cloud l
  }
 });
 
+it('offers only registered native storage from the Library with fixtures disabled', async () => {
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='onedrive_native_available')return true;
+  if(name.endsWith('_available'))return false;
+  if(name==='onedrive_native_library'&&args?.request?.op==='status')return {location:'Personal OneDrive app folder'};
+  return fallback(name,args);
+ });
+ try {
+  setup();
+  fireEvent.click(await screen.findByRole('button',{name:'Set up synced storage'}));
+  fireEvent.click(await screen.findByRole('radio',{name:'OneDrive'}));
+  expect(screen.queryByRole('radio',{name:'Google Drive'})).toBeNull();
+  expect(screen.queryByRole('radio',{name:'GitHub'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+  await screen.findByText('Personal OneDrive app folder');
+  expect(nativeInvoke.mock.calls.some(([name])=>name==='cloud_provider_fixture')).toBe(false);
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
+
 it('recovers a Synced Library draft and resolves it without implicitly syncing', async () => {
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;

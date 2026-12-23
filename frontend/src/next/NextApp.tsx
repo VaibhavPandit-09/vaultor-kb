@@ -138,9 +138,19 @@ export default function NextApp() {
   const [syncSetupAvailable,setSyncSetupAvailable]=useState(false);
   const [syncedSidebar,setSyncedSidebar]=useState<HTMLDivElement|null>(null);
   const [syncedEditor,setSyncedEditor]=useState<HTMLDivElement|null>(null);
-  const [cloudPreview,setCloudPreview]=useState(false),[cloudWorkspace,setCloudWorkspace]=useState<string>();
+  const [cloudFixture,setCloudFixture]=useState(false),[nativeCloud,setNativeCloud]=useState(false);
+  const [cloudWorkspace,setCloudWorkspace]=useState<string>();
+  const cloudPreview=cloudFixture||nativeCloud;
   const activeCloudWorkspace=cloudPreview&&cloudWorkspace===snapshot?.path ? cloudWorkspace : undefined;
-  useEffect(()=>{if(isTauri()) void invoke<boolean>('cloud_provider_fixture_available').then(available=>setCloudPreview(available===true)).catch(()=>{});},[]);
+  useEffect(()=>{
+    if(!isTauri())return;
+    let active=true;
+    const available=(command:string)=>invoke<boolean>(command).then(value=>value===true).catch(()=>false);
+    void available('cloud_provider_fixture_available').then(value=>{if(active)setCloudFixture(value);});
+    void Promise.all([available('onedrive_native_available'),available('google_drive_native_available')])
+      .then(results=>{if(active)setNativeCloud(results.some(Boolean));});
+    return ()=>{active=false;};
+  },[]);
   const fixtureBlocking=useRef(false);
   const setFixtureBlocking=useCallback((value:boolean)=>{fixtureBlocking.current=value;},[]);
   useEffect(()=>{
@@ -986,7 +996,7 @@ export default function NextApp() {
         production key={snapshot.path} workspace={snapshot.path} close={()=>setFixtureWorkspace(undefined)} onBlockingChange={setFixtureBlocking}
         integrated={{setupOpen:fixtureWorkspace===snapshot.path,sidebar:syncedSidebar,editor:syncedEditor,openSetup:()=>setFixtureWorkspace(snapshot.path)}}/>}
       {activeCloudWorkspace && snapshot && syncedSidebar && syncedEditor && <SyncedLibraryEntry
-        key={activeCloudWorkspace} workspace={activeCloudWorkspace} cloudPreview githubAvailable={fixtureAvailable||syncSetupAvailable}
+        key={activeCloudWorkspace} workspace={activeCloudWorkspace} cloudPreview fixtureTransport={cloudFixture} githubAvailable={fixtureAvailable||syncSetupAvailable}
         mounts={{sidebar:syncedSidebar,editor:syncedEditor}} production={!fixtureAvailable}
         close={()=>setCloudWorkspace(undefined)} onBlockingChange={setFixtureBlocking}
         openGitHub={()=>{setCloudWorkspace(undefined);setFixtureWorkspace(snapshot.path);}}/>}

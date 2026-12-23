@@ -97,7 +97,8 @@ it('returns from Microsoft consent to the destination and opens the files in one
   });
   render(<EscapeManagerProvider><SyncedLibraryEntry workspace="fixture" close={() => {}}
     onBlockingChange={() => {}} cloudPreview githubAvailable={false}/></EscapeManagerProvider>);
-  fireEvent.click(screen.getByRole('radio', {name:'OneDrive'}));
+  fireEvent.click(await screen.findByRole('radio', {name:'OneDrive'}));
+  expect(screen.queryByRole('radio', {name:'Google Drive'})).toBeNull();
   await waitFor(() => expect((screen.getByRole('button', {name:'Continue'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', {name:'Continue'}));
   fireEvent.click(await screen.findByRole('button', {name:'Sign in with Microsoft'}));
@@ -182,7 +183,7 @@ it.each(['Google Drive', 'OneDrive'])('reconnects %s inside the open Library and
     if (isDrive) {
       fireEvent.click(await screen.findByRole('button', { name: 'Open saved library' }));
     } else {
-      fireEvent.click(screen.getByRole('radio', { name: 'OneDrive' }));
+      fireEvent.click(await screen.findByRole('radio', { name: 'OneDrive' }));
       await waitFor(() => expect((screen.getByRole('button', {name:'Continue'}) as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Open library' }));

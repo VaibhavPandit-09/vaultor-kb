@@ -1922,3 +1922,9 @@ The provider development line includes the unified Windows and Android GitHub Li
 Local verification passed 89 focused Rust tests, the Android JNI host check and Android-target Cargo metadata with locked dependencies, the desktop build and eight focused renderer tests, and bundled Help validation. This evidence uses fixture responses.
 
 The Windows workspace picker clears the cloud Library route only after a successful switch. The normal Synced Library can then mount for the new workspace, and the existing dirty or busy protection still prevents switching mid-edit. The focused Library shell regression reproduced the hidden destination before the fix and passed afterward. The desktop build and the existing GitHub offline save, reconnect and conflict test passed.
+
+#### Publisher configuration for gated native cloud connectors
+
+Windows experimental builds can discover native cloud connectors from publisher configuration without enabling synthetic transport. Android's setup lists only native connectors configured for that disposable package, with simulated choices reserved for the instrumentation launch. The Library can offer cloud setup independently of GitHub. The picker retains the same destination and normal editor. Local drafts and explicit refresh stay separate from provider writeback. Stable Help and feature availability remain unchanged. See the [publisher configuration](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md#configure-native-provider-discovery).
+
+The desktop build, nine focused renderer assertions, eight focused Rust tests and bundled Help validation passed. The new disposable native entry assertions stop at each provider's sign-in prompt.
