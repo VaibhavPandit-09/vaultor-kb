@@ -14,7 +14,7 @@ export const conversionActions: {kind:Conversion;label:string}[] = [
   {kind:'orderedList',label:'Numbered list'},
   {kind:'bulletList',label:'Bulleted list'},
   {kind:'taskList',label:'Checklist'},
-  {kind:'paragraphs',label:'List to paragraphs'},
+  {kind:'paragraphs',label:'Paragraphs (whole blocks or items)'},
   {kind:'blockquote',label:'Quote (whole blocks)'},
   ...([1,2,3,4,5,6] as const).map(level=>({kind:`heading${level}` as const,label:`Heading ${level} (whole blocks)`})),
   {kind:'split',label:'Split explicit lines'},
@@ -135,6 +135,22 @@ function replaceProse(range:ProseRange,middle:Node[]){
     retainedBefore.size?[blocks[0].copy(retainedBefore)]:[],
     retainedAfter.size?[blocks[blocks.length-1].copy(retainedAfter)]:[]);
 }
+function proseToParagraphs(state:EditorState,range:ProseRange):ConversionPlan|null {
+  const {parent,start,first,last,blocks}=range;
+  const paragraph=state.schema.nodes.paragraph;
+  if(!paragraph||blocks.some(node=>!paragraph.validContent(node.content)))return null;
+  const middle=blocks.map(node=>node.type===paragraph?node:paragraph.createChecked(node.attrs,node.content));
+  const {$from,from,to}=state.selection;
+  const selection:[number,number]=[from-$from.before(),Math.min(to-$from.before(),size(blocks)-1)];
+  if(parent.type.name!=='blockquote')return section(parent,start,first,last,middle,[],[],selection);
+
+  // Lift only the selected quote blocks and keep the untouched material quoted.
+  const depth=$from.depth-1,container=$from.node(depth-1),index=$from.index(depth-1);
+  const before=first===0?[]:[parent.copy(Fragment.fromArray(parent.content.content.slice(0,first)))];
+  const after=last===parent.childCount-1?[]:[parent.copy(Fragment.fromArray(parent.content.content.slice(last+1)))];
+  const offset=size(before);
+  return section(container,$from.start(depth-1),index,index,middle,before,after,[offset+selection[0],offset+selection[1]]);
+}
 function proseText(fragments:Fragment[]){
   if(fragments.some(fragment=>fragment.content.some(node=>!node.isText&&node.type.name!=='hardBreak')))return null;
   return fragments.map(fragment=>fragment.textBetween(0,fragment.size,'', '\n')).join('\n');
@@ -180,9 +196,12 @@ export function planConversion(state:EditorState,kind:Conversion):ConversionPlan
   if(!(selection instanceof TextSelection)||selection.empty)return null;
   const {$from,$to} = selection;
   const depth=nearestSharedList($from,$to);
-  if(depth&&(isListKind(kind)||kind==='paragraphs'))return convertItems(state,kind,depth);
-  if(kind==='paragraphs')return null;
+  if(depth&&isListKind(kind))return convertItems(state,kind,depth);
   const range=selectedProse(state,kind==='join'||kind==='codeBlock');
+  if(kind==='paragraphs'){
+    if(depth&&range?.parent.type.name!=='blockquote')return convertItems(state,kind,depth);
+    return range?proseToParagraphs(state,range):null;
+  }
   if(!range)return null;
   const {parent,start,first,last,blocks,fragments,retainedBefore,retainedAfter}=range;
   if(kind==='codeBlock'){

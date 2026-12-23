@@ -58,3 +58,7 @@ The installed job used DevTools input and synthetic Windows workspaces. Physical
 | vaultor-next-windows-update.json | 636 | `0469103cc29b125fe812e044e2477658ac8816afd515c61186df480f5a11217f` |
 
 Conversions apply to managed notes. Callouts are unavailable. Hosted WebView2 checks used disposable data and DevTools input. Physical keyboard, pointer and IME, assistive technology, display motion and macOS remain unqualified. The 0.30.0 tag, signed installer and feed were preserved.
+
+## Paragraphs round trip
+
+The shared Convert to menu offers Paragraphs for list items, headings and selected prose blocks inside a quote. Unselected quoted blocks stay quoted. Converted blocks keep their inline marks and explicit line breaks. The editor retains the exact character range and direction for heading and quote changes, and one Undo restores the original structure.

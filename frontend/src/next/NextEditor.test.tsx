@@ -441,7 +441,7 @@ it('converts only touched list items and protects multiline content, nesting and
  act(()=>editor.commands.undo());
  expect(editor.state.doc.firstChild!.child(1).attrs.checked).toBe(true);
  act(()=>editor.commands.redo());
- fireEvent.click((await menu()).getByRole('menuitem',{name:'List to paragraphs'}));
+ fireEvent.click((await menu()).getByRole('menuitem',{name:'Paragraphs (whole blocks or items)'}));
  expect(editor.state.doc.child(1).type.name).toBe('paragraph');
  expect(editor.state.doc.child(2).toJSON()).toEqual(nested);
  view.unmount();
@@ -520,6 +520,37 @@ it('makes heading and quote scope explicit and splits or joins only explicit lin
  fireEvent.click((await menu()).getByRole('menuitem',{name:'Quote (whole blocks)'}));
  expect(editor.state.doc.firstChild?.type.name).toBe('blockquote');
  expect(editor.state.doc.firstChild?.firstChild?.attrs.level).toBe(2);
+ view.unmount();
+});
+
+it('converts an exact reverse selection from a quote or heading to paragraphs with one Undo',async()=>{
+ const first={type:'paragraph',content:[{type:'text',text:'Still quoted above'}]};
+ const last={type:'paragraph',content:[{type:'text',text:'Still quoted below'}]};
+ const marked={type:'text',text:'italic',marks:[{type:'italic'}]};
+ const prose=[{type:'text',text:'prefix '},marked,{type:'hardBreak'},{type:'text',text:'second line'}];
+ const heading={type:'heading',attrs:{level:2},content:prose};
+ const {view,editor,select,menu}=await mountConversionFixture({
+  type:'doc',content:[{type:'blockquote',content:[first,heading,last]},heading],
+ });
+ const original=editor.getJSON();
+ const quote=editor.state.doc.firstChild!;
+ const starts=[2+quote.firstChild!.nodeSize,quote.nodeSize+1];
+ for(const [index,begin] of starts.entries()){
+   select(begin+13,begin+7);
+   fireEvent.click((await menu()).getByRole('menuitem',{name:'Paragraphs (whole blocks or items)'}));
+   const result=editor.getJSON().content!;
+   if(index===0){
+     expect(result.map(node=>node.type)).toEqual(['blockquote','paragraph','blockquote',...original.content!.slice(1).map(node=>node.type)]);
+     expect(result[0].content).toEqual(original.content![0].content!.slice(0,1));
+     expect(result[2].content).toEqual(original.content![0].content!.slice(2));
+   } else expect(result.map(node=>node.type)).toEqual(['blockquote','paragraph',...original.content!.slice(2).map(node=>node.type)]);
+   expect(result[1].content).toEqual(prose);
+   const selection=editor.state.selection;
+   expect(selection.anchor).toBeGreaterThan(selection.head);
+   expect(editor.state.doc.textBetween(selection.from,selection.to,'','\n')).toBe('italic');
+   act(()=>editor.commands.undo());
+   expect(editor.getJSON()).toEqual(original);
+ }
  view.unmount();
 });
 

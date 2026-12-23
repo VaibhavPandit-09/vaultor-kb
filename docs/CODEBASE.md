@@ -1868,3 +1868,7 @@ On compact screens the note editor replaces the Library while the pooled WebView
 #### Windows updater continuity
 
 The workspace shell owns one updater UI session. Closing Settings or changing its category leaves the active check, transfer, and verified offer available. Reopening Settings during a check or with an active offer opens Application and Storage. The updater still verifies bytes before enabling installation and requires the existing explicit Update and restart action.
+
+#### Heading and quote conversion back to paragraphs
+
+The managed editor’s shared Convert to menu can reverse headings and selected quote blocks. It splits the surrounding quote only at the selected block boundaries, preserves inline marks and explicit breaks, and retains the selection direction. Existing list numbering, confirmation and Undo behavior remain in place. The reconnect renderer test now uses the visible Reconnect account action and checks that pending edits remain local until an explicit action.
