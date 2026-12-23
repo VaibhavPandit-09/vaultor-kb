@@ -58,6 +58,43 @@ async function openSyncedSidebar() {
  return sidebar;
 }
 
+it('restores the normal Synced Library after switching away from a gated cloud library', async () => {
+ fixtureRuntime.enabled=true;
+ const fallback=nativeInvoke.getMockImplementation()!;
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='synced_library_setup_available'||name==='cloud_provider_fixture_available')return true;
+  if(name==='synced_library_fixture_available'||name==='onedrive_native_available')return false;
+  if(name==='synced_library_setup')return {branch:'main',paths:['Journal/plan.md'],authorization:{status:'disconnected'}};
+  if(name==='cloud_provider_fixture')return {online:true,opened:true,location:'Disposable cloud',paths:['Drafts/file.md'],folders:['Drafts']};
+  return fallback(name,args);
+ });
+ try {
+  setup();
+  await openSyncedSidebar();
+  fireEvent.click(await screen.findByRole('button',{name:'Set up synced storage'}));
+  fireEvent.click(await screen.findByRole('radio',{name:'OneDrive'}));
+  fireEvent.click(screen.getByRole('button',{name:'Continue'}));
+  await screen.findByText('Disposable cloud');
+  const apply=invoke.getMockImplementation()!;
+  let switched=false;
+  invoke.mockImplementation(async r=>{
+   if(r.kind==='open')switched=true;
+   if(switched&&(r.kind==='open'||r.kind==='snapshot'))return {path:'new-fixture',settings:{theme:'light'},collections:[]};
+   return apply(r);
+  });
+  const dialog=await import('@tauri-apps/plugin-dialog');
+  vi.mocked(dialog.open).mockResolvedValueOnce('new-fixture');
+  fireEvent.click(screen.getByRole('button',{name:'Open workspace'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Open workspace'}).getAttribute('title')).toBe('new-fixture'));
+  const sidebar=await openSyncedSidebar();
+  expect(await sidebar.findByRole('button',{name:'Open folder Journal'})).toBeTruthy();
+  expect(screen.queryByText('Disposable cloud')).toBeNull();
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
+
 it('recovers a Synced Library draft and resolves it without implicitly syncing', async () => {
  fixtureRuntime.enabled=true;
  const fallback=nativeInvoke.getMockImplementation()!;
@@ -90,10 +127,12 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',expect.objectContaining({
    request:expect.objectContaining({op:'saveDocument',session:'editor'}),
   }));
-  fireEvent.click(sidebar.getByRole('button',{name:'Connection settings'}));
-  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
-  await dialog.findByText(/Connected. Refresh files/);
+  fireEvent.click(sidebar.getByRole('button',{name:'Reconnect account'}));
+  const dialog=within(await screen.findByRole('dialog',{name:'Synced Library'}));
+  await waitFor(()=>expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',expect.objectContaining({
+   request:expect.objectContaining({op:'connect'}),
+  })));
+  await waitFor(()=>expect((dialog.getByRole('button',{name:'Close modal'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(dialog.getByRole('button',{name:'Close modal'}));
   fireEvent.click(sidebar.getByRole('button',{name:'Refresh files'}));
   await screen.findByText(/online file changed/);

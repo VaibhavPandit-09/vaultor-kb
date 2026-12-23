@@ -139,6 +139,7 @@ export default function NextApp() {
   const [syncedSidebar,setSyncedSidebar]=useState<HTMLDivElement|null>(null);
   const [syncedEditor,setSyncedEditor]=useState<HTMLDivElement|null>(null);
   const [cloudPreview,setCloudPreview]=useState(false),[cloudWorkspace,setCloudWorkspace]=useState<string>();
+  const activeCloudWorkspace=cloudPreview&&cloudWorkspace===snapshot?.path ? cloudWorkspace : undefined;
   useEffect(()=>{if(isTauri()) void invoke<boolean>('cloud_provider_fixture_available').then(available=>setCloudPreview(available===true)).catch(()=>{});},[]);
   const fixtureBlocking=useRef(false);
   const setFixtureBlocking=useCallback((value:boolean)=>{fixtureBlocking.current=value;},[]);
@@ -540,7 +541,7 @@ export default function NextApp() {
     if(criteriaRef.current.view==='trash')changeCriteria(defaultCriteria);
     requestAnimationFrame(()=>searchInput.current?.focus());
   });
-  const switchWorkspace=async(path:string,create=false)=>{if(fixtureBlocking.current)throw Error("Save locally and finish the Synced Library operation before switching workspaces.");openRequest.current++;await persistSession();await preferencesQueue.current;const opened=await command<Snapshot>({kind:create?'new':'open',path});if(opened?.path===snapshot?.path)return;workspaceGeneration.current++;setFixtureWorkspace(undefined);setExternalDrafts([]);setFilePreview(undefined);previewTrigger.current=null;setSessionReady(false);setSettingsOpen(false);setHelp(false);setHighlightsOpen(false);setHighlightJump(undefined);setInbox(undefined);setDragExport(undefined);setArchivedSourceWorkspace(undefined);setScreen('resources');browserMemories.current={};browseContext.current=null;restoring.current=null;criteriaRef.current=defaultCriteria;setCriteria(defaultCriteria);for(const id of session.ids())session.forget(id);for(const id of external.ids())external.forget(id);documents.clear();historyMove.current=true;setHistory(initialHistory);navigation.reset();setNoteMetadata(new Map());setPanes([]);currentCollection.current=null;setCollection(null);await refresh();};
+  const switchWorkspace=async(path:string,create=false)=>{if(fixtureBlocking.current)throw Error("Save locally and finish the Synced Library operation before switching workspaces.");openRequest.current++;await persistSession();await preferencesQueue.current;const opened=await command<Snapshot>({kind:create?'new':'open',path});if(opened?.path===snapshot?.path)return;workspaceGeneration.current++;setFixtureWorkspace(undefined);setCloudWorkspace(undefined);setExternalDrafts([]);setFilePreview(undefined);previewTrigger.current=null;setSessionReady(false);setSettingsOpen(false);setHelp(false);setHighlightsOpen(false);setHighlightJump(undefined);setInbox(undefined);setDragExport(undefined);setArchivedSourceWorkspace(undefined);setScreen('resources');browserMemories.current={};browseContext.current=null;restoring.current=null;criteriaRef.current=defaultCriteria;setCriteria(defaultCriteria);for(const id of session.ids())session.forget(id);for(const id of external.ids())external.forget(id);documents.clear();historyMove.current=true;setHistory(initialHistory);navigation.reset();setNoteMetadata(new Map());setPanes([]);currentCollection.current=null;setCollection(null);await refresh();};
   const commitPreferences=(next:Preferences,origin?:HTMLElement)=>{if(origin&&next.theme!==preferences.theme)theme.apply(next.theme==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):next.theme,themeOriginAt(origin));if(next.sidebarOpen!==preferences.sidebarOpen)setSidebarOpen(next.sidebarOpen);setPreferences(next);setPreferencesError('');setSavingPreferences(true);const generation=++preferenceGeneration.current;preferencesQueue.current=preferencesQueue.current.catch(()=>{}).then(async()=>{await command({kind:'preferences',value:Object.fromEntries(Object.entries(next).filter(([key])=>!behaviorKeys.some(k=>k===key)))});if(snapshot?.path)await command({kind:'behavior',path:snapshot.path,value:Object.fromEntries(behaviorKeys.map(key=>[key,next[key]]))});}).catch(e=>setPreferencesError(String(e))).finally(()=>{if(generation===preferenceGeneration.current)setSavingPreferences(false);});};
   const rememberEditorColor=(kind:ColorKind,color:string)=>{
     const current=preferencesRef.current;
@@ -979,13 +980,13 @@ export default function NextApp() {
             openNote={id=>void openNote(id,false,true,undefined,'note')}/>}
         </WorkspaceInspector>}
       </div>
-    </main></div>{!cloudWorkspace && fixtureAvailable && fixtureWorkspace && fixtureWorkspace===snapshot?.path && <SyncedLibraryFixture
+    </main></div>{!activeCloudWorkspace && fixtureAvailable && fixtureWorkspace && fixtureWorkspace===snapshot?.path && <SyncedLibraryFixture
       key={fixtureWorkspace} workspace={fixtureWorkspace} close={()=>setFixtureWorkspace(undefined)} onBlockingChange={setFixtureBlocking}/>}
-      {!cloudWorkspace && !fixtureAvailable && syncSetupAvailable && snapshot && syncedSidebar && syncedEditor && <SyncedLibraryFixture
+      {!activeCloudWorkspace && !fixtureAvailable && syncSetupAvailable && snapshot && syncedSidebar && syncedEditor && <SyncedLibraryFixture
         production key={snapshot.path} workspace={snapshot.path} close={()=>setFixtureWorkspace(undefined)} onBlockingChange={setFixtureBlocking}
         integrated={{setupOpen:fixtureWorkspace===snapshot.path,sidebar:syncedSidebar,editor:syncedEditor,openSetup:()=>setFixtureWorkspace(snapshot.path)}}/>}
-      {cloudPreview && snapshot && cloudWorkspace===snapshot.path && syncedSidebar && syncedEditor && <SyncedLibraryEntry
-        key={cloudWorkspace} workspace={cloudWorkspace} cloudPreview githubAvailable={fixtureAvailable||syncSetupAvailable}
+      {activeCloudWorkspace && snapshot && syncedSidebar && syncedEditor && <SyncedLibraryEntry
+        key={activeCloudWorkspace} workspace={activeCloudWorkspace} cloudPreview githubAvailable={fixtureAvailable||syncSetupAvailable}
         mounts={{sidebar:syncedSidebar,editor:syncedEditor}} production={!fixtureAvailable}
         close={()=>setCloudWorkspace(undefined)} onBlockingChange={setFixtureBlocking}
         openGitHub={()=>{setCloudWorkspace(undefined);setFixtureWorkspace(snapshot.path);}}/>}
