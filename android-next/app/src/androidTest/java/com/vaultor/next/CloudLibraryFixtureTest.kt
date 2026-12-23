@@ -81,7 +81,7 @@ class CloudLibraryFixtureTest {
         )) {
             var stage = "open the setup choice"
             try {
-                launch(injected = false).use {
+                launch(injected = false).use { scenario ->
                     enterReadyCloudLibrary(provider)
                     stage = "show native sign-in"
                     compose.waitUntil(20_000) { device.hasObject(By.text(signIn)) }
@@ -92,7 +92,16 @@ class CloudLibraryFixtureTest {
                     } else {
                         check(device.pressBack())
                     }
-                    compose.waitUntil(20_000) { device.hasObject(By.text("Continue")) }
+                    try {
+                        compose.waitUntil(20_000) { scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED }
+                        showCloudLabel("Choose where to sync")
+                        showCloudLabel("Continue")
+                    } catch (failure: Throwable) {
+                        val visible = listOf(signIn, "Back to Library", "Choose where to sync", "Continue")
+                            .filter { device.hasObject(By.text(it)) }
+                        val library = device.hasObject(By.desc("Library options"))
+                        throw AssertionError("Main activity ${scenario.state}; visible labels $visible; Library options $library", failure)
+                    }
                 }
             } catch (failure: Throwable) {
                 throw AssertionError("$provider could not $stage", failure)
