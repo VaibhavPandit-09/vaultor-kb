@@ -323,3 +323,7 @@ In a managed note, choose **Writing** in the desktop toolbar or press **Ctrl+Alt
 ### Open a synced Markdown file on Windows
 
 After setup, expand the connected location in the Library sidebar. Open its folders or search the cached files, then select a Markdown file to open it in the regular editor. Select **Save locally** to keep an edit available after restart. Select **Sync now** to send the saved edit. If the online version changed, review both copies in the editor before choosing which to keep. Files with unsupported Markdown syntax are read-only.
+
+### Synced Library on Android
+
+Open **Synced Library** from Library after connecting GitHub. Tap folders to browse the selected location and Back to return to the previous folder. Tap Markdown to open the regular note editor. Saved edits remain available offline. Select **Sync now** to send an edit after reconnecting. Read-only Markdown stays readable. Review both versions if the remote file changed.

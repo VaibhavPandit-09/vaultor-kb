@@ -186,7 +186,9 @@ class EditorSaveCoordinator(
                         committedRevision = outcome.revision
                         persistedVersion = targetVersion
                         activeOperationId = UUID.randomUUID().toString()
-                        if (latestTitle == titleToSave) {
+                        // The storage fallback is a publication label, not text typed into the editor.
+                        val receivedFallback = titleToSave.isBlank() && outcome.title == "Untitled note"
+                        if (latestTitle == titleToSave && !receivedFallback) {
                             latestTitle = outcome.title
                         }
                         val hasMore = persistedVersion < dirtyVersion

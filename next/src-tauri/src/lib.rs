@@ -33,6 +33,12 @@ pub mod synced_library_auth;
 pub mod synced_library_fixture;
 #[cfg(any(feature = "synced-library-qualification", all(test, feature = "github-sync")))]
 pub mod synced_library_fixture_auth;
+#[cfg(feature = "synced-library-fixture")]
+pub mod synced_library_android_fixture;
+#[cfg(feature = "synced-library-fixture")]
+pub mod synced_library_android_fixture_auth;
+#[cfg(feature = "synced-library-fixture")]
+pub mod synced_library_github_fixture;
 pub mod transfers;
 pub mod worker;
 #[cfg(feature = "host")]

@@ -109,7 +109,8 @@ import com.vaultor.next.storage.WorkspaceArchiveManager
 import com.vaultor.next.ui.components.StatusTone
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSheet
-import com.vaultor.next.ui.components.rememberVaultorMotionConfig
+import com.vaultor.next.ui.components.sceneArrival
+import com.vaultor.next.ui.components.VaultorMotionConfig
 import com.vaultor.next.ui.screens.ActivityScreen
 import com.vaultor.next.ui.screens.BackupExportScreen
 import com.vaultor.next.ui.screens.ColorMeaningsScreen
@@ -120,6 +121,11 @@ import com.vaultor.next.ui.screens.HighlightsScreen
 import com.vaultor.next.ui.screens.HomeScreen
 import com.vaultor.next.ui.screens.HostConnectScreen
 import com.vaultor.next.ui.screens.LibraryScreen
+import com.vaultor.next.BuildConfig
+import com.vaultor.next.ui.screens.SyncedLibraryFixtureScreen
+import com.vaultor.next.ui.screens.GitHubAuthorizationFixtureScreen
+import com.vaultor.next.nativebridge.VaultorRust
+import com.vaultor.next.ui.screens.GitHubSetupScreen
 import com.vaultor.next.ui.screens.LinkedMarkdownScreen
 import com.vaultor.next.ui.screens.NoteEditorScreen
 import com.vaultor.next.ui.screens.OfflineSyncScreen
@@ -128,6 +134,7 @@ import com.vaultor.next.ui.screens.VaultorHostScreen
 import com.vaultor.next.ui.screens.WorkspacesScreen
 import com.vaultor.next.ui.screens.WritingSettingsScreen
 import com.vaultor.next.ui.theme.LocalVaultorColors
+import com.vaultor.next.ui.theme.AppAccent
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import kotlinx.coroutines.CancellationException
@@ -153,6 +160,13 @@ sealed interface AppRoute {
     data class ConflictReview(val op: PendingSyncOp) : AppRoute
     data object AndroidHost : AppRoute
     data object WritingSettings : AppRoute
+    data class SyncedLibraryFixture(
+        val workspaceId: String,
+        val workspaceUuid: String,
+        val mockGithub: Boolean,
+    ) : AppRoute
+    data class GitHubAuthorizationFixture(val workspaceId: String, val workspaceUuid: String) : AppRoute
+    data class GitHubSetup(val workspaceId: String, val lease: Long, val disposable: Boolean, val setup: Boolean = false) : AppRoute
     data object LinkedMarkdown : AppRoute
     data object BackupExport : AppRoute
     data object Activity : AppRoute
@@ -172,6 +186,11 @@ fun VaultorNextApp(
     haptics: VaultorNextHaptics,
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    appAccent: AppAccent,
+    motionConfig: VaultorMotionConfig,
+    reducedMotionOverride: Boolean,
+    onReducedMotionToggle: (Boolean) -> Unit,
+    onAppAccentChange: (AppAccent) -> Unit,
     legacyExportStatus: String? = null,
     onExportLegacyBackup: () -> Unit = {},
     notificationPermissionGranted: Boolean = true,
@@ -187,6 +206,10 @@ fun VaultorNextApp(
     val view = LocalView.current
     val uiScope = rememberCoroutineScope()
     val c = LocalVaultorColors.current
+    val syncedFixtureAvailable = BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE
+    val syncedLibraryAvailable = remember {
+        runCatching { VaultorRust.nativeGitHubSetupAvailable() }.getOrDefault(false)
+    } || syncedFixtureAvailable
 
     var legacyState by remember { mutableStateOf(LegacyResetManager.inspect(context)) }
     if (!legacyState.markerCompleted && legacyState.legacyArtifactsPresent) {
@@ -209,8 +232,6 @@ fun VaultorNextApp(
     val activityStore = remember { ActivityLogStore(context) }
     val linkedStore = remember { LinkedMarkdownStore(context) }
 
-    var reducedMotionOverride by remember { mutableStateOf(prefs.reducedMotionOverride) }
-    val motionConfig = rememberVaultorMotionConfig(reducedMotionOverride)
     var hapticsEnabled by remember { mutableStateOf(prefs.hapticsEnabled) }
     var writingLiveEnabled by remember { mutableStateOf(prefs.writingLiveEnabled) }
     var writingMode by remember { mutableStateOf(prefs.writingMode) }
@@ -235,6 +256,7 @@ fun VaultorNextApp(
     var organizeTarget by remember { mutableStateOf<OpenNoteState?>(null) }
 
     var openNote by remember { mutableStateOf<OpenNoteState?>(null) }
+    var returningFromPhoneEditor by remember { mutableStateOf(false) }
     var openHighlightTarget by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
     var openOriginLabel by remember { mutableStateOf<String?>(null) }
 
@@ -431,6 +453,45 @@ fun VaultorNextApp(
         }
     }
 
+    fun importMarkdown() {
+        onLaunchImportMarkdown { uri ->
+            if (uri == null) return@onLaunchImportMarkdown
+            appScope.launch {
+                runCatching {
+                    val (title, doc) = withContext(Dispatchers.IO) {
+                        val md = context.contentResolver.openInputStream(uri)?.use {
+                            it.readBytes().toString(Charsets.UTF_8)
+                        } ?: error("Unable to read Markdown file")
+                        MarkdownCodec.markdownToTiptap(md)
+                    }
+                    withContext(Dispatchers.IO) {
+                        val created = activeGateway().createNote(title, null)
+                        activeGateway().saveNote(
+                            created.id,
+                            created.revision,
+                            UUID.randomUUID().toString(),
+                            1L,
+                            UUID.randomUUID().toString(),
+                            title,
+                            doc,
+                        )
+                    }
+                    activityStore.record("Import", title, "Imported Markdown note into ${activeWorkspace.name}.", ActivityStatus.Success)
+                    reloadActiveWorkspaceData(filter)
+                    title
+                }.onSuccess { title ->
+                    statusTone = StatusTone.Success
+                    statusMessage = "Imported \"$title\"."
+                }.onFailure { err ->
+                    activityStore.record("Import", "Markdown", err.message ?: "Import failed", ActivityStatus.Failed)
+                    refreshActivityAndOffline()
+                    statusTone = StatusTone.Error
+                    statusMessage = err.message ?: "Import failed"
+                }
+            }
+        }
+    }
+
     fun createNewNoteIn(collectionId: String?) {
         uiScope.launch {
             try {
@@ -493,140 +554,142 @@ fun VaultorNextApp(
         val activeOpen = openNote
 
         if (!isWideTwoPane && activeOpen != null) {
-            AnimatedContent(
-                targetState = activeOpen.id,
-                transitionSpec = { motionConfig.sharedAxisForwardTransform() },
-                label = "editor_single_pane",
-            ) { _ ->
-                NoteEditorScreen(
-                    note = activeOpen,
-                    workspaceId = activeWorkspace.id,
-                    workspaceName = activeWorkspace.name,
-                    isHostedWorkspace = activeWorkspace.isHosted,
-                    theme = theme,
-                    pool = webPool,
-                    appScope = appScope,
-                    collections = collections,
-                    tags = tags,
-                    libraryNotes = notes,
-                    haptics = haptics,
-                    originLabel = openOriginLabel,
-                    initialHighlightColor = prefs.lastHighlightColor,
-                    initialTextColor = prefs.lastTextColor,
-                    writingLiveDefault = writingLiveEnabled,
-                    writingModePref = writingMode,
-                    writingDialectPref = writingDialect,
-                    onPersistPreferencesColors = { hl, tc ->
-                        prefs.lastHighlightColor = hl
-                        prefs.lastTextColor = tc
-                    },
-                    onBack = {
-                        openNote = null
-                        openHighlightTarget = null
-                        openOriginLabel = null
-                        uiScope.launch {
-                            runCatching { reloadActiveWorkspaceData(filter) }
-                        }
-                    },
-                    onSave = { nid, rev, tok, seq, opId, ttl, doc ->
-                        withContext(Dispatchers.IO) {
-                            activeGateway().saveNote(nid, rev, tok, seq, opId, ttl, doc)
-                        }.also {
-                            pendingOps = offlineStore.listPending()
-                        }
-                    },
-                    onSavedSuccess = { _, _ ->
-                        highlightsRefreshNonce++
-                    },
-                    onOpenLinkedNote = { targetId -> openNoteById(targetId) },
-                    onTogglePin = { n ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setPinned(n.id, n.revision, !n.pinned) }
-                                openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+            Box(Modifier.fillMaxSize().then(motionConfig.sceneArrival(activeOpen.id, 28.dp))) {
+                key(activeOpen.id) {
+                    NoteEditorScreen(
+                        note = activeOpen,
+                        workspaceId = activeWorkspace.id,
+                        workspaceName = activeWorkspace.name,
+                        isHostedWorkspace = activeWorkspace.isHosted,
+                        theme = theme,
+                        pool = webPool,
+                        appScope = appScope,
+                        collections = collections,
+                        tags = tags,
+                        libraryNotes = notes,
+                        haptics = haptics,
+                        originLabel = openOriginLabel,
+                        initialHighlightColor = prefs.lastHighlightColor,
+                        initialTextColor = prefs.lastTextColor,
+                        writingLiveDefault = writingLiveEnabled,
+                        writingModePref = writingMode,
+                        writingDialectPref = writingDialect,
+                        onPersistPreferencesColors = { hl, tc ->
+                            prefs.lastHighlightColor = hl
+                            prefs.lastTextColor = tc
+                        },
+                        onBack = {
+                            returningFromPhoneEditor = true
+                            openNote = null
+                            openHighlightTarget = null
+                            openOriginLabel = null
+                            uiScope.launch {
+                                runCatching { reloadActiveWorkspaceData(filter) }
                             }
-                        }
-                    },
-                    onToggleMembership = { n, colId, member ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setMembership(n.id, n.revision, colId, member) }
-                                openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                        },
+                        onSave = { nid, rev, tok, seq, opId, ttl, doc ->
+                            withContext(Dispatchers.IO) {
+                                activeGateway().saveNote(nid, rev, tok, seq, opId, ttl, doc)
+                            }.also {
+                                pendingOps = offlineStore.listPending()
                             }
-                        }
-                    },
-                    onToggleTag = { n, tagId, assigned ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setTag(n.id, n.revision, tagId, assigned) }
-                                openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                        },
+                        onSavedSuccess = { _, _ ->
+                            highlightsRefreshNonce++
+                        },
+                        onOpenLinkedNote = { targetId -> openNoteById(targetId) },
+                        onTogglePin = { n ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setPinned(n.id, n.revision, !n.pinned) }
+                                    openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                                }
                             }
-                        }
-                    },
-                    onMoveToTrash = { n ->
-                        uiScope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { activeGateway().setTrashed(n.id, n.revision, true) }
-                                openNote = null
-                                openHighlightTarget = null
-                                openOriginLabel = null
-                                reloadActiveWorkspaceData(filter)
-                                haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
+                        },
+                        onToggleMembership = { n, colId, member ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setMembership(n.id, n.revision, colId, member) }
+                                    openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                                }
                             }
-                        }
-                    },
-                    onSaveCopy = { copyTitle, copyDoc ->
-                        withContext(Dispatchers.IO) {
-                            val copy = activeGateway().createNote(copyTitle, null)
-                            activeGateway().saveNote(
-                                copy.id,
-                                copy.revision,
-                                UUID.randomUUID().toString(),
-                                1L,
-                                UUID.randomUUID().toString(),
-                                copyTitle,
-                                copyDoc,
-                            )
-                            openNote = activeGateway().readNote(copy.id)
-                        }
-                    },
-                    onExportMarkdown = { n -> exportNoteToMarkdown(n.title, n.content) },
-                    onImportImage = { fname, bytes ->
-                        withContext(Dispatchers.IO) { activeGateway().importImage(fname, bytes) }
-                    },
-                    onReadMedia = { mediaId ->
-                        withContext(Dispatchers.IO) {
-                            activeGateway().readMedia(mediaId)
-                        }
-                    },
-                    onLoadWritingData = { nid ->
-                        withContext(Dispatchers.IO) { activeGateway().loadWritingData(nid) }
-                    },
-                    onAddDictionaryWord = { w ->
-                        withContext(Dispatchers.IO) { activeGateway().addDictionaryWord(w) }
-                    },
-                    onIgnoreLintHash = { nid, h ->
-                        withContext(Dispatchers.IO) { activeGateway().ignoreWritingHash(nid, h) }
-                    },
-                    onOpenFullHighlightsForNote = {
-                        openNote = null
-                        tab = AppTab.Highlights
-                    },
-                    onOpenConflictReview = {
-                        openNote = null
-                        pushRoute(AppRoute.OfflineSync)
-                    },
-                    initialHighlightId = openHighlightTarget?.first,
-                    initialBlockPath = openHighlightTarget?.second,
-                    initialOccurrenceIdx = openHighlightTarget?.third ?: 0,
-                    showBackButton = true,
-                )
+                        },
+                        onToggleTag = { n, tagId, assigned ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setTag(n.id, n.revision, tagId, assigned) }
+                                    openNote = withContext(Dispatchers.IO) { activeGateway().readNote(n.id) }
+                                }
+                            }
+                        },
+                        onMoveToTrash = { n ->
+                            uiScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { activeGateway().setTrashed(n.id, n.revision, true) }
+                                    openNote = null
+                                    openHighlightTarget = null
+                                    openOriginLabel = null
+                                    reloadActiveWorkspaceData(filter)
+                                    haptics.emit(view, VaultorNextHaptics.SemanticEvent.DESTRUCTIVE)
+                                }
+                            }
+                        },
+                        onSaveCopy = { copyTitle, copyDoc ->
+                            withContext(Dispatchers.IO) {
+                                val copy = activeGateway().createNote(copyTitle, null)
+                                activeGateway().saveNote(
+                                    copy.id,
+                                    copy.revision,
+                                    UUID.randomUUID().toString(),
+                                    1L,
+                                    UUID.randomUUID().toString(),
+                                    copyTitle,
+                                    copyDoc,
+                                )
+                                openNote = activeGateway().readNote(copy.id)
+                            }
+                        },
+                        onExportMarkdown = { n -> exportNoteToMarkdown(n.title, n.content) },
+                        onImportImage = { fname, bytes ->
+                            withContext(Dispatchers.IO) { activeGateway().importImage(fname, bytes) }
+                        },
+                        onReadMedia = { mediaId ->
+                            withContext(Dispatchers.IO) {
+                                activeGateway().readMedia(mediaId)
+                            }
+                        },
+                        onLoadWritingData = { nid ->
+                            withContext(Dispatchers.IO) { activeGateway().loadWritingData(nid) }
+                        },
+                        onAddDictionaryWord = { w ->
+                            withContext(Dispatchers.IO) { activeGateway().addDictionaryWord(w) }
+                        },
+                        onIgnoreLintHash = { nid, h ->
+                            withContext(Dispatchers.IO) { activeGateway().ignoreWritingHash(nid, h) }
+                        },
+                        onOpenFullHighlightsForNote = {
+                            openNote = null
+                            tab = AppTab.Highlights
+                        },
+                        onOpenConflictReview = {
+                            openNote = null
+                            pushRoute(AppRoute.OfflineSync)
+                        },
+                        initialHighlightId = openHighlightTarget?.first,
+                        initialBlockPath = openHighlightTarget?.second,
+                        initialOccurrenceIdx = openHighlightTarget?.third ?: 0,
+                        showBackButton = true,
+                    )
+                }
             }
             return@BoxWithConstraints
         }
 
         AnimatedContent(
             targetState = currentRoute,
+            modifier = motionConfig.sceneArrival(
+                "phone editor return", (-22).dp, enabled = !isWideTwoPane && returningFromPhoneEditor,
+            ),
             transitionSpec = {
                 if (targetState == AppRoute.RootTabs && initialState == AppRoute.RootTabs) {
                     motionConfig.tabContentTransform()
@@ -777,6 +840,30 @@ fun VaultorNextApp(
                     onBack = { popRoute() },
                 )
 
+                is AppRoute.SyncedLibraryFixture -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.workspaceUuid) {
+                            SyncedLibraryFixtureScreen(route.workspaceUuid, route.mockGithub, onBack = { popRoute() })
+                        }
+                    }
+                }
+
+                is AppRoute.GitHubAuthorizationFixture -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.workspaceUuid) {
+                            GitHubAuthorizationFixtureScreen(route.workspaceUuid, onBack = { popRoute() })
+                        }
+                    }
+                }
+
+                is AppRoute.GitHubSetup -> {
+                    if (activeWorkspace.id == route.workspaceId) {
+                        key(route.lease, route.disposable) {
+                            GitHubSetupScreen(route.lease, route.disposable, theme, webPool, appScope, haptics, route.setup, onBack = { popRoute() })
+                        }
+                    }
+                }
+
                 is AppRoute.LinkedMarkdown -> LinkedMarkdownScreen(
                     linkedStore = linkedStore,
                     onPickMarkdownFile = onLaunchLinkedMarkdownPicker,
@@ -877,44 +964,7 @@ fun VaultorNextApp(
                             }
                         }
                     },
-                    onImportMarkdown = {
-                        onLaunchImportMarkdown { uri ->
-                            if (uri == null) return@onLaunchImportMarkdown
-                            appScope.launch {
-                                runCatching {
-                                    val (title, doc) = withContext(Dispatchers.IO) {
-                                        val md = context.contentResolver.openInputStream(uri)?.use {
-                                            it.readBytes().toString(Charsets.UTF_8)
-                                        } ?: error("Unable to read Markdown file")
-                                        MarkdownCodec.markdownToTiptap(md)
-                                    }
-                                    withContext(Dispatchers.IO) {
-                                        val created = activeGateway().createNote(title, null)
-                                        activeGateway().saveNote(
-                                            created.id,
-                                            created.revision,
-                                            UUID.randomUUID().toString(),
-                                            1L,
-                                            UUID.randomUUID().toString(),
-                                            title,
-                                            doc,
-                                        )
-                                    }
-                                    activityStore.record("Import", title, "Imported Markdown note into ${activeWorkspace.name}.", ActivityStatus.Success)
-                                    reloadActiveWorkspaceData(filter)
-                                    title
-                                }.onSuccess { title ->
-                                    statusTone = StatusTone.Success
-                                    statusMessage = "Imported \"$title\"."
-                                }.onFailure { err ->
-                                    activityStore.record("Import", "Markdown", err.message ?: "Import failed", ActivityStatus.Failed)
-                                    refreshActivityAndOffline()
-                                    statusTone = StatusTone.Error
-                                    statusMessage = err.message ?: "Import failed"
-                                }
-                            }
-                        }
-                    },
+                    onImportMarkdown = ::importMarkdown,
                     onBack = { popRoute() },
                 )
 
@@ -1023,8 +1073,48 @@ fun VaultorNextApp(
                                                         DropdownMenuItem(
                                                             text = { Text("Import Markdown") },
                                                             leadingIcon = { Icon(Icons.Default.UploadFile, null) },
-                                                            onClick = { libOverflowOpen = false; pushRoute(AppRoute.BackupExport) },
+                                                            onClick = { libOverflowOpen = false; importMarkdown() },
                                                         )
+                                                    }
+                                                    if (workspaceReady && !activeWorkspace.isHosted && syncedLibraryAvailable) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Synced Library setup") },
+                                                            onClick = {
+                                                                libOverflowOpen = false
+                                                                val workspaceId = activeWorkspace.id
+                                                                localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
+                                                                    pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixtureAvailable, setup = true))
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                                    if (BuildConfig.DEBUG && BuildConfig.SYNCED_LIBRARY_FIXTURE && workspaceReady && !activeWorkspace.isHosted) {
+                                                        for ((title, mockGithub) in listOf(
+                                                            "Synced Library fixture" to false,
+                                                            "Synced Library GitHub fixture" to true,
+                                                        )) {
+                                                            DropdownMenuItem(
+                                                                text = { Text(title) },
+                                                                onClick = {
+                                                                    libOverflowOpen = false
+                                                                    val workspaceId = activeWorkspace.id
+                                                                    localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                        pushRoute(AppRoute.SyncedLibraryFixture(workspaceId, uuid, mockGithub))
+                                                                    }
+                                                                },
+                                                            )
+                                                        }
+                                                        DropdownMenuItem(
+                                                            text = { Text("Synced Library GitHub authorization") },
+                                                            onClick = {
+                                                                libOverflowOpen = false
+                                                                val workspaceId = activeWorkspace.id
+                                                                localGateway.nativeWorkspaceIdentity(workspaceId)?.let { uuid ->
+                                                                    pushRoute(AppRoute.GitHubAuthorizationFixture(workspaceId, uuid))
+                                                                }
+                                                            },
+                                                        )
+
                                                     }
                                                     DropdownMenuItem(
                                                         text = { Text("Linked Markdown files") },
@@ -1148,6 +1238,14 @@ fun VaultorNextApp(
                                                 tags = tags,
                                                 drafts = drafts,
                                                 selectedIds = selectedLibraryIds,
+                                                onOpenSyncedLibrary = if (workspaceReady && !activeWorkspace.isHosted && syncedLibraryAvailable) {
+                                                    {
+                                                        val workspaceId = activeWorkspace.id
+                                                        localGateway.nativeWorkspaceLease(workspaceId)?.let { lease ->
+                                                            pushRoute(AppRoute.GitHubSetup(workspaceId, lease, disposable = syncedFixtureAvailable))
+                                                        }
+                                                    }
+                                                } else null,
                                                 onFilterChange = { filter = it },
                                                 onToggleSelect = { id ->
                                                     selectedLibraryIds = if (id in selectedLibraryIds) selectedLibraryIds - id else selectedLibraryIds + id
@@ -1307,6 +1405,8 @@ fun VaultorNextApp(
                                             AppTab.More -> SettingsAndToolsScreen(
                                                 theme = theme,
                                                 onThemeChange = onThemeChange,
+                                                appAccent = appAccent,
+                                                onAppAccentChange = onAppAccentChange,
                                                 hapticsEnabled = hapticsEnabled,
                                                 onHapticsToggle = { enabled ->
                                                     hapticsEnabled = enabled
@@ -1314,10 +1414,7 @@ fun VaultorNextApp(
                                                     haptics.appHapticsEnabled = enabled
                                                 },
                                                 reducedMotionOverride = reducedMotionOverride,
-                                                onReducedMotionToggle = { enabled ->
-                                                    reducedMotionOverride = enabled
-                                                    prefs.reducedMotionOverride = enabled
-                                                },
+                                                onReducedMotionToggle = onReducedMotionToggle,
                                                 writingLiveEnabled = writingLiveEnabled,
                                                 writingModeLabel = when (writingMode) {
                                                     "spellingOnly" -> "Spelling"
@@ -1350,7 +1447,10 @@ fun VaultorNextApp(
 
                         if (isWideTwoPane && activeOpen != null) {
                             VerticalDivider(color = c.divider, thickness = 0.75.dp)
-                            Box(Modifier.weight(0.55f).fillMaxHeight()) {
+                            Box(
+                                Modifier.weight(0.55f).fillMaxHeight()
+                                    .then(motionConfig.sceneArrival(activeOpen.id, 20.dp)),
+                            ) {
                                 key(activeOpen.id) {
                                     NoteEditorScreen(
                                         note = activeOpen,

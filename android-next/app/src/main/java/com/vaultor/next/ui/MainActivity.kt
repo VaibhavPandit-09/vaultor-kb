@@ -26,6 +26,7 @@ import com.vaultor.next.gateway.LocalWorkspaceGateway
 import com.vaultor.next.haptics.VaultorNextHaptics
 import com.vaultor.next.legacy.LegacyResetManager
 import com.vaultor.next.offline.OfflineSyncStore
+import com.vaultor.next.ui.components.rememberVaultorMotionConfig
 import com.vaultor.next.ui.theme.ThemeMode
 import com.vaultor.next.ui.theme.VaultorPreferences
 import com.vaultor.next.ui.theme.VaultorTheme
@@ -194,7 +195,10 @@ class MainActivity : ComponentActivity() {
                 prefs.themeMode = theme
                 applyWindowAppearance(theme)
             }
-            VaultorTheme(mode = theme) {
+            var appAccent by remember { mutableStateOf(prefs.appAccent) }
+            var reducedMotionOverride by remember { mutableStateOf(prefs.reducedMotionOverride) }
+            val motion = rememberVaultorMotionConfig(reducedMotionOverride)
+            VaultorTheme(mode = theme, accent = appAccent, motion = motion) {
                 VaultorNextApp(
                     appScope = lifecycleScope,
                     prefs = prefs,
@@ -206,6 +210,17 @@ class MainActivity : ComponentActivity() {
                     haptics = haptics,
                     theme = theme,
                     onThemeChange = { theme = it },
+                    appAccent = appAccent,
+                    motionConfig = motion,
+                    reducedMotionOverride = reducedMotionOverride,
+                    onReducedMotionToggle = {
+                        prefs.reducedMotionOverride = it
+                        reducedMotionOverride = it
+                    },
+                    onAppAccentChange = {
+                        prefs.appAccent = it
+                        appAccent = it
+                    },
                     legacyExportStatus = legacyExportStatus,
                     onExportLegacyBackup = {
                         legacyBackupLauncher.launch("vaultor-legacy-backup.zip")

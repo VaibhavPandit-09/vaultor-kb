@@ -1,5 +1,7 @@
 package com.vaultor.next.ui.theme
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -10,8 +12,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.vaultor.next.ui.components.VaultorMotionConfig
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,6 +32,16 @@ enum class ThemeMode(val label: String, val jsName: String, val isDark: Boolean)
         fun fromWire(value: String?): ThemeMode =
             entries.firstOrNull { it.jsName.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true) }
                 ?: OLED
+    }
+}
+
+enum class AppAccent(val wire: String, val label: String) {
+    Blue("blue", "Blue"),
+    Teal("teal", "Teal"),
+    Violet("violet", "Violet");
+
+    companion object {
+        fun fromWire(value: String?): AppAccent = entries.firstOrNull { it.wire == value } ?: Blue
     }
 }
 
@@ -117,6 +133,27 @@ private val OledSemantic = VaultorSemanticColors(
     isDark = true,
     isOled = true,
 )
+
+internal fun semanticColors(mode: ThemeMode, accent: AppAccent): VaultorSemanticColors {
+    val base = when (mode) {
+        ThemeMode.Light -> LightSemantic
+        ThemeMode.Dark -> DarkSemantic
+        ThemeMode.OLED -> OledSemantic
+    }
+    return when (accent) {
+        AppAccent.Blue -> base
+        AppAccent.Teal -> if (mode.isDark) {
+            base.copy(accent = Color(0xFF5EEAD4), accentContainer = Color(0xFF123A35), onAccentContainer = Color(0xFF99F6E4))
+        } else {
+            base.copy(accent = Color(0xFF0F766E), accentContainer = Color(0xFFCCFBF1), onAccentContainer = Color(0xFF115E59))
+        }
+        AppAccent.Violet -> if (mode.isDark) {
+            base.copy(accent = Color(0xFFC4B5FD), accentContainer = Color(0xFF312659), onAccentContainer = Color(0xFFEDE9FE))
+        } else {
+            base.copy(accent = Color(0xFF6D28D9), accentContainer = Color(0xFFEDE9FE), onAccentContainer = Color(0xFF5B21B6))
+        }
+    }
+}
 
 private fun buildLightColorScheme(s: VaultorSemanticColors): ColorScheme = lightColorScheme(
     primary = s.accent,
@@ -229,16 +266,41 @@ object VaultorTokens {
     val twoPaneBreakpoint = 840.dp
 }
 
+// Keep foregrounds and semantic colors on the destination palette throughout the transition.
+internal fun arrivalSurfaces(colors: VaultorSemanticColors, progress: Float): VaultorSemanticColors {
+    val amount = (1f - progress) * if (colors.isDark) 0.05f else 0.18f
+    if (amount == 0f) return colors
+    fun brighten(color: Color): Color = Color(
+        red = color.red + (1f - color.red) * amount,
+        green = color.green + (1f - color.green) * amount,
+        blue = color.blue + (1f - color.blue) * amount,
+    )
+    return colors.copy(
+        canvas = brighten(colors.canvas),
+        contentSurface = brighten(colors.contentSurface),
+        subtleSurface = brighten(colors.subtleSurface),
+        overlaySurface = brighten(colors.overlaySurface),
+    )
+}
+
 @Composable
 fun VaultorTheme(
     mode: ThemeMode,
+    accent: AppAccent = AppAccent.Blue,
+    motion: VaultorMotionConfig,
     content: @Composable () -> Unit,
 ) {
-    val semantic = when (mode) {
-        ThemeMode.Light -> LightSemantic
-        ThemeMode.Dark -> DarkSemantic
-        ThemeMode.OLED -> OledSemantic
+    val previousMode = remember { mutableStateOf(mode) }
+    val arrival = remember(mode) {
+        Animatable(if (mode == previousMode.value || motion.reducedMotion) 1f else 0f)
     }
+    LaunchedEffect(arrival, motion.reducedMotion) {
+        previousMode.value = mode
+        if (motion.reducedMotion) arrival.snapTo(1f)
+        else if (arrival.value < 1f) arrival.animateTo(1f, tween(180, easing = motion.standardEasing))
+    }
+    val target = semanticColors(mode, accent)
+    val semantic = if (motion.reducedMotion) target else arrivalSurfaces(target, arrival.value)
     val colors = when (mode) {
         ThemeMode.Light -> buildLightColorScheme(semantic)
         ThemeMode.Dark, ThemeMode.OLED -> buildDarkColorScheme(semantic)

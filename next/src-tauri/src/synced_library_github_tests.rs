@@ -530,6 +530,30 @@ fn selected_folder_ignores_sibling_blobs_and_keeps_write_and_delete_boundaries()
 }
 
 #[test]
+fn android_fixture_can_verify_and_read_exact_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = android_mock::MockHttp::open(&dir.path().join("remote.sqlite"), uuid::Uuid::new_v4(),
+        android_mock::Branch::Main, android_mock::Link::Connected).unwrap();
+    let scope = Repository { provider: "github".into(), id: android_mock::MOCK_REPO_ID.into(), branch:"main".into() };
+    let mut git = Github::new(http, scope.id.clone(), scope.branch.clone()).unwrap()
+        .in_folder(Some(FolderScope::parse("Journal").unwrap()));
+    let head = git.head(&scope).unwrap();
+    git.verify_folder().unwrap();
+    let notes = git.notes_at(&scope,&head).unwrap();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().all(|note| note.path.starts_with("Journal/")));
+
+    let mut root = git.in_folder(None);
+    let notes = root.notes_at(&scope, &head).unwrap();
+    assert!(notes.iter().any(|note| note.path == "Journal/plan.md"));
+    assert!(!notes.iter().any(|note| note.path.starts_with(".github/")));
+    assert!(matches!(
+        root.compare_and_commit(&scope, &head, ".github/control.md", b"must stay unchanged"),
+        Err(Error::UnsafePath)
+    ));
+}
+
+#[test]
 fn empty_library_setup_checks_the_exact_grant_and_reconciles_a_lost_reply() {
     struct EmptyRepo<'a> {
         visibility: &'static str,

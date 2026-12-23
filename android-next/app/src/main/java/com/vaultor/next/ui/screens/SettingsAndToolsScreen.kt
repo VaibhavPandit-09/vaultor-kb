@@ -1,11 +1,20 @@
 package com.vaultor.next.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +42,7 @@ import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Workspaces
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -52,18 +62,24 @@ import com.vaultor.next.gateway.WorkspaceDescriptor
 import com.vaultor.next.ui.components.VaultorDestinationHeader
 import com.vaultor.next.ui.components.VaultorSettingsRow
 import com.vaultor.next.ui.components.VaultorSettingsSection
+import com.vaultor.next.ui.components.rememberVaultorMotionConfig
 import com.vaultor.next.ui.theme.LocalVaultorColors
+import com.vaultor.next.ui.theme.AppAccent
 import com.vaultor.next.ui.theme.ThemeMode
+import com.vaultor.next.ui.theme.semanticColors
 
 /**
  * Grouped Settings & tools root destination (SCR-18 / UI-R4).
  * Replaces the flat unsorted list of mismatched controls in More with grouped native sections,
  * preview theme swatches, single authoritative links to Hosting/Connections/Sync, and parity routes.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsAndToolsScreen(
     theme: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
+    appAccent: AppAccent,
+    onAppAccentChange: (AppAccent) -> Unit,
     hapticsEnabled: Boolean,
     onHapticsToggle: (Boolean) -> Unit,
     reducedMotionOverride: Boolean,
@@ -89,6 +105,7 @@ fun SettingsAndToolsScreen(
     onOpenHelpAbout: () -> Unit,
 ) {
     val c = LocalVaultorColors.current
+    val motion = rememberVaultorMotionConfig(reducedMotionOverride)
 
     Column(
         modifier = Modifier
@@ -115,6 +132,7 @@ fun SettingsAndToolsScreen(
                                 previewBg = Color(0xFFF8FAFC),
                                 previewSurface = Color.White,
                                 previewAccent = Color(0xFF2563EB),
+                                reduceMotion = motion.reducedMotion,
                                 selected = theme == ThemeMode.Light,
                                 onClick = { onThemeChange(ThemeMode.Light) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_light"),
@@ -124,6 +142,7 @@ fun SettingsAndToolsScreen(
                                 previewBg = Color(0xFF101114),
                                 previewSurface = Color(0xFF16181D),
                                 previewAccent = Color(0xFF60A5FA),
+                                reduceMotion = motion.reducedMotion,
                                 selected = theme == ThemeMode.Dark,
                                 onClick = { onThemeChange(ThemeMode.Dark) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_dark"),
@@ -133,10 +152,37 @@ fun SettingsAndToolsScreen(
                                 previewBg = Color.Black,
                                 previewSurface = Color(0xFF0A0A0A),
                                 previewAccent = Color(0xFF60A5FA),
+                                reduceMotion = motion.reducedMotion,
                                 selected = theme == ThemeMode.OLED,
                                 onClick = { onThemeChange(ThemeMode.OLED) },
                                 modifier = Modifier.weight(1f).testTag("theme_swatch_oled"),
                             )
+                        }
+                    }
+
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Text("App accent", style = MaterialTheme.typography.titleSmall, color = c.primaryText)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppAccent.entries.forEach { choice ->
+                                val selected = appAccent == choice
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onAppAccentChange(choice) },
+                                    label = { Text(choice.label) },
+                                    leadingIcon = {
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = "${choice.label} selected",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        } else {
+                                            Box(Modifier.size(12.dp).background(semanticColors(theme, choice).accent, CircleShape))
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("app_accent_${choice.wire}"),
+                                )
+                            }
                         }
                     }
 
@@ -189,7 +235,7 @@ fun SettingsAndToolsScreen(
                     VaultorSettingsRow(
                         icon = Icons.Default.Computer,
                         title = "Connections",
-                        subtitle = "Pair with desktop or mobile hosts via verified fingerprint or QR",
+                        subtitle = "Pair with a code or verify the host fingerprint manually",
                         value = if (savedHostsCount == 0) "None paired" else "$savedHostsCount paired",
                         onClick = onOpenConnections,
                     )
@@ -274,6 +320,7 @@ private fun ThemeSwatchCard(
     previewSurface: Color,
     previewAccent: Color,
     selected: Boolean,
+    reduceMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -318,15 +365,27 @@ private fun ThemeSwatchCard(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (selected) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = c.accent, modifier = Modifier.size(15.dp))
-            }
+            ThemeSelectionCheck(selected, reduceMotion, c.accent)
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) c.onAccentContainer else c.primaryText,
             )
+        }
+    }
+}
+
+@Composable
+private fun ThemeSelectionCheck(selected: Boolean, reduceMotion: Boolean, tint: Color) {
+    Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = if (reduceMotion) EnterTransition.None else
+                fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.6f),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(110)),
+        ) {
+            Icon(Icons.Default.Check, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
         }
     }
 }

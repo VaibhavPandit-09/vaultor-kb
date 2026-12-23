@@ -314,3 +314,59 @@ fn save_arriving_after_confirmation_uses_the_observed_base_and_conflicts_after_a
     assert_eq!(remote.current(PATH), Some(REMOTE));
     assert_eq!(remote.attempts, 1);
 }
+
+#[test]
+fn reviewed_conflict_binds_snapshot_and_operation_even_after_identical_reedit() {
+    let mut remote = GitFixture::new();
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut android = device(&mut db, "android");
+    android.pull(&mut remote).unwrap();
+    let mut local = android.open_editor(PATH).unwrap();
+    android.save_editor(&mut local, ANDROID).unwrap();
+    remote.remote_edit(PATH, Some(WINDOWS));
+    android.pull(&mut remote).unwrap();
+    let reviewed = android.snapshot_version().unwrap().unwrap();
+    let mut other = android.open_editor(PATH).unwrap();
+    android.save_editor(&mut other, NEWER).unwrap();
+    android.save_editor(&mut other, ANDROID).unwrap();
+    for keep in [false, true] {
+        assert!(matches!(
+            android.resolve_conflict(&local, &reviewed, keep),
+            Err(Error::StaleEditor)
+        ));
+    }
+    remote.remote_edit(PATH, Some(REMOTE));
+    android.pull(&mut remote).unwrap();
+    assert!(matches!(
+        android.resolve_conflict(&other, &reviewed, false),
+        Err(Error::SnapshotChanged)
+    ));
+    let current = android.snapshot_version().unwrap().unwrap();
+    android.resolve_conflict(&other, &current, true).unwrap();
+    assert_eq!(remote.attempts, 0);
+    remote.remote_edit(PATH, Some(WINDOWS));
+    assert_eq!(
+        android.sync_once(&mut remote, PATH).unwrap(),
+        SyncStatus::Conflict(Conflict::RemoteChanged)
+    );
+    assert_eq!(remote.attempts, 0);
+    assert_eq!(remote.current(PATH), Some(WINDOWS));
+    assert_eq!(android.open_editor(PATH).unwrap().markdown.as_deref(), Some(ANDROID));
+}
+
+#[test]
+fn offline_search_prefers_the_protected_draft_over_queue_and_snapshot() {
+    let mut remote = GitFixture::new();
+    let mut db = Connection::open_in_memory().unwrap();
+    let mut android = device(&mut db, "android");
+    android.pull(&mut remote).unwrap();
+    let mut local = android.open_editor(PATH).unwrap();
+    android.save_editor(&mut local, ANDROID).unwrap();
+    android.plan(PATH).unwrap();
+    assert_eq!(android.save_editor(&mut local, NEWER).unwrap(), LocalSave::Protected);
+    assert_eq!(android.search_paths(" NEWER LOCAL ").unwrap(), [PATH]);
+    assert_eq!(android.search_paths("projects/plan").unwrap(), [PATH]);
+    assert!(android.search_paths("android").unwrap().is_empty());
+    assert!(android.search_paths("# Plan").unwrap().is_empty());
+    assert_eq!(remote.attempts, 0);
+}

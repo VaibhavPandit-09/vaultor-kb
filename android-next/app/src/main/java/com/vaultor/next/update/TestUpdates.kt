@@ -54,22 +54,37 @@ internal class TestUpdates(private val context: Context) {
     }
 
     private fun <T> read(url: URI, block: (HttpsURLConnection) -> T): T {
-        require(url.scheme == "https" && url.userInfo == null && url.fragment == null &&
-            url.host != null && url.host.equals(manifest.host, ignoreCase = true) && url.port == manifest.port) {
+        val githubAsset = TestUpdateUrls.isGitHubAsset(manifest, url)
+        require(TestUpdateUrls.sameOrigin(manifest, url) || githubAsset) {
             "Update address is outside the configured test origin."
         }
-        val connection = url.toURL().openConnection() as HttpsURLConnection
+        val connection = open(url)
         try {
-            fixtureSocketFactory?.let { connection.sslSocketFactory = it }
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            check(connection.responseCode == 200) { "The test update server did not return the requested file." }
+            val response = connection.responseCode
+            if (githubAsset && response in setOf(302, 303, 307, 308)) {
+                val target = TestUpdateUrls.gitHubRedirect(connection.getHeaderField("Location"))
+                val asset = open(target)
+                try {
+                    check(asset.responseCode == 200) { "GitHub did not return the requested release asset." }
+                    return block(asset)
+                } finally {
+                    asset.disconnect()
+                }
+            }
+            check(response == 200) { "The test update server did not return the requested file." }
             return block(connection)
         } finally {
             connection.disconnect()
         }
     }
+
+    private fun open(url: URI): HttpsURLConnection =
+        (url.toURL().openConnection() as HttpsURLConnection).apply {
+            fixtureSocketFactory?.let { sslSocketFactory = it }
+            instanceFollowRedirects = false
+            connectTimeout = 10_000
+            readTimeout = 20_000
+        }
 
     fun discover(): TestUpdate {
         check(BuildConfig.TEST_UPDATE_MANIFEST.isNotBlank()) { "A test update channel has not been configured." }
@@ -90,7 +105,8 @@ internal class TestUpdates(private val context: Context) {
         val hash = info.getString("sha256")
         val size = info.getLong("size")
         require(hash.matches(Regex("[0-9a-f]{64}")) && size in 1..MAX_BYTES) { "Invalid update metadata." }
-        return TestUpdate(code, info.getString("versionName"), size, hash, manifest.resolve(apk))
+        val version = info.getString("versionName")
+        return TestUpdate(code, version, size, hash, TestUpdateUrls.apk(manifest, version, apk))
     }
 
     fun download(update: TestUpdate) {

@@ -18,15 +18,23 @@ android {
     namespace = "com.vaultor.next"
     compileSdk = 37
     ndkVersion = "27.1.12297006"
+    if (findProperty("vaultorSyncedLibraryReleaseGateTest") == "true") {
+        testBuildType "release"
+    }
 
     defaultConfig {
         applicationId = "com.vaultor.app.next"
         minSdk = 36
         targetSdk = 37
         def disposableBaseline = findProperty("vaultorDisposableBaseline") == "true"
-        versionCode = disposableBaseline ? 40 : 41
-        versionName = disposableBaseline ? "0.2.0-upgrade-fixture" : "0.2.0-ui-r2"
+        def androidRelease = findProperty("vaultorAndroidRelease") == "true"
         def updateManifest = (findProperty("vaultorTestUpdateManifest") ?: "").toString()
+        if (androidRelease && (disposableBaseline || findProperty("vaultorSyncedLibraryFixture") == "true" || findProperty("vaultorDisposableUpdaterCa") ||
+                updateManifest != "https://raw.githubusercontent.com/VaibhavPandit-09/vaultor-kb/refs/heads/release/android-next/android-update.json")) {
+            throw new GradleException("Android release requires the canonical Android update channel and no fixture configuration")
+        }
+        versionCode = androidRelease ? 51 : (disposableBaseline ? 40 : 41)
+        versionName = androidRelease ? "0.2.9" : (disposableBaseline ? "0.2.0-upgrade-fixture" : "0.2.0-ui-r2")
         def fixtureCa = (findProperty("vaultorDisposableUpdaterCa") ?: "").toString()
         if (updateManifest) {
             def uri = new URI(updateManifest)
@@ -42,6 +50,8 @@ android {
         }
         buildConfigField "String", "TEST_UPDATE_MANIFEST", groovy.json.JsonOutput.toJson(updateManifest)
         buildConfigField "String", "TEST_UPDATE_FIXTURE_CA", groovy.json.JsonOutput.toJson(fixtureCa)
+        buildConfigField "boolean", "SYNCED_LIBRARY_FIXTURE",
+            (findProperty("vaultorSyncedLibraryFixture") == "true").toString()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         def requestedAbis = findProperty("abiFilters")?.toString()?.split(",")?.collect { it.trim() }?.findAll { !it.isEmpty() }
         ndk {
@@ -92,6 +102,7 @@ android {
 
 dependencies {
     implementation("com.android.tools.build:apksig:9.2.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")

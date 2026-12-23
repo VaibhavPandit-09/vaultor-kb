@@ -1,6 +1,6 @@
 # Vaultor: living codebase and agent guide
 
-Last reviewed: 2026-12-18. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
+Last reviewed: 2026-12-23. This is the current implementation reference. Update it in every change as required by [AGENTS.md](../AGENTS.md). Historical specifications are context only. See [API.md](development/API.md), [OPERATIONS.md](development/OPERATIONS.md), and the [documentation index](README.md).
 
 Vaultor Next M23 uses one Rust SQLite owner for Review, resource identity, archives and persistent pin order. [Next qualification](plans/VAULTOR-NEXT.md#m23-review-inbox-and-windows-integration) tracks Windows integration and outstanding parity. The [Review boundary](workspace/REVIEWS.md#vaultor-next) also serves the optional host.
 
@@ -65,6 +65,8 @@ The backend is authoritative. This is not an offline browser database or a synch
 D3 uses the existing command coordinator, selection, editor transactions and Activity store. [Desktop native operations](desktop/DESKTOP.md#d3-native-resource-operations) owns clipboard/export-copy semantics and limitations; [Activity](workspace/ACTIVITY.md#desktop-os-projection) owns taskbar/notification projection. [The initiative tracker](plans/DESKTOP-EXPERIENCE-TRACKER.md#d3--operating-system-integration) records acceptance and actual native qualification. Browser text clipboard remains native; resource identity clipboard and OS actions require Electron capabilities.
 
 Windows Synced Library opens cached Markdown from the expandable Library sidebar in the regular editor. The scoped native token protects local saves and conflicts stay beside the note. Explicit Sync sends queued edits. Unsupported source stays read-only. December 18, 2026 maintenance review: the hosted Windows fixture verified nested navigation, local save, restart and explicit sync. [Architecture](architecture/SYNCED-LIBRARY.md).
+
+Android Synced Library browses one connected folder from Library and opens cached Markdown in the regular note editor. Local editing and explicit Sync use the scoped native outbox. December 18, 2026 maintenance review: the hosted fixture verified navigation, text entry and queued local save; exact release verification is tracked with APK qualification.
 
 ## Agent-owned release delivery
 
@@ -533,6 +535,13 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-23 — Reconcile the published Windows and Android source lines
+
+The development line combines the published Windows 0.33.4 renderer and Android 0.2.9 runtime with one shared Rust cache, outbox, GitHub provider and Markdown projection. The shared reader includes protected draft paths when listing and searching offline. It excludes the repository’s root `.github` directory, which is already outside the write scope. Desktop and Android retain separate synthetic fixtures to preserve their existing acceptance journeys, and the Windows release guard rejects either fixture feature. The Android Help section and feature catalogue retain the released Library and editor entry points. Native qualification is tracked on the development branch alongside the existing release evidence.
+
+### 2026-12-18 — Isolate Android device approval composition
+
+The device-approval controls have their own stable list item during transitions to and from storage setup. The Android emulator test records the last completed phase before teardown so a disposal crash cannot obscure the original assertion.
 ### 2026-12-18 — Simplify first-run Synced Library setup
 
 The setup action copies the device code explicitly and opens GitHub’s documented verification page. Repository selection shows the selected destination. Opening the library checks the default location and loads its files for offline use. Connection settings retain provider-specific controls. The exact narrowed Repository creation grant is compatible with existing sync, while in-app private creation requires the explicit native build flag and verified personal installation. Existing default builds leave creation disabled.
@@ -540,7 +549,6 @@ The setup action copies the device code explicitly and opens GitHub’s document
 ### 2026-12-18 — Prepare empty private Synced Libraries in Vaultor
 
 The native setup service revalidates the selected private repository grant and checks repository identity and available locations. An explicit Prepare library action creates Welcome.md with GitHub’s create-only Contents endpoint, then re-reads the location list, including after a lost response. Existing locations are returned without writing, and public, renamed or out-of-grant repositories are rejected. GitHub still hosts creation and consent. Eleven controlled Rust provider tests verified initialization, lost-response reconciliation, access and existing synchronization boundaries. Four focused desktop renderer checks exercised the Library entry and related offline and grant flows.
-
 
 ### 2026-12-16 — Windows 0.32.8 candidate and update transfer recovery
 
@@ -624,6 +632,7 @@ The shared Synced Library Open and Save entry points keep newer bytes in a devic
 
 The device-local Rust store atomically replaces a pinned Markdown snapshot and preserves queued edits separately. The [Synced Library contract](architecture/SYNCED-LIBRARY.md) records exact-base writes, conflict and replay behavior, provider and credential responsibilities, and work still needed before exposing the feature. Four focused Rust tests passed with bundled SQLite. The checkpoint has no app entry point or Help/catalogue impact.
 
+The native setup service revalidates the selected private repository grant and checks repository identity and available locations. An explicit Prepare library action creates Welcome.md with GitHub’s create-only Contents endpoint, then re-reads the location list, including after a lost response. Existing locations are returned without writing, and public, renamed or out-of-grant repositories are rejected. GitHub still hosts creation and consent. Eleven controlled Rust provider tests verified initialization, lost-response reconciliation, access and existing synchronization boundaries.
 ### 2026-12-07 — Keep background refresh attached to its workspace
 
 A completed workspace switch invalidates pending background snapshots before they update workspace metadata, recovery lists or sources. The renderer example delays a hosted-change refresh, switches workspaces and verifies that only the current workspace can update the Library. Help, catalogue and storage are unchanged.
@@ -1810,7 +1819,35 @@ Installed acceptance should start with a disposable workspace and the Dark empty
 
 Windows Next 0.32.0 stages the qualified Highlights caption and Library Trash changes with the same updater identity and matching GitHub and bundled What’s New text. The desktop and Android JNI Cargo lockfiles both reference the same shared path-package version. The Android application version, runtime logic and release controls are independent. Hosted disposable coverage at 0.31.0 is recorded in [job 151225494311](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49159714575/job/151225494311). The canonical source also carries the already-integrated shared host catalog, grants and direct editing changes since the published 0.31.0 tag. The combined Windows release therefore uses a minor version. Verify first host start, existing grants and linked-source isolation on the exact upgraded 0.32.0 install, alongside updater delivery and publication checks.
 
-
 ### Windows updater Settings development slice
 
 The Windows updater separates offer discovery, download, signature verification and explicit installation. Application and Storage gives the updater a full-width region with versions, actions and transfer status before both sets of release notes. The focused primary button stays mounted when Download becomes Update and restart, and transfer samples stay outside the live status region. A native offer ID binds a download to the discovery result. Settings receives transfer samples over a per-call Tauri channel and ignores samples from completed or replaced operations. The installer alone has a 15-second monotonic body-idle timer with a 4-second waiting notice. Advancing bytes reset the idle timer. The installer has one 10-minute monotonic budget for redirects, both attempts and retry delay. Catalog and manifest timeouts, one fresh retry, byte caps, source checks, signer and install-time verification remain in force. Installer bytes stay in native memory. Closing Settings does not cancel an in-flight transfer. The [disposable Windows run](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/49834043324/job/153549476741) verified the installed layout at three viewport sizes and a test upgrade. The 0.32.9 candidate uses the product changes from 8726db0 without the test fixtures. Exact production-signed upgrade qualification remains a release gate.
+
+### 2026-12-14 — Android Next pairing instructions
+
+Android Next Connections separates Paste code from Manual entry. Share Workspaces labels its clipboard action Copy pairing code, and the Android Help guide describes the same paths and points out the separate six-digit approval code. The pairing format, pinned TLS verification, approval and workspace grants retain their existing behavior. Feature availability is unchanged. A focused Settings-to-Connections regression covers the labels, disabled submission with empty input, and switching methods. Local source checks are recorded separately from emulator qualification.
+
+### Android GitHub release transport
+
+Android Next recognizes its dedicated channel manifest on the Android release control ref. It derives APK URLs from stable Android version names and permits one redirect to GitHub's release asset CDN only for the exact Android repository and tag path. Private and loopback sources retain their same-origin, no-redirect behavior. The Android QA workflow checks route refusals and exercises the existing disposable installer fixture. See [Android Next test distribution](android/ANDROID-NEXT-TEST-DISTRIBUTION.md) for the independent release naming and feed.
+
+### Android Next ARM64 candidate qualification
+
+The Android-only release build option assembles version 0.2.0, versionCode 42 and requires the canonical Android release manifest. The 40/41 disposable updater fixtures retain their existing configuration. The isolated ARM64 job builds an unsigned APK in a container without runner credentials and verifies package, API level, ABI, version, alignment and digest without uploading the APK. Android Help and feature availability are unchanged.
+
+### 2026-12-16 — Android Next 0.2.2 editor candidate
+
+Android retains a cleared title in the active field through save replies while continuing to save the note body. Publication still requires a nonempty stored title, so Library and reopening can display the existing Untitled note fallback. Literal titles and the shared schema retain their existing behavior. Motion uses a single incoming editor, and the app observes Android’s animation scale while open. Theme colors change together for contrast. Android Help topics and feature availability are unchanged. The isolated Android job checks intermediate scene positions, the two reduced-motion settings, and stale title replies before protected ARM64 staging.
+
+### Android 0.2.3 development candidate
+
+Android 0.2.2 gains the Synced Library local-workspace entry, repository-scoped native grants and offline Markdown editor from 8caab66b. The canonical unsigned ARM64 builder accepts only the two public App variables for GitHub configuration. See [Android delivery requirements](android/ANDROID.md#android-023-candidate).
+
+
+### 2026-12-18 — Synced Library Android onboarding integration
+
+The Library menu opens the common folders-and-files experience. The Android GitHub connection panel offers browser-owned device approval, repository creation and selected access. The reviewed App slug constrains the installation URL. Returning to the app uses the existing verified grant discovery. The Android debug fixture now includes a Library-entry instrumentation case for create, grant and resume. Packaged execution is pending on Android CI.
+
+### Android GitHub sign-in readability
+
+GitHubSetupScreen supplies semantic canvas and primary text colors for Synced Library. The approval code uses a separate subtle surface and selectable monospace text. Selection resets when the authorization request changes. No automatic clipboard writes or authorization state persistence were added.
