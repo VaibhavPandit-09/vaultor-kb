@@ -1,4 +1,4 @@
-name: "Windows 0.33.4 — exact signed qualification and draft attachment"
+name: "Windows 0.33.5 — exact signed qualification and draft attachment"
 
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == '657c8ec669fe2a6bfb69ef1aa3488a0c7f5e9ee7' &&
+      github.event.before == 'be757989d790ec51930b26b4c497e349420dddc4' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -29,13 +29,13 @@ jobs:
       run:
         shell: pwsh
     env:
-      SOURCE_SHA: '6b266d70d029debc4fc5e1be355c6e38a09619e9'
+      SOURCE_SHA: '5a44ef919dfe64e26129063e47caea8dc7642bb8'
       TOOLING_SHA: '430f8147f9118bbd88784432ed7eef868fba7c9f'
       REVIEWED_HARNESS_SHA256: '8b9e8d352e8c6e04c1013980739f59749990eb9add85e944e4178f050ac7a621'
-      CANDIDATE_VERSION: '0.33.4'
-      APPROVED_DRAFT_ID: '488420378'
+      CANDIDATE_VERSION: '0.33.5'
+      APPROVED_DRAFT_ID: '494250286'
       APPROVED_APP_IDENTITY_SHA256: 'c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840'
-      APPROVED_NOTES_SHA256: 'cf7231b7217647858c78f21debc3415a49876991373e5e5b5d2cf4f6bf376dc6'
+      APPROVED_NOTES_SHA256: '3f9315376d075a55de50114a1d02ef406ba340ad6afeab1677a490bcb9cf2f38'
       APPROVED_SIGNER_SHA256: '60b70f1541031ea17bd4cff6dbdceb810b59aea226207b2f3eda369e41beac0b'
     steps:
       - name: Verify approved production App configuration
@@ -265,7 +265,7 @@ jobs:
           $env:VAULTOR_VERIFY_INSTALLED_CONVERSION = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HIGHLIGHTS_TRASH = 'true'
           $env:VAULTOR_VERIFY_INSTALLED_HOST_GRANTS = 'true'
-          $env:VAULTOR_SESSION_VERSION = '0.33.4'
+          $env:VAULTOR_SESSION_VERSION = '0.33.5'
           $qualification = node ../candidate-qualification/next/scripts/qualify-windows.mjs fresh $fixture $env:INSTALLER_SHA256 $env:CANDIDATE_VERSION $env:SOURCE_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Exact installer qualification failed' }
           $required = @(
