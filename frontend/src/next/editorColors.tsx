@@ -160,9 +160,13 @@ export function EditorColors({editor,preferences={},remember,aliases={},disabled
     if(!color){separated().unsetMark(mark).run();editor.view.focus();return;}
     if(!colorValue(color,kind))return;
     const before=editor.state.doc;
-    if(kind==='highlight')setHighlightColor(editor,color);
-    else separated().setMark(mark,{color}).run();
-    if(!editor.state.doc.eq(before))remember?.(kind,color);
+    const alreadyApplied=editor.isActive(mark,{color});
+    if(!alreadyApplied){
+      if(kind==='highlight')setHighlightColor(editor,color);
+      else separated().setMark(mark,{color}).run();
+    }
+    // A palette choice also sets the next quick action, even when the text already matches.
+    if(alreadyApplied?color!==lastEditorColor(preferences,kind):!editor.state.doc.eq(before))remember?.(kind,color);
     editor.view.focus();
   }
   return <>{(['highlight','text'] as const).map(kind=>{
@@ -173,12 +177,12 @@ export function EditorColors({editor,preferences={},remember,aliases={},disabled
     const options=[...new Set([...(recent??[]),last,...highlightPresets])].filter(color=>colorValue(color,kind));
     const name=(color:string)=>kind==='highlight'?(aliases[color]??color):color;
     return <span className="next-color-tools" data-color-kind={kind} key={kind}>
-      <button type="button" aria-label={'Apply last '+label+' color'} title={'Apply '+name(last)} disabled={!enabled} onClick={()=>apply(kind,last)}>
+      <button type="button" aria-label={'Apply last '+label+' color'} aria-description={'Applies '+name(last)+' to the selection'} title={'Apply '+label+' color: '+name(last)} disabled={!enabled} onClick={()=>apply(kind,last)}>
         <Icon size={14} aria-hidden/><span className="next-color-label">{kind==='highlight'?'Highlight':'Text'}</span>
         <i aria-hidden style={swatchStyle(last,kind)}/>
       </button>
       <LibraryPopover label={'Choose '+label+' color'} trigger={<ChevronDown size={13}/>} priority={340} menu align="start" disabled={!enabled}>
-        {close=><><div className="next-color-grid" data-color-kind={kind} onKeyDown={event=>{
+        {close=><><p className="next-color-quick-choice">Quick apply: <strong>{name(last)}</strong></p><div className="next-color-grid" data-color-kind={kind} onKeyDown={event=>{
           const buttons=[...event.currentTarget.querySelectorAll('button')];
           const index=buttons.indexOf(event.target as HTMLButtonElement);
           const step=({'ArrowLeft':-1,'ArrowRight':1,'ArrowUp':-4,'ArrowDown':4})[event.key];

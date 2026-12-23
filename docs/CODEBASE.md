@@ -1876,3 +1876,7 @@ The managed editor’s shared Convert to menu can reverse headings and selected 
 #### Qualified managed-note publication with a blank title
 
 Windows journals the exact title input and uses the existing Untitled note display label only when publishing a protected blank-title draft. Autosave can commit the note body while the active title field stays blank. Closing or reopening the note can show the persisted label. Explicit create and rename validation, draft identity, revision checks and transaction boundaries remain in place. Android already retains the blank field while publishing the same label.
+
+#### Explicit palette choices and quick reuse
+
+The managed editor remembers an explicitly selected palette color even when the selection already has that color. Matching choices leave the document and Undo history unchanged. The split button describes the color it applies, and the palette names Quick apply separately from the current selection. Font and highlight preferences remain independent. The Highlights browser, Markdown representation, mark identity and conversion commands are unchanged.

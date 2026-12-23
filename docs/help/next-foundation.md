@@ -306,7 +306,7 @@ Choose **Code block** under Convert to when selection spacing matters. The previ
 
 Use **Paragraph style** for headings and **More formatting actions** for links, code and inserts. Press Tab to reach toolbar controls. In a color menu, use the arrow keys to move among the labeled swatches, Enter to apply and Escape to return to the dropdown without changing your selection.
 
-Choose **Highlight** or **Text** to reuse that type's last color. Use the adjacent chevron to choose another color or to remove just that type of color. Use Undo to revert a color action. Colors are saved with the note. In **Settings → Workspace → Highlight color names**, you can give an existing highlight color a name for that workspace. Clear the name and save to restore its preset label. Linked Markdown keeps its existing formatting controls.
+Choose **Highlight** or **Text** to reuse that type's last color. Open the adjacent chevron to see the named **Quick apply** color, choose a color, or remove that type of color. Choosing the color already on the selection updates Quick apply without editing the note. Use Undo to revert a color action. Colors are saved with the note. In **Settings → Workspace → Highlight color names**, you can give an existing highlight color a name for that workspace. Clear the name and save to restore its preset label. Linked Markdown keeps its existing formatting controls.
 
 ## Browse saved highlights
 

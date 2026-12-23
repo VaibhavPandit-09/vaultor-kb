@@ -5,7 +5,7 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { EscapeManagerProvider } from '../lib/escape/EscapeManagerProvider';
 import { SharedNoteDocuments } from '../lib/sharedNoteDocuments';
 import NextEditor from './NextEditor';
-import {beginManagedHighlight,rememberColor} from './editorColors';
+import {beginManagedHighlight,rememberColor,type ColorPreferences} from './editorColors';
 import {resourceLinkPluginKey} from '../components/editor/ResourceLinkDefinition';
 import {captureImportTarget} from '../lib/importTarget';
 vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
@@ -173,6 +173,48 @@ it('colors selected managed text, remembers both colors, and restores their mark
  act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:6});});
  expect(linked.queryByRole('button',{name:'Apply last highlight color'})).toBeNull();
  linked.unmount();
+});
+
+it('remembers an explicitly chosen matching color without editing the document or history',async()=>{
+ const documents=new SharedNoteDocuments(),changed=vi.fn(),remember=vi.fn();
+ let editor!:Editor;
+ const prepare=documents.prepare.bind(documents);
+ vi.spyOn(documents,'prepare').mockImplementation((value,scope)=>{editor=value;prepare(value,scope);});
+ const note={id:'reuse-matching',title:'Colors',revision:1,content:{type:'doc',content:[{type:'paragraph',content:[
+  {type:'text',text:'marked',marks:[{type:'bold'},{type:'highlight',attrs:{id:'existing',color:'green'}},{type:'textStyle',attrs:{color:'red'}}]},
+  {type:'text',text:' plain'},
+ ]}]}};
+ const view=(colors:ColorPreferences)=><EscapeManagerProvider><NextEditor note={note} documents={documents} changed={changed}
+  locked={false} pane={0} dockedFormatting colorPreferences={colors} rememberColor={remember} highlightAliases={{green:'Evidence'}}/></EscapeManagerProvider>;
+ const mounted=render(view({lastHighlightColor:'yellow',lastTextColor:'blue'}));
+ await waitFor(()=>expect(editor?.isInitialized).toBe(true));
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:1,to:7});});
+ const original=editor.getJSON();
+ for(const [label,option,kind,color] of [
+  ['highlight','Evidence','highlight','green'],['font','red','text','red'],
+ ] as const){
+  fireEvent.click(mounted.getByRole('button',{name:'Choose '+label+' color'}));
+  const matching=await mounted.findByRole('menuitemradio',{name:option});
+  expect(matching.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(matching);
+  expect(remember).toHaveBeenLastCalledWith(kind,color);
+  expect(editor.getJSON()).toEqual(original);
+  expect(editor.can().undo()).toBe(false);
+  expect(editor.state.selection.from).toBe(1);
+  expect(document.activeElement).toBe(editor.view.dom);
+ }
+ expect(changed).not.toHaveBeenCalled();
+ mounted.rerender(view({lastHighlightColor:'green',lastTextColor:'red'}));
+ const reuse=mounted.getByRole('button',{name:'Apply last highlight color'});
+ expect(reuse.getAttribute('aria-description')).toContain('Evidence');
+ fireEvent.click(mounted.getByRole('button',{name:'Choose highlight color'}));
+ expect(mounted.getByText(/Quick apply:/).textContent).toContain('Evidence');
+ fireEvent.keyDown(document,{key:'Escape'});
+ act(()=>{editor.view.focus();editor.commands.setTextSelection({from:8,to:13});});
+ fireEvent.click(reuse);
+ expect(editor.getJSON().content?.[0].content?.at(-1)?.marks?.[0].attrs.color).toBe('green');
+ act(()=>editor.commands.undo());
+ expect(editor.getJSON()).toEqual(original);
 });
 
 it('keeps independent compatible recent palettes within the profile contract',()=>{
