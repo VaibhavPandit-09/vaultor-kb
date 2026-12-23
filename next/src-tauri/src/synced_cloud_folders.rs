@@ -145,6 +145,11 @@ pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<F
             (!row["folder"].is_null(), &row["eTag"])
         };
         if !folder && !name.to_ascii_lowercase().ends_with(".md") { continue; }
+        // Paths rejected by the shared offline store must not reach the
+        // download phase. Unsupported files are still omitted above.
+        if name.contains(':') || name.eq_ignore_ascii_case(".git") {
+            return Err(FolderError::InvalidResponse);
+        }
         if !names.insert(name.to_lowercase()) { return Err(FolderError::AmbiguousName); }
         let revision = if folder { None } else { Some(string(revision)?.to_owned()) };
         entries.push(FolderEntry { id: id.into(), name: name.into(), folder, revision });
@@ -368,6 +373,30 @@ mod tests {
         assert_eq!(list("one.md", "b"), Err(FolderError::AmbiguousName));
         assert_eq!(list("Two.md", "a"), Err(FolderError::IncompleteListing));
         assert_eq!(list("Two.md", ""), Err(FolderError::ReadFailed));
+    }
+
+    #[test]
+    fn cached_path_rules_apply_before_supported_entries_can_be_downloaded() {
+        for provider in [StorageProvider::GoogleDrive, StorageProvider::OneDrive] {
+            let scope = location(provider);
+            let page = |name: &str, folder: bool| match provider {
+                StorageProvider::GoogleDrive => json!({"files": [{
+                    "id":"item", "name":name, "parents":["root1"], "headRevisionId":"revision",
+                    "mimeType":if folder { "application/vnd.google-apps.folder" } else { "text/plain" }
+                }]}),
+                StorageProvider::OneDrive => {
+                    let mut row = json!({"id":"item", "name":name,
+                        "parentReference":{"id":"root1","driveId":"drive1"}, "eTag":"revision"});
+                    row[if folder { "folder" } else { "file" }] = json!({});
+                    json!({"value":[row]})
+                }
+                StorageProvider::Github => unreachable!(),
+            };
+            assert_eq!(decode_children(&scope, &page("Meeting: notes.md", false)).err(), Some(FolderError::InvalidResponse));
+            assert_eq!(decode_children(&scope, &page(".GiT", true)).err(), Some(FolderError::InvalidResponse));
+            assert!(decode_children(&scope, &page("Meeting: slides.pdf", false)).unwrap().entries.is_empty());
+            assert_eq!(decode_children(&scope, &page("Journal", true)).unwrap().entries.len(), 1);
+        }
     }
 
     #[test]
