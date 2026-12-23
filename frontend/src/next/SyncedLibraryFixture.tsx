@@ -132,6 +132,9 @@ export default function SyncedLibraryFixture({
   const [showConnection, setShowConnection] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [view, setView] = useState<View>();
+  const [recentPath, setRecentPath] = useState<string>();
+  const returnToFile = useRef(false);
+  const sidebarLocation = useRef<HTMLDetailsElement>(null);
   const [documentDraft, setDocumentDraft] = useState<JSONContent>();
   const [editorEpoch, refreshEditor] = useState(0);
   const [markdown, setMarkdown] = useState('');
@@ -157,7 +160,17 @@ export default function SyncedLibraryFixture({
   const hasGrant = view?.connection === 'connected' || view?.connection === 'offline';
 
   useEffect(() => {
+    if (busy || note || !returnToFile.current || integrated?.setupOpen) return;
+    returnToFile.current = false;
+    const row = sidebarLocation.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+    row?.focus({preventScroll: true});
+    row?.scrollIntoView?.({block: 'nearest'});
+  }, [busy, note, integrated?.setupOpen]);
+
+  useEffect(() => {
     alive.current = true;
+    setRecentPath(undefined);
+    returnToFile.current = false;
     loadedRepositories.current = null;
     loadedLocations.current = null;
     waitingForConsent.current = false;
@@ -212,6 +225,13 @@ export default function SyncedLibraryFixture({
       const result = await requestSync(workspace, request, view?.authorization.connectionHandle);
       if (!alive.current || wasCancelled()) return;
       setView(result);
+      if (integrated && request.op === 'openNote' && result.note?.path) setRecentPath(result.note.path);
+      if (integrated && request.op === 'closeNote' && !result.note) returnToFile.current = true;
+      if (request.op === 'selectRepository' || request.op === 'selectBranch' || request.op === 'selectFolder') setRecentPath(undefined);
+      if (integrated && view?.branch && !hasGrant && result.connection === 'connected' && request.op === 'pollAuthorization') {
+        close();
+        if (!result.note) returnToFile.current = true;
+      }
       setConfirmRepositoryCopy(false);
       setConfirmLocalCopy(false);
       if (result.catalog) setCatalog(result.catalog);
@@ -394,9 +414,11 @@ export default function SyncedLibraryFixture({
 
   const browsing = integrated && view?.branch && createPortal(
     <details key={JSON.stringify([view.branch,view.folder,view.selectedRepository?.name])}
-      className="next-synced-location">
+      ref={sidebarLocation} className="next-synced-location">
       <summary>{view.selectedRepository?.name ?? 'Synced Library'} <small>· Synced</small></summary>
       <div className="next-sidebar-navigation">
+        {!hasGrant && <button className="library-button library-button-primary" disabled={locked}
+          onClick={()=>{setShowConnection(false);integrated.openSetup();void perform({op:'connect',repository:'notesSandbox'});}}>Reconnect account</button>}
         <form role="search" aria-label="Search synced files" className="next-sync-fixture-actions" onSubmit={event=>{
           event.preventDefault();
           if (!locked && query.trim()) void perform({op:'search',query});
@@ -407,10 +429,10 @@ export default function SyncedLibraryFixture({
           {matches && <button type="button" className="library-button" disabled={locked} onClick={()=>{setQuery('');setMatches(null);}}>Clear search</button>}
         </form>
         <SyncedFiles paths={view.paths ?? []} matches={matches} root={view.folder ?? ''} disabled={locked}
-          openPath={note?.path} onOpen={path=>void perform({op:'openNote',path})}/>
+          filesFirst openPath={note?.path ?? recentPath} onOpen={path=>void perform({op:'openNote',path})}/>
         <button className="library-button" disabled={locked || !hasGrant}
           onClick={()=>void perform({op:'pullBranch',branch:view.branch!})}>Refresh files</button>
-        <button className="library-button" disabled={locked} onClick={integrated.openSetup}>Connection settings</button>
+        {hasGrant && <button className="library-button" disabled={locked} onClick={integrated.openSetup}>Connection settings</button>}
         {error && !note && <p role="alert">{error}</p>}
       </div>
     </details>, integrated.sidebar);
@@ -440,7 +462,7 @@ export default function SyncedLibraryFixture({
           {(!production || !hasGrant) && <button type="button" className="library-button library-button-primary"
             disabled={locked || !!device || hasGrant}
             onClick={() => void perform({ op: 'connect', repository: 'notesSandbox' })}>
-            {production ? (view?.authorization.status === 'expired' ? 'Get a new code' : 'Connect GitHub') : view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
+            {production ? (view?.authorization.status === 'expired' ? 'Get a new code' : view?.branch ? 'Reconnect account' : 'Connect GitHub') : view?.repository ? 'Reconnect mock repository' : 'Connect mock repository'}
           </button>}
           {(!production || showConnection) && view && view.connection !== 'disconnected' && !device &&
             <button type="button" className="library-button" disabled={locked}

@@ -535,6 +535,12 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-23 — Keep the current synced folder usable during reconnect
+
+The active Windows and Android GitHub Library views offer Reconnect account beside the cached files. The native setup verifies the selected grant on return. Reconnection neither refreshes the tree nor publishes the outbox. Both platforms prioritize the recently opened file in the current folder. Windows restores focus to its row; Android wraps search and refresh controls and maintains 48 dp file targets.
+
+The shared cache can commit explicit folder paths together with note content. It keeps the previous tree and queued edits on a failed snapshot. GitHub still derives its tree from note paths. Drive and OneDrive activation and release configuration remain on the separate provider line. The source of the shared storage, compact file layout and reconnect behavior is the development branch’s previously qualified provider work.
+
 ### 2026-12-23 — Reconcile the published Windows and Android source lines
 
 The development line combines the published Windows 0.33.4 renderer and Android 0.2.9 runtime with one shared Rust cache, outbox, GitHub provider and Markdown projection. The shared reader includes protected draft paths when listing and searching offline. It excludes the repository’s root `.github` directory, which is already outside the write scope. Desktop and Android retain separate synthetic fixtures to preserve their existing acceptance journeys, and the Windows release guard rejects either fixture feature. The Android Help section and feature catalogue retain the released Library and editor entry points. Native qualification is tracked on the development branch alongside the existing release evidence.

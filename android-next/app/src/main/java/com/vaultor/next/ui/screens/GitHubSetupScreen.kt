@@ -15,10 +15,12 @@ import androidx.compose.ui.text.font.FontFamily
 import com.vaultor.next.ui.theme.LocalVaultorColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -139,6 +141,7 @@ private fun GitHubSetupContent(
     val note = library?.optJSONObject("note")
     val editor = note?.stringOrNull("editor")
     val folder = response?.stringOrNull("folder").orEmpty()
+    var recentPath by remember(lease, repositoryName, branch, folder) { mutableStateOf<String?>(null) }
     var browsingFolder by remember(lease, repositoryName, branch, folder) { mutableStateOf(folder) }
     var choosing by remember(lease, branch) { mutableStateOf(false) }
     var proposed by remember(lease, repositoryName, branch, folder) { mutableStateOf(folder) }
@@ -210,6 +213,7 @@ private fun GitHubSetupContent(
             loadedLocations = null
         }
         if (op == "disconnect") repositories = null
+        if (op == "connect" && branch != null) showConnection = false
         busy = true
         notice = null
         message = null
@@ -218,6 +222,7 @@ private fun GitHubSetupContent(
                 val value = exchange(request)
                 response = value
                 message = value.stringOrNull("message")
+                if (op == "openNote" && message == null) recentPath = argument
                 notice = value.stringOrNull("notice")
                 if (!value.isNull("canCreateRepository")) canCreateRepository = value.optBoolean("canCreateRepository")
                 if (op == "selectBranch" && branch == null && value.stringOrNull("branch") != null && message == null) {
@@ -388,22 +393,31 @@ private fun GitHubSetupContent(
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 notice?.let { Text(it) }
                 if (branch != null) {
-                    Text(if (folder.isEmpty()) "All folders" else "Folder · $folder")
-                    TextButton(onClick = { proposed = folder; choosing = true }, enabled = !busy && handle != null) {
-                        Text("Folder to sync")
+                    if (handle == null && pending == null) {
+                        Button(onClick = { send("connect") }, enabled = !busy) { Text("Reconnect account") }
                     }
                     OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
                         label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { send("search", query) }, enabled = !busy) { Text("Search") }
-                    if (!library?.optString("query").isNullOrEmpty()) {
-                        TextButton(onClick = { query = ""; send("search", "") }, enabled = !busy) {
-                            Text("Clear search · " + library?.optString("query").orEmpty())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { send("search", query) }, enabled = !busy) { Text("Search") }
+                        if (searching) {
+                            TextButton(onClick = { query = ""; send("search", "") }, enabled = !busy) {
+                                Text("Clear search · " + library?.optString("query").orEmpty())
+                            }
+                        }
+                        if (handle != null) {
+                            TextButton(onClick = { send("pull") }, enabled = !busy) { Text("Refresh files") }
+                            TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
+                                Text(if (showConnection) "Hide connection settings" else "Connection settings")
+                            }
                         }
                     }
-                    TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
-                        Text(if (showConnection) "Hide connection settings" else "Connection settings")
+                    if (handle != null && showConnection) {
+                        Text(if (folder.isEmpty()) "All folders" else "Folder · $folder")
+                        TextButton(onClick = { proposed = folder; choosing = true }, enabled = !busy) {
+                            Text("Folder to sync")
+                        }
                     }
-                    TextButton(onClick = { send("pull") }, enabled = !busy && handle != null) { Text("Refresh files") }
                     if (library?.optBoolean("hasSnapshot") != true) Text("Refresh files to download a copy for offline use.")
                     else if (paths.isEmpty()) Text("No matching files")
                 }
@@ -448,7 +462,7 @@ private fun GitHubSetupContent(
                     Text(copiedMessage ?: "Waiting for approval")
                     TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
                 }
-            } else if (showConnection || branch == null) {
+            } else if (branch == null || (showConnection && handle != null)) {
                 item(key = "storage-setup") {
                     when {
                         handle != null -> {
@@ -574,17 +588,21 @@ private fun GitHubSetupContent(
                     Text(currentFolder)
                 }
             }
-            items(subfolders, key = { "folder:$it" }) { name ->
-                TextButton(onClick = { browsingFolder = prefix + name }, enabled = !busy) { Text("$name/") }
-            }
-            items(files, key = { "file:$it" }) { path ->
-                TextButton(onClick = { send("openNote", path) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            val folderRows = subfolders.map { prefix + it }
+            val recentInFolder = !searching && recentPath?.let(files::contains) == true
+            val rows = if (recentInFolder) files.sortedBy { it != recentPath } + folderRows else folderRows + files
+            items(rows, key = { it }) { path ->
+                val isFolder = path in folderRows
+                TextButton(onClick = {
+                    if (isFolder) browsingFolder = path else send("openNote", path)
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Column(Modifier.fillMaxWidth()) {
-                        Text(if (searching) path else path.removePrefix(prefix))
+                        Text(if (searching) path else path.removePrefix(prefix) + if (isFolder) "/" else "")
                         if (path in queued) Text("Changes waiting to sync", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
+
         }
     }
 

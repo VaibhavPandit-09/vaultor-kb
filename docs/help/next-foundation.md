@@ -324,6 +324,10 @@ In a managed note, choose **Writing** in the desktop toolbar or press **Ctrl+Alt
 
 After setup, expand the connected location in the Library sidebar. Open its folders or search the cached files, then select a Markdown file to open it in the regular editor. Select **Save locally** to keep an edit available after restart. Select **Sync now** to send the saved edit. If the online version changed, review both copies in the editor before choosing which to keep. Files with unsupported Markdown syntax are read-only.
 
+### Reconnect a Synced Library
+
+If access expires, choose **Reconnect account** in your library and approve the same account. Your saved files and edits remain available, including if you cancel or the account cannot open the selected library. Reconnecting leaves edits on this device until you choose **Sync now**. After closing a note, look for it near the top of its folder. Windows returns keyboard focus to the note in the sidebar.
+
 ### Synced Library on Android
 
 Open **Synced Library** from Library after connecting GitHub. Tap folders to browse the selected location and Back to return to the previous folder. Tap Markdown to open the regular note editor. Saved edits remain available offline. Select **Sync now** to send an edit after reconnecting. Read-only Markdown stays readable. Review both versions if the remote file changed.
