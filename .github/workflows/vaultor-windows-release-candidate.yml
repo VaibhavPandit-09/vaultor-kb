@@ -18,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'be757989d790ec51930b26b4c497e349420dddc4' &&
+      github.event.before == '275bedefc895a92a8c35446dd6ab7f1e651d2879' &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -133,7 +133,8 @@ jobs:
           if ((git -C candidate-qualification rev-parse HEAD).Trim() -cne $env:TOOLING_SHA) {
             throw 'Qualification checkout differs from the approved tooling'
           }
-          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA $env:TOOLING_SHA -- frontend/src/next/NextApp.tsx frontend/src/next/SyncedLibraryFixture.tsx frontend/src/next/SyncedNotePane.tsx frontend/src/next/next.css next/src-tauri/src/desktop_sync_notes.rs next/src-tauri/src/desktop_sync_setup.rs next/src-tauri/src/synced_markdown.rs next/src-tauri/src/synced_library_mock_http.rs
+          # Exact Windows product behind passing WebView2 job 158411604650.
+          git -C candidate-qualification diff --exit-code $env:SOURCE_SHA 7f45371c1b1f44a8f651cb4df6fa660988a04c2b -- frontend/src/next/NextApp.tsx frontend/src/next/SyncedLibraryFixture.tsx frontend/src/next/SyncedNotePane.tsx frontend/src/next/next.css next/src-tauri/src/desktop_sync_notes.rs next/src-tauri/src/desktop_sync_setup.rs next/src-tauri/src/synced_markdown.rs next/src-tauri/src/synced_library_mock_http.rs frontend/src/next/SyncedFiles.tsx next/src-tauri/src/synced_library.rs
           if ($LASTEXITCODE -ne 0) { throw 'The reviewed Windows implementation differs from the hosted walkthrough' }
           if ((git -C candidate-evidence rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) {
             throw 'Evidence checkout differs from activation'
