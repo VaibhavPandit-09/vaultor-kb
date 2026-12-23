@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   android-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '4b75270240eba2293205bfe83031ba3df0fd0fe6' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '8a0eebd023f69ed73b8c342cb303e383b84b9b69' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -39,9 +39,9 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=4b75270240eba2293205bfe83031ba3df0fd0fe6
+          pin=820184bd63f89b5376e39e5299fd046379fa33ca
           git merge-base --is-ancestor "$pin" HEAD
-          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt' ':(exclude)docs/CODEBASE.md' ':(exclude)docs/architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md'
+          git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir -p qualification
           {
@@ -123,7 +123,9 @@ jobs:
           done
           test "$status" = 200
           mobile/android/gradlew -p android-next --no-daemon --info :app:help
-      - name: Build the debug Synced Library fixture
+      - name: Build the disposable native connector client
+        env:
+          VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID: '00000000-0000-4000-8000-000000000042'
         run: |
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
           npm ci --prefix mobile --no-audit --no-fund
@@ -163,7 +165,7 @@ jobs:
           PYMANIFEST
           PYTHONDONTWRITEBYTECODE=1 python3 docs/desktop/synced-library-qualification/test_onedrive_conditional_probe.py
 
-      - name: Exercise the Library entry and offline files in Android
+      - name: Open registered native provider setup in Android
         run: |
           test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
           sdkmanager emulator "$ANDROID_IMAGE"
@@ -179,49 +181,23 @@ jobs:
           adb shell wm dismiss-keyguard
           adb install android-next/app/build/outputs/apk/debug/app-debug.apk
           adb install -t android-next/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          output="$RUNNER_TEMP/cloud-journey.txt"
-          adb logcat -c
-          result=0
-          timeout 280 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#reconnectAndRestoreExternalMarkdown com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output" || result=$?
-          if [[ "$result" == 0 ]] && grep -Fq 'OK (1 test)' "$output"; then
-            scaled="$RUNNER_TEMP/cloud-larger-text.txt"
-            previous_scale="$(adb shell settings get system font_scale | tr -d '\r')"
-            adb shell settings put system font_scale 1.5
-            timeout 100 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#openCachedNoteAtLargerFontSize com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$scaled" || result=$?
-            if [[ "$previous_scale" == null ]]; then
-              adb shell settings delete system font_scale
-            else
-              adb shell settings put system font_scale "$previous_scale"
-            fi
-            grep -Fq 'OK (1 test)' "$scaled" || result=1
-          fi
-          adb logcat -d -s VaultorCloudProbe:I '*:S' | tail -80
-          mkdir -p "$RUNNER_TEMP/android-cloud-captures"
-          names="$(timeout 15 adb shell run-as com.vaultor.app.next.dev ls files/cloud-captures | tr -d '\r' || true)"
-          for name in $names; do
-            [[ "$name" =~ ^(onedrive|drive)-[a-z-]+[.]png$ ]] || continue
-            timeout 15 adb exec-out run-as com.vaultor.app.next.dev cat "files/cloud-captures/$name" > "$RUNNER_TEMP/android-cloud-captures/$name"
-            python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).read_bytes().startswith(bytes.fromhex("89504e470d0a1a0a"))' "$RUNNER_TEMP/android-cloud-captures/$name"
-          done
-          test "$result" = 0
-          grep -F 'OK (1 test)' "$output"
-      - name: Retain only synthetic Android screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: android-synced-cloud-ui
-          path: ${{ runner.temp }}/android-cloud-captures/*.png
-          retention-days: 2
+          output="$RUNNER_TEMP/provider-entry.txt"
+          timeout 180 adb shell am instrument -w -r -e class com.vaultor.next.CloudLibraryFixtureTest#opensConfiguredNativeProvidersWithoutTheFixtureIntent com.vaultor.app.next.dev.test/androidx.test.runner.AndroidJUnitRunner | tee "$output"
+          grep -Fq 'OK (1 test)' "$output"
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '5c606f07495615227e04c30e4a998eedcf73f421' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/synced-library-drive-providers' && github.event.before == '8a0eebd023f69ed73b8c342cb303e383b84b9b69' && github.run_attempt == 1
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: 7603a4c2bbd01a33d8ec744452412c8ab9b51ebe
+      VAULTOR_CLOUD_NATIVE_QUALIFICATION: 'enabled'
+      VAULTOR_ONEDRIVE_QUALIFICATION_CLIENT_ID: '00000000-0000-4000-8000-000000000042'
+      VAULTOR_GOOGLE_DRIVE_FOLDER_QUALIFICATION: 'verified'
+      VAULTOR_GOOGLE_DRIVE_DESKTOP_CLIENT_ID: 'vaultor-synthetic.apps.googleusercontent.com'
+      PRODUCT_SHA: 820184bd63f89b5376e39e5299fd046379fa33ca
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -240,7 +216,7 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
               (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected a disposable unsigned hosted build' }
           git merge-base --is-ancestor $env:PRODUCT_SHA HEAD
-          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml' ':(exclude)docs/desktop/synced-library-qualification/cloud-visual-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/CloudLibraryFixtureTest.kt'
+          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/synced-cloud-client-qa.yml'
           npm.cmd ci --prefix frontend
           npm.cmd exec --prefix frontend vitest -- run src/next/GoogleDriveSetup.test.tsx --root frontend
           npm.cmd ci --prefix next
@@ -257,20 +233,10 @@ jobs:
           } finally {
             Pop-Location
           }
-      - name: Exercise the cloud library in native WebView2
-        id: visual
-        env:
-          VAULTOR_NEXT_CLOUD_PROVIDER_TEST: '1'
+      - name: Open registered native provider setup in WebView2
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $fixture = Join-Path $env:RUNNER_TEMP 'synced-cloud-windows'
           New-Item -ItemType Directory -Path (Join-Path $fixture 'workspace') -Force | Out-Null
-          node docs/desktop/synced-library-qualification/cloud-visual-windows.mjs (Resolve-Path next/src-tauri/target/release) $fixture $env:PRODUCT_SHA native-after
-      - name: Retain only synthetic Windows screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: windows-synced-cloud-ui
-          path: ${{ runner.temp }}/synced-cloud-windows/*.png
-          retention-days: 2
+          node docs/desktop/synced-library-qualification/cloud-visual-windows.mjs (Resolve-Path next/src-tauri/target/release) $fixture $env:PRODUCT_SHA publisher-entry
