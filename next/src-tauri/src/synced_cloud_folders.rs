@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use url::Url;
 
+pub(crate) const MAX_CACHED_DIRECTORIES: usize = 128;
+pub(crate) const MAX_CACHED_FILES: usize = 512;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StorageProvider {
@@ -261,6 +264,9 @@ pub fn list_complete_folder(
             return Err(FolderError::IncompleteListing);
         }
         let page = decode_children(location, &read(&url)?)?;
+        if entries.len() + page.entries.len() > MAX_CACHED_DIRECTORIES + MAX_CACHED_FILES {
+            return Err(FolderError::IncompleteListing);
+        }
         for entry in page.entries {
             if !ids.insert(entry.id.clone()) {
                 return Err(FolderError::IncompleteListing);
@@ -362,6 +368,56 @@ mod tests {
         assert_eq!(list("one.md", "b"), Err(FolderError::AmbiguousName));
         assert_eq!(list("Two.md", "a"), Err(FolderError::IncompleteListing));
         assert_eq!(list("Two.md", ""), Err(FolderError::ReadFailed));
+    }
+
+    #[test]
+    fn listings_stop_when_supported_entries_exceed_the_cache_budget() {
+        for provider in [StorageProvider::GoogleDrive, StorageProvider::OneDrive] {
+            let scope = location(provider);
+            let base = first_children_url(&scope).unwrap();
+            let limit = MAX_CACHED_DIRECTORIES + MAX_CACHED_FILES;
+
+            for count in [limit, limit + 1] {
+                let mut delivered = 0;
+                let mut pages = 0;
+                let result = list_complete_folder(&scope, |_| {
+                    pages += 1;
+                    let end = (delivered + 100).min(count);
+                    let files: Vec<_> = (delivered..end).map(|number| {
+                        let name = format!("Note {number}.md");
+                        if provider == StorageProvider::GoogleDrive {
+                            json!({"id": format!("file{number}"), "name": name, "parents": ["root1"],
+                                "mimeType": "text/markdown", "headRevisionId": "revision"})
+                        } else {
+                            json!({"id": format!("file{number}"), "name": name, "file": {},
+                                "parentReference": {"id":"root1","driveId":"drive1"}, "eTag":"revision"})
+                        }
+                    }).collect();
+                    delivered = end;
+                    if provider == StorageProvider::GoogleDrive {
+                        let mut response = json!({"files": files});
+                        if delivered < count || count > limit {
+                            response["nextPageToken"] = json!(pages.to_string());
+                        }
+                        Ok(response)
+                    } else {
+                        let mut response = json!({"value": files});
+                        if delivered < count || count > limit {
+                            let mut next = base.clone();
+                            next.query_pairs_mut().append_pair("$skiptoken", &pages.to_string());
+                            response["@odata.nextLink"] = json!(next.as_str());
+                        }
+                        Ok(response)
+                    }
+                });
+                assert_eq!(pages, 7);
+                if count > limit {
+                    assert_eq!(result, Err(FolderError::IncompleteListing));
+                } else {
+                    assert_eq!(result.unwrap().len(), limit);
+                }
+            }
+        }
     }
 
     #[test]

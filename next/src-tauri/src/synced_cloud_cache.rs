@@ -1,6 +1,7 @@
 //! Refresh a cloud folder into the same device-local library used by other providers.
 use crate::synced_cloud_folders::{
     list_complete_folder, FolderEntry, FolderError, LibraryLocation, StorageProvider,
+    MAX_CACHED_DIRECTORIES, MAX_CACHED_FILES,
 };
 use crate::synced_library::{
     Error as LocalError, Library, Plan, Publish, RemoteNote, Scope, SyncStatus,
@@ -11,8 +12,6 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use url::Url;
 
-const MAX_DIRECTORIES: usize = 128;
-const MAX_FILES: usize = 512;
 const MAX_DEPTH: usize = 16;
 const MAX_NOTE_BYTES: usize = 128 * 1024;
 const MAX_LIBRARY_BYTES: usize = 16 * 1024 * 1024;
@@ -124,7 +123,7 @@ fn inventory(
             let path = format!("{prefix}{}", entry.name);
             if entry.folder {
                 if depth + 1 >= MAX_DEPTH
-                    || visited_directories + directories.len() >= MAX_DIRECTORIES
+                    || visited_directories + directories.len() >= MAX_CACHED_DIRECTORIES
                 {
                     return Err(CacheError::Limit);
                 }
@@ -139,7 +138,7 @@ fn inventory(
                     depth + 1,
                 ));
             } else {
-                if files.len() == MAX_FILES {
+                if files.len() == MAX_CACHED_FILES {
                     return Err(CacheError::Limit);
                 }
                 files.push(File {
