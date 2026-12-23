@@ -305,6 +305,16 @@ impl Session {
             }
             Request::PollAuthorization { id } => {
                 self.auth.poll(id, &mut self.network, &mut self.vault, &self.clock).map_err(message)?;
+                if let (Some(app), Some(grant), Some(handle), Some(_)) = (
+                    &self.app, &self.selected, self.auth.view(&self.clock).connection_handle, &self.notes.branch,
+                ) {
+                    let checked = self.auth.with_app_access(handle, &mut self.network, &mut self.vault, &self.clock,
+                        |http, token, account| grants::revalidate(http, token, app.app_id, account, grant));
+                    if checked.is_err() {
+                        self.auth.disconnect(&mut self.vault).map_err(message)?;
+                        return Err("Could not restore access to this library. Reconnect with the account that has access. Your saved files and edits are still available.".into());
+                    }
+                }
             }
             Request::CancelAuthorization { id } => {
                 self.auth.cancel(id, &mut self.vault, &self.clock).map_err(message)?;

@@ -214,6 +214,9 @@ impl<'db> Library<'db> {
                 library_id INTEGER NOT NULL, path TEXT NOT NULL, blob TEXT NOT NULL,
                 markdown BLOB NOT NULL, PRIMARY KEY (library_id, path)
             );
+            CREATE TABLE IF NOT EXISTS sync_library_folders (
+                library_id INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY (library_id, path)
+            );
             CREATE TABLE IF NOT EXISTS sync_library_outbox (
                 library_id INTEGER NOT NULL, path TEXT NOT NULL, operation TEXT NOT NULL,
                 base_commit TEXT NOT NULL, base_blob TEXT, markdown BLOB NOT NULL,
@@ -328,6 +331,36 @@ impl<'db> Library<'db> {
         commit: &str,
         notes: &[RemoteNote<'_>],
     ) -> Result<(), Error> {
+        self.replace_snapshot_inner(previous, commit, notes, None)
+    }
+
+    /// Cloud folders and Markdown are published in the same SQLite transaction.
+    pub fn replace_cloud_snapshot(
+        &mut self,
+        previous: Option<&SnapshotVersion>,
+        commit: &str,
+        notes: &[RemoteNote<'_>],
+        folders: &[&str],
+    ) -> Result<(), Error> {
+        self.replace_snapshot_inner(previous, commit, notes, Some(folders))
+    }
+
+    /// Read the explicitly cached directories in this selected location.
+    pub fn cloud_folder_paths(&self) -> Result<Vec<String>, Error> {
+        let mut query = self.db.prepare(
+            "SELECT path FROM sync_library_folders WHERE library_id = ?1 ORDER BY path",
+        )?;
+        let rows = query.query_map([self.scope_id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn replace_snapshot_inner(
+        &mut self,
+        previous: Option<&SnapshotVersion>,
+        commit: &str,
+        notes: &[RemoteNote<'_>],
+        folders: Option<&[&str]>,
+    ) -> Result<(), Error> {
         validate_revision(commit)?;
         let tx = self
             .db
@@ -352,6 +385,16 @@ impl<'db> Library<'db> {
                 validate_revision(note.blob)?;
                 validate_markdown(note.markdown)?;
                 insert.execute(params![self.scope_id, note.path, note.blob, note.markdown])?;
+            }
+        }
+        if let Some(folders) = folders {
+            tx.execute("DELETE FROM sync_library_folders WHERE library_id = ?1", [self.scope_id])?;
+            let mut insert = tx.prepare(
+                "INSERT INTO sync_library_folders (library_id, path) VALUES (?1, ?2)",
+            )?;
+            for path in folders {
+                validate_path_components(path)?;
+                insert.execute(params![self.scope_id, path])?;
             }
         }
         tx.execute(
@@ -870,14 +913,16 @@ fn validate_revision(value: &str) -> Result<(), Error> {
 }
 
 fn validate_path(path: &str) -> Result<(), Error> {
-    if !path
-        .rsplit_once('.')
-        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"))
-        || path.contains(['\\', ':'])
+    if !path.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md")) {
+        return Err(Error::InvalidPath);
+    }
+    validate_path_components(path)
+}
+
+fn validate_path_components(path: &str) -> Result<(), Error> {
+    if path.contains(['\\', ':'])
         || path.chars().any(char::is_control)
-        || path
-            .split('/')
-            .any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
+        || path.split('/').any(|part| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
     {
         return Err(Error::InvalidPath);
     }
@@ -1030,6 +1075,27 @@ mod tests {
             library.plan("new.md").unwrap().unwrap().1,
             Plan::Conflict(Conflict::RemoteCreated)
         );
+    }
+
+    #[test]
+    fn folder_inventory_reopens_and_rolls_back_with_its_note_snapshot() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let note = RemoteNote { path: PATH, blob: "old-blob", markdown: ORIGINAL };
+        let mut library = open(&mut db, "folders");
+        library.replace_cloud_snapshot(None, "first", &[note], &["Projects", "Projects/Empty"]).unwrap();
+        let saved = library.snapshot_version().unwrap().unwrap();
+        library.enqueue(&saved, PATH, EDITED).unwrap();
+        let replacement = RemoteNote { path: "Another.md", blob: "new-blob", markdown: ORIGINAL };
+        assert!(matches!(
+            library.replace_cloud_snapshot(Some(&saved), "broken", &[replacement], &["New", "New/../Invalid"]),
+            Err(Error::InvalidPath)
+        ));
+        let mut reopened = open(&mut db, "folders");
+        assert_eq!(reopened.cloud_folder_paths().unwrap(), ["Projects", "Projects/Empty"]);
+        assert_eq!(reopened.snapshot_version().unwrap(), Some(saved));
+        assert_eq!(reopened.paths().unwrap(), [PATH]);
+        assert_eq!(reopened.open_editor(PATH).unwrap().markdown.as_deref(), Some(EDITED));
+        assert!(open(&mut db, "other").cloud_folder_paths().unwrap().is_empty());
     }
 
     #[test]

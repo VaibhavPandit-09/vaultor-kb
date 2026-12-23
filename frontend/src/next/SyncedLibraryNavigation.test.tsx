@@ -27,8 +27,9 @@ it('opens a nested cached file in the workspace editor and separates saving from
   const makeNote=(local:string)=>({path,session:'receipt',editable:true,markdown:'Read offline',content,local,conflict:null});
   invoke.mockImplementation((_command,{request})=>Promise.resolve({...data,note:
     request.op==='openNote' ? makeNote('cached') : request.op==='saveDocument' ? makeNote('queued') : null}));
+  const openSetup=vi.fn();
   const mounted=render(<EscapeManagerProvider><SyncedLibraryFixture workspace="fixture" production
-    close={()=>{}} onBlockingChange={()=>{}} integrated={{setupOpen:false,sidebar,editor:workspace,openSetup:()=>{}}}/>
+    close={()=>{}} onBlockingChange={()=>{}} integrated={{setupOpen:false,sidebar,editor:workspace,openSetup}}/>
   </EscapeManagerProvider>);
   try {
     fireEvent.click(await within(sidebar).findByText(/My library/));
@@ -45,5 +46,14 @@ it('opens a nested cached file in the workspace editor and separates saving from
     expect(invoke.mock.calls.map(([,args])=>args.request.op)).toEqual(['status','openNote','saveDocument']);
     expect(invoke.mock.calls.at(-1)![1].request).toMatchObject({session:'receipt',content:{type:'doc'}});
     expect((within(workspace).getByRole('button',{name:'Sync now'}) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(workspace).getByRole('button',{name:'Close synced note'}));
+    const row = within(sidebar).getByRole('button',{name:'plan.md'});
+    await waitFor(()=>expect(document.activeElement).toBe(row));
+    expect(row.getAttribute('aria-current')).toBe('true');
+    fireEvent.click(within(sidebar).getByRole('button',{name:'Reconnect account'}));
+    await waitFor(()=>expect(invoke.mock.calls.at(-1)?.[1].request).toEqual({op:'connect'}));
+    expect(openSetup).toHaveBeenCalledOnce();
+    expect(invoke.mock.calls.map(([,args])=>args.request.op)).toEqual(['status','openNote','saveDocument','closeNote','connect']);
+
   } finally { mounted.unmount();spy.mockRestore();sidebar.remove();workspace.remove(); }
 });

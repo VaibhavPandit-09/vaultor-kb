@@ -535,6 +535,11 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-23 — Windows 0.33.5 reconnect candidate
+
+The Windows Library reconnect action revalidates the selected GitHub grant. Cached notes and pending writes stay scoped to the selected repository and folder, and explicit Sync remains the only publication action. Closing a synced editor restores keyboard focus to the previously opened file row. The Windows file handling and shared cache match the hosted WebView2 qualification on product 7f45371c. Android runtime, new provider gates and updater trust policy are unchanged from the canonical source baseline.
+
+
 ### 2026-12-23 — Reconcile the published Windows and Android source lines
 
 The development line combines the published Windows 0.33.4 renderer and Android 0.2.9 runtime with one shared Rust cache, outbox, GitHub provider and Markdown projection. The shared reader includes protected draft paths when listing and searching offline. It excludes the repository’s root `.github` directory, which is already outside the write scope. Desktop and Android retain separate synthetic fixtures to preserve their existing acceptance journeys, and the Windows release guard rejects either fixture feature. The Android Help section and feature catalogue retain the released Library and editor entry points. Native qualification is tracked on the development branch alongside the existing release evidence.
