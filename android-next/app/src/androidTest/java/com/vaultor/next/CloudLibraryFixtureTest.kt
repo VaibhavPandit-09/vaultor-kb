@@ -111,13 +111,13 @@ class CloudLibraryFixtureTest {
 
 
     private fun enterReadyCloudLibrary(provider: String) {
-        // The overflow can be used while the workspace opens. Its Synced Library
-        // item is only added once the local writable workspace is ready.
+        // Setup and browsing have distinct Library entries. Wait for the local
+        // workspace before opening the setup action in the overflow.
         compose.waitUntil(25_000) {
             runCatching { compose.onNodeWithContentDescription("New note").fetchSemanticsNode() }.isSuccess
         }
         compose.onNodeWithContentDescription("Library options").performClick()
-        compose.onNodeWithText("Synced Library").performClick()
+        compose.onNodeWithText("Synced Library setup").performClick()
         clickCloudControl(provider)
         clickCloudControl("Continue")
     }
@@ -150,9 +150,11 @@ class CloudLibraryFixtureTest {
 
     private fun showCloudLabel(label: String) {
         compose.waitUntil(20_000) {
-            runCatching {
-                compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(label))
-            }.isSuccess
+            runCatching { compose.onNodeWithText(label).assertIsDisplayed() }.isSuccess ||
+                runCatching {
+                    compose.onNodeWithTag("cloud-library-scroll").performScrollToNode(hasText(label))
+                    compose.onNodeWithText(label).assertIsDisplayed()
+                }.isSuccess
         }
     }
 
@@ -229,6 +231,7 @@ class CloudLibraryFixtureTest {
             }
             println("$provider: original folder retained on cancel, wrong account and reconnect; pending edit reopened in the regular editor")
         } catch (failure: Throwable) {
+            runCatching { capture("$prefix-failure") }
             throw AssertionError("$provider qualification stage: $stage", failure)
         }
     }
