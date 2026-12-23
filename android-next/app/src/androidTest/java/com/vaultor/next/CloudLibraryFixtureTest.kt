@@ -79,16 +79,23 @@ class CloudLibraryFixtureTest {
             "OneDrive" to "Sign in with Microsoft",
             "Google Drive" to "Connect Google Drive",
         )) {
-            launch(injected = false).use {
-                enterReadyCloudLibrary(provider)
-                compose.waitUntil(20_000) { device.hasObject(By.text(signIn)) }
-                check(!device.hasObject(By.text("Connect test account")))
-                if (provider == "OneDrive") {
-                    tap("Back to Library")
-                } else {
-                    check(device.pressBack())
+            var stage = "open the setup choice"
+            try {
+                launch(injected = false).use {
+                    enterReadyCloudLibrary(provider)
+                    stage = "show native sign-in"
+                    compose.waitUntil(20_000) { device.hasObject(By.text(signIn)) }
+                    check(!device.hasObject(By.text("Connect test account")))
+                    stage = "return to setup without authorization"
+                    if (provider == "OneDrive") {
+                        tap("Back to Library")
+                    } else {
+                        check(device.pressBack())
+                    }
+                    compose.waitUntil(20_000) { device.hasObject(By.text("Continue")) }
                 }
-                compose.waitUntil(20_000) { device.hasObject(By.text("Continue")) }
+            } catch (failure: Throwable) {
+                throw AssertionError("$provider could not $stage", failure)
             }
         }
     }

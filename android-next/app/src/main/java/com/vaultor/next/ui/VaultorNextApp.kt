@@ -861,9 +861,11 @@ fun VaultorNextApp(
                 }
 
                 is AppRoute.CloudStorageSetup -> {
-                    if (activeWorkspace.id == route.workspaceId && BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
+                    val workspaceUuid = localGateway.nativeWorkspaceIdentity(route.workspaceId)
+                    if (activeWorkspace.id == route.workspaceId && workspaceUuid != null &&
+                        BuildConfig.DEBUG && BuildConfig.CLOUD_PROVIDER_FIXTURE) {
                         key(route.lease) {
-                            CloudLibraryFixtureScreen(route.lease, route.workspaceId, onBack = { popRoute() }, githubAvailable = syncedLibraryAvailable, openGitHub = {
+                            CloudLibraryFixtureScreen(route.lease, workspaceUuid, onBack = { popRoute() }, githubAvailable = syncedLibraryAvailable, openGitHub = {
                                 pushRoute(AppRoute.GitHubSetup(route.workspaceId, route.lease, disposable = syncedFixtureAvailable, setup = true))
                             })
                         }

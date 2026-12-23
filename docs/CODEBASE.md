@@ -1928,3 +1928,5 @@ The Windows workspace picker clears the cloud Library route only after a success
 Windows experimental builds can discover native cloud connectors from publisher configuration without enabling synthetic transport. Android's setup lists only native connectors configured for that disposable package, with simulated choices reserved for the instrumentation launch. The Library can offer cloud setup independently of GitHub. The picker retains the same destination and normal editor. Local drafts and explicit refresh stay separate from provider writeback. Stable Help and feature availability remain unchanged. See the [publisher configuration](architecture/SYNCED-LIBRARY-CLOUD-PROVIDERS.md#configure-native-provider-discovery).
 
 The desktop build, nine focused renderer assertions, eight focused Rust tests and bundled Help validation passed. The new disposable native entry assertions stop at each provider's sign-in prompt.
+
+The Android entry test exposed that OneDrive received the Android catalogue key where its native grant store requires the durable workspace UUID. The Library now passes the Rust workspace identity already bound to the active lease.
