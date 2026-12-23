@@ -365,12 +365,13 @@ fun NoteEditorScreen(
         }
     }
 
-    BackHandler(enabled = showBackButton && !showFullWritingReview) {
+    fun leaveNote() {
         appScope.launch {
-            coordinator.flushAndAwait(explicitUserAction = true)
-            if (syncedActions == null || !coordinator.state.value.dirty) onBack()
+            if (coordinator.flushAndAwait()) onBack()
         }
     }
+
+    BackHandler(enabled = showBackButton && !showFullWritingReview) { leaveNote() }
 
     DisposableEffect(pool, workspaceId, note.id) {
         val listener = object : EditorBridgeListener {
@@ -421,8 +422,7 @@ fun NoteEditorScreen(
             override fun onOpenResourceLink(resourceId: String, title: String) {
                 if (resourceId.isNotBlank()) {
                     appScope.launch {
-                        coordinator.flushAndAwait(explicitUserAction = false)
-                        onOpenLinkedNote(resourceId)
+                        if (coordinator.flushAndAwait(explicitUserAction = false)) onOpenLinkedNote(resourceId)
                     }
                 }
             }
@@ -555,12 +555,7 @@ fun NoteEditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (showBackButton) {
-                        IconButton(onClick = {
-                            appScope.launch {
-                                coordinator.flushAndAwait(explicitUserAction = true)
-                                if (syncedActions == null || !coordinator.state.value.dirty) onBack()
-                            }
-                        }) {
+                        IconButton(onClick = { leaveNote() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.primaryText)
                         }
                     }

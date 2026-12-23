@@ -2124,6 +2124,7 @@
         "Review competing saved and protected versions",
         "Connect Synced Library, review the sync destination, grant access to the selected repository and prepare an empty private repository in Vaultor",
         "Browse Synced Library folders and files offline, save locally, explicitly sync and review conflicting changes",
+        "Retry saving in the Android note editor when Back or an in-note link leaves the note open",
         "Browse thousands of notes and organize collection memberships",
         "Select a resource page with Ctrl Shift Space and Ctrl+A",
         "Organize notes from Library or a split editor using context menus and searchable destinations",

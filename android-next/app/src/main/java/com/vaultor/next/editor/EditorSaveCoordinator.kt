@@ -108,8 +108,10 @@ class EditorSaveCoordinator(
         }
     }
 
-    suspend fun flushAndAwait(explicitUserAction: Boolean = true) {
+    /** True when the latest editor draft was saved or safely queued. */
+    suspend fun flushAndAwait(explicitUserAction: Boolean = true): Boolean {
         requestImmediateFlush(explicitUserAction).join()
+        return !_state.value.dirty
     }
 
     fun acceptExternalReload(revision: Long, title: String, content: JSONObject) {
@@ -212,12 +214,13 @@ class EditorSaveCoordinator(
                         persistedVersion = targetVersion
                         // Rotate opId cleanly now that offline op store holds durable idempotency record
                         activeOperationId = UUID.randomUUID().toString()
+                        val hasMore = persistedVersion < dirtyVersion
                         _state.value = _state.value.copy(
                             saving = false,
-                            dirty = false,
+                            dirty = hasMore,
                             isError = false,
                             conflictOutcome = null,
-                            statusText = "Offline · saved on device",
+                            statusText = if (hasMore) "Editing · unsaved" else "Offline · saved on device",
                         )
                         return
                     }

@@ -25,6 +25,90 @@ class EditorSaveCoordinatorTest {
     @Test
     fun typingAgainAndBackingOutPublishesAgainstTheAcceptedRevision() = verifyBackDuringAutosave(editAgain = true)
 
+    @Test
+    fun failedSaveKeepsTheEditorOpenUntilRetryProtectsTheText() = runBlocking {
+        val appScope = CoroutineScope(coroutineContext + SupervisorJob())
+        val edited = JSONObject().put("body", "Keep this text")
+        var attempts = 0
+        var savedBody: JSONObject? = null
+        val note = EditorSaveCoordinator(
+            workspaceId = "local",
+            isHostedWorkspace = false,
+            noteId = "existing-note",
+            initialRevision = 1,
+            initialTitle = "Existing note",
+            initialContent = JSONObject(),
+            initialStatus = "Saved",
+            appScope = appScope,
+            onPersist = { _, revision, _, _, _, title, body ->
+                if (++attempts == 1) SaveOutcome.Error("No space left")
+                else {
+                    savedBody = body
+                    SaveOutcome.Saved(revision + 1, title)
+                }
+            },
+        )
+        try {
+            note.updateDraft(content = edited)
+            assertEquals(false, note.flushAndAwait())
+            assertEquals(edited, note.latestContentSnapshot())
+            assertEquals(true, note.state.value.isError)
+
+            assertEquals(true, note.flushAndAwait())
+            assertEquals(edited, savedBody)
+            assertFalse(note.state.value.dirty)
+        } finally {
+            appScope.cancel()
+        }
+    }
+
+    @Test
+    fun queuedReceiptCannotMarkAStillNewerEditSafeToLeave() = runBlocking {
+        val appScope = CoroutineScope(coroutineContext + SupervisorJob())
+        val firstQueued = CompletableDeferred<Unit>()
+        val releaseReply = CompletableDeferred<Unit>()
+        val older = JSONObject().put("body", "First edit")
+        val newer = JSONObject().put("body", "Later edit")
+        var queued: JSONObject? = null
+        val note = EditorSaveCoordinator(
+            workspaceId = "hosted:test",
+            isHostedWorkspace = true,
+            noteId = "existing-note",
+            initialRevision = 1,
+            initialTitle = "Existing note",
+            initialContent = JSONObject(),
+            initialStatus = "Saved",
+            appScope = appScope,
+            onPersist = { _, _, _, _, operationId, _, body ->
+                queued = body
+                if (body === older) {
+                    firstQueued.complete(Unit)
+                    releaseReply.await()
+                }
+                SaveOutcome.QueuedOffline(operationId, "Protected offline")
+            },
+        )
+        try {
+            note.updateDraft(content = older)
+            val leaving = async(start = CoroutineStart.UNDISPATCHED) { note.flushAndAwait() }
+            withTimeout(5_000) { firstQueued.await() }
+            note.updateDraft(content = newer)
+            releaseReply.complete(Unit)
+
+            val safeToLeave = withTimeout(5_000) { leaving.await() }
+            assertEquals(older, queued)
+            assertEquals(true, note.state.value.dirty)
+            assertEquals(false, safeToLeave)
+
+            assertEquals(true, note.flushAndAwait())
+            assertEquals(newer, queued)
+            assertFalse(note.state.value.dirty)
+        } finally {
+            releaseReply.complete(Unit)
+            appScope.cancel()
+        }
+    }
+
     private fun verifyBackDuringAutosave(editAgain: Boolean) = runBlocking {
         // Both UI actions and save-result handling run on this one dispatcher,
         // as they do on the activity main dispatcher.

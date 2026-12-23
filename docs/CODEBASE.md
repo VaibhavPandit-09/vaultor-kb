@@ -1896,3 +1896,8 @@ The verified synthetic startup fixture (5,000 notes, 80 collections, seed `vault
 ### 2026-12-23 — Android autosave receipt when typing or leaving an existing note
 
 The Android Next editor cancels only the pending 650 ms debounce. Once an autosave starts, the existing coordinator consumes its receipt before a later edit or a Back-triggered flush can publish against the note's revision. The editor uses the same durable save, conflict and recovery contracts, with no user Help or Feature Catalogue change. Two deterministic Kotlin tests hold the receipt after a simulated commit. They reproduced a stale-revision second write for Back alone and for new text followed by Back. Both pass with the coordinator fix. These race checks ran against the exact Kotlin coordinator on a local JVM. Installed Android keyboard, scroll and foreground behavior need device-level evidence.
+
+
+### 2026-12-23 — Keep Android notes open until the latest edit is protected
+
+System Back, toolbar Back and in-note resource links use the result of the same serialized Android save barrier. If the latest edit could not be saved or safely queued, the editor retains the unsaved text and exposes its existing retry or conflict state. An offline acknowledgement for an older snapshot leaves newer text dirty until the later save runs. The offline queue scope, save authority and normal foreground navigation are unchanged. Four Kotlin coordinator tests passed on the local JVM, including the reproduced stale offline receipt and failed-save retry. Installed Android touch and system Back behavior remain outside those coordinator tests.

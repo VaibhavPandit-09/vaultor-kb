@@ -330,6 +330,10 @@ After setup, expand the connected location in the Library sidebar. Open its fold
 
 Choose **Reconnect account** in the Library sidebar when access expires. Your cached files and saved changes stay available. Reconnecting leaves queued edits on this device until you choose **Sync now**. Closing the note returns keyboard focus to its row in the same folder.
 
+### Leave an edited note on Android
+
+Back and in-note links wait for the current edit to save or be queued safely offline. If saving fails, the editor stays open with your text. Tap the save status to retry or follow the conflict instructions to keep a separate copy.
+
 ### Synced Library on Android
 
 When access expires, **Reconnect account** stays above the folder contents. You can reconnect and reopen your saved edit in the same folder. Choose **Sync now** when you are ready to send it.
