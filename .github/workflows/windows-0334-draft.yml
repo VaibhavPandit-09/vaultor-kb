@@ -1,4 +1,4 @@
-name: Stage unpublished Windows 0.33.4 draft
+name: Stage unpublished Windows 0.33.5 draft
 on:
   push:
     branches: [codex/vaultor-next-m1]
@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/codex/vaultor-next-m1' &&
-      github.event.before == 'c3eb3e632fc41a2858a3d11e03e0898f301651d9' &&
+      github.event.before == '82ef0a8c0bd1e0eceddfb12458ea8b64e4faa086' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -27,9 +27,9 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, subprocess, urllib.request
           repo = 'VaibhavPandit-09/vaultor-kb'
-          source = '6b266d70d029debc4fc5e1be355c6e38a09619e9'
-          tag = 'v0.33.4'
-          notes_sha = 'cf7231b7217647858c78f21debc3415a49876991373e5e5b5d2cf4f6bf376dc6'
+          source = '5a44ef919dfe64e26129063e47caea8dc7642bb8'
+          tag = 'v0.33.5'
+          notes_sha = '3f9315376d075a55de50114a1d02ef406ba340ad6afeab1677a490bcb9cf2f38'
           def api(path, *options, payload=None):
               return subprocess.check_output(['gh','api',*options,'repos/'+repo+path],input=payload)
           def read(path):
@@ -55,26 +55,26 @@ jobs:
               and not links and branches['total_count']==len(branches['branch_policies'])==1
               and branches['branch_policies'][0]['name']=='codex/vaultor-next-m1'
               and branches['branch_policies'][0]['type']=='branch','Signing policy drifted')
-          require(read('/git/ref/heads/master')['object']['sha']=='bbd8554973bf150c2b83c665168e09cd4a3e665e','Master drifted')
+          require(read('/git/ref/heads/master')['object']['sha']=='5a44ef919dfe64e26129063e47caea8dc7642bb8','Master drifted')
           latest = read('/releases/latest')
-          require(latest['id']==488031849 and latest['tag_name']=='v0.33.3' and any(
-              a['name']=='vaultor-next-windows-update.json' and a['digest']=='sha256:709b3988444e0d51be0aa452fb28820577d2b9a1124e9acb7eacabc0f23925bf'
+          require(latest['id']==488420378 and latest['tag_name']=='v0.33.4' and any(
+              a['name']=='vaultor-next-windows-update.json' and a['digest']=='sha256:aacbe86ad610c6f64d76e2388bdc6ab2e242e548d27a9b2618e1ec9b4b3acff1'
               for a in latest['assets']),'Stable feed drifted')
           require(not read('/git/matching-refs/tags/'+tag),'Version tag exists')
           headers=['-H','Accept: application/vnd.github.raw+json']
-          notes=api('/contents/docs/desktop/releases/v0.33.4.md?ref='+source,*headers)
-          bundled=api('/contents/frontend/src/next/installed-release-notes/0.33.4.txt?ref='+source,*headers)
+          notes=api('/contents/docs/desktop/releases/v0.33.5.md?ref='+source,*headers)
+          bundled=api('/contents/frontend/src/next/installed-release-notes/0.33.5.txt?ref='+source,*headers)
           require(notes==bundled and hashlib.sha256(notes).hexdigest()==notes_sha,'Candidate notes drifted')
           inventory=json.loads(api('/releases?per_page=100','--paginate','--slurp'))
           matches=[r for page in inventory for r in page if r['tag_name']==tag]
           require(not matches,'A candidate release already exists')
-          data=json.dumps(dict(tag_name=tag,target_commitish=source,name='Vaultor Next 0.33.4 for Windows',
+          data=json.dumps(dict(tag_name=tag,target_commitish=source,name='Vaultor Next 0.33.5 for Windows',
               body=notes.decode(),draft=True,prerelease=False)).encode()
           draft=json.loads(api('/releases','-X','POST','--input','-',payload=data))
           state=read('/releases/'+str(draft['id']))
           require(state['draft'] is True and state['prerelease'] is False and state['target_commitish']==source
               and state['tag_name']==tag and state['body'].encode()==notes and not state['assets'],'Unexpected draft state')
-          require(not read('/git/matching-refs/tags/'+tag) and read('/releases/latest')['id']==488031849,
+          require(not read('/git/matching-refs/tags/'+tag) and read('/releases/latest')['id']==488420378,
               'Draft affected public state')
           print(json.dumps(dict(draft=state['id'],source=source,environmentId=policy['id'],notesSHA256=notes_sha,assets=0)))
           PY
