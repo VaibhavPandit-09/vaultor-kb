@@ -11,7 +11,7 @@ const nativeInvoke=vi.hoisted(()=>vi.fn(async(command:string,args?:{action?:stri
  return '';
 }));
 const fixtureRuntime=vi.hoisted(()=>({enabled:false}));
-vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke,isTauri:()=>fixtureRuntime.enabled}));
+vi.mock('@tauri-apps/api/core',()=>({invoke:nativeInvoke,isTauri:()=>fixtureRuntime.enabled,Channel:class {onmessage:(event:unknown)=>void;constructor(handler:(event:unknown)=>void){this.onmessage=handler;}}}));
 const hostEvents=vi.hoisted(()=>({changed:undefined as ((event:{payload:string})=>void)|undefined}));
 vi.mock('@tauri-apps/api/event',()=>({listen:async(name:string,callback:(event:{payload:string})=>void)=>{
  if(name==='next-host-workspace-changed')hostEvents.changed=callback;
@@ -57,6 +57,54 @@ async function openSyncedSidebar() {
  if(!(summary.parentElement as HTMLDetailsElement).open)fireEvent.click(summary);
  return sidebar;
 }
+
+it('resumes a Windows download and its verified offer after closing Settings', async () => {
+ const fallback=nativeInvoke.getMockImplementation()!;
+ fixtureRuntime.enabled=true;
+ let progress:(event:unknown)=>void=()=>{};
+ let finish:()=>void=()=>{};
+ nativeInvoke.mockImplementation(async(name,args)=>{
+  if(name==='next_update_info')return ['0.33.5',true];
+  if(name==='check_next_update')return {id:123,version:'0.33.6',notes:'Sample update'};
+  if(name==='download_next_update'){
+   progress=(args as {progress:{onmessage:(event:unknown)=>void}}).progress.onmessage;
+   return new Promise<void>(resolve=>{finish=resolve;});
+  }
+  return fallback(name,args);
+ });
+ try {
+  setup();
+  const trigger=await screen.findByRole('button',{name:'Settings'});
+  async function open(initial=false){
+   trigger.focus();
+   fireEvent.click(trigger);
+   const dialog=within(await screen.findByRole('dialog',{name:'Settings'}));
+   if(initial)fireEvent.click(dialog.getByRole('button',{name:'Application and Storage'}));
+   return dialog;
+  }
+  let dialog=await open(true);
+  fireEvent.click(await dialog.findByRole('button',{name:'Check for updates'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'Download update'}));
+  act(()=>progress({phase:'downloading',received:1024,total:4096,elapsed_ms:800}));
+  expect(dialog.getByRole('progressbar').getAttribute('value')).toBe('1024');
+  fireEvent.keyDown(document,{key:'Escape'});
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Settings'})).toBeNull());
+  act(()=>progress({phase:'downloading',received:2048,total:4096,elapsed_ms:1600}));
+  dialog=await open();
+  expect(dialog.getByRole('progressbar').getAttribute('value')).toBe('2048');
+  expect(dialog.queryByRole('button',{name:'Update and restart'})).toBeNull();
+  fireEvent.keyDown(document,{key:'Escape'});
+  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Settings'})).toBeNull());
+  await act(async()=>finish());
+  dialog=await open();
+  expect(await dialog.findByRole('button',{name:'Update and restart'})).toBeTruthy();
+  expect(nativeInvoke.mock.calls.filter(([name])=>name==='download_next_update')).toHaveLength(1);
+  expect(nativeInvoke.mock.calls.some(([name])=>name==='install_next_update')).toBe(false);
+ } finally {
+  nativeInvoke.mockImplementation(fallback);
+  fixtureRuntime.enabled=false;
+ }
+});
 
 it('recovers a Synced Library draft and resolves it without implicitly syncing', async () => {
  fixtureRuntime.enabled=true;

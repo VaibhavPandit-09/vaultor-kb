@@ -1860,3 +1860,7 @@ The Library menu opens the common folders-and-files experience. The Android GitH
 ### Android GitHub sign-in readability
 
 GitHubSetupScreen supplies semantic canvas and primary text colors for Synced Library. The approval code uses a separate subtle surface and selectable monospace text. Selection resets when the authorization request changes. No automatic clipboard writes or authorization state persistence were added.
+
+#### Windows updater continuity
+
+The workspace shell owns one updater UI session. Closing Settings or changing its category leaves the active check, transfer, and verified offer available. Reopening Settings during a check or with an active offer opens Application and Storage. The updater still verifies bytes before enabling installation and requires the existing explicit Update and restart action.
