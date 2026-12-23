@@ -156,13 +156,12 @@ async function quit(dialog) {
 }
 
 
-const button = text => `[...document.querySelectorAll('[role="dialog"] button')].find(el=>el.textContent.trim()===${JSON.stringify(text)})`;
 const request=request=>invoke('workspace',{request});
 const editor='.next-pane .tiptap[contenteditable=true]';
 const tools='.next-editor-tools[data-selection=true]';
 const choose=kind=>'document.querySelector('+JSON.stringify(`${tools} button[aria-label="Choose ${kind} color"]`)+')';
 const reuse=kind=>'document.querySelector('+JSON.stringify(`${tools} button[aria-label="Apply last ${kind} color"]`)+')';
-const menuItem=color=>`[...document.querySelectorAll('[role=menuitemradio]')].find(el=>el.textContent.trim()===${JSON.stringify(color)})`;
+const menuItem=color=>`[...document.querySelectorAll('[role=menuitemradio]')].find(el=>el.querySelector('.next-color-name')?.textContent.trim()===${JSON.stringify(color)})`;
 async function key(key,code,windowsVirtualKeyCode,modifiers=0) {
   const printable=key==='Enter'?{text:'\r',unmodifiedText:'\r'}:{};
   for(const type of [key==='Enter'?'keyDown':'rawKeyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode,modifiers,...(type==='keyDown'?printable:{})});
