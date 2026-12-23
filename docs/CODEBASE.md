@@ -1880,3 +1880,8 @@ Windows journals the exact title input and uses the existing Untitled note displ
 #### Explicit palette choices and quick reuse
 
 The managed editor remembers an explicitly selected palette color even when the selection already has that color. Matching choices leave the document and Undo history unchanged. The split button describes the color it applies, and the palette names Quick apply separately from the current selection. Font and highlight preferences remain independent. The Highlights browser, Markdown representation, mark identity and conversion commands are unchanged.
+
+
+### 2026-12-23 — Windows Writing Assistant idle release
+
+The desktop writing command queue releases the shared Harper worker 15 seconds after the last live or manual check settles. An open inspector retains its findings and pagination and starts the worker on the next request. Idle release cannot interrupt an ongoing check. Closing review or opting out still requests shutdown through the same queue. Live remains Off by default, and typing debounce, native worker limits and storage are unchanged. The focused renderer regression reproduced retention with an open inspector and verifies release, retained findings and restart.

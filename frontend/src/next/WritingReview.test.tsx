@@ -131,3 +131,43 @@ it('uses the saved review preferences and persists note-scoped ignores without e
   editor.destroy();
  }
 });
+
+it('releases the idle worker with the inspector open and restarts it for the next section',async()=>{
+ vi.useFakeTimers();
+ invoke.mockClear();
+ const editor=new Editor({extensions:[StarterKit],content:'<p>A disposable sentnce.</p>'});
+ let finishFirst:()=>void=()=>{throw new Error('The first review did not start');};
+ invoke.mockImplementation(async (_command,{request})=>{
+  if(request.op==='shutdown')return {};
+  const result={noteId:request.note_id,documentRevision:request.document_revision,checkEpoch:request.check_epoch,
+   hasMore:request.chunk_offset===0,truncated:false,lints:[]};
+  if(request.chunk_offset===0)return new Promise(resolve=>{finishFirst=()=>resolve(result);});
+  return result;
+ });
+ const mounted=render(<EscapeManagerProvider><WritingReview editor={editor} noteId="fixture" revision={3}/></EscapeManagerProvider>);
+ const ops=()=>invoke.mock.calls.map(([,args])=>args.request.op);
+ try{
+  expect(ops()).toEqual([]);
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Check note'}));});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(15_000);});
+  expect(ops()).toEqual(['check']);
+  await act(async()=>finishFirst());
+  expect(screen.getByText('No findings in this section')).toBeTruthy();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(14_999);});
+  expect(ops()).toEqual(['check']);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+  expect(ops()).toEqual(['check','shutdown']);
+  expect(screen.getByText('No findings in this section')).toBeTruthy();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Check next section'}));});
+  expect(ops()).toEqual(['check','shutdown','check']);
+  expect(invoke.mock.calls.at(-1)?.[1].request.chunk_offset).toBe(50);
+  mounted.unmount();
+  await act(async()=>{await vi.advanceTimersByTimeAsync(15_000);});
+  expect(ops()).toEqual(['check','shutdown','check','shutdown']);
+ }finally{
+  mounted.unmount();
+  editor.destroy();
+  await act(async()=>{});
+  vi.useRealTimers();
+ }
+});

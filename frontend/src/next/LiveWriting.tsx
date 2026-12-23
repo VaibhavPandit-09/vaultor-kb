@@ -11,7 +11,6 @@ import {applyWritingSuggestion,writingFindingRange} from './writingSelection';
 
 const liveKey=new PluginKey<DecorationSet>('liveWriting');
 const pauseMs=350;
-const releaseMs=15_000;
 const maxParagraphUnits=4096;
 const maxInlineNodes=256;
 
@@ -82,18 +81,10 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
     let generation=0;
     let contextPath:string|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
-    let idle:ReturnType<typeof setTimeout>|undefined;
     const dom=editor.view.dom;
     const nativeSpellcheck=dom.getAttribute('spellcheck');
     dom.setAttribute('spellcheck','false');
 
-    const stop=()=>{
-      clearTimeout(idle);
-      if(started){
-        started=false;
-        void stopWriting().catch(()=>{});
-      }
-    };
     const clearDecorations=()=>{
       if(editor.isDestroyed||liveKey.getState(editor.state)===DecorationSet.empty)return;
       editor.view.dispatch(editor.state.tr.setMeta(liveKey,DecorationSet.empty).setMeta('addToHistory',false));
@@ -120,7 +111,6 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       waiting=true;
       setChecking(true);
       started=true;
-      clearTimeout(idle);
       try{
         const reply=await checkWritingPage({noteId:note.id,documentRevision:revision.current,content:paragraph.fragment,
           dialect:preferences?.dialect??'american',mode,blockPaths:[paragraph.localPath],chunkOffset:0,chunkLimit:1,
@@ -149,7 +139,6 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
         waiting=false;
         if(live){
           setChecking(false);
-          idle=setTimeout(stop,releaseMs);
           if(ready)void run();
         }
       }
@@ -207,7 +196,7 @@ export function useLiveWriting(editor:Editor|null, note:{id:string;revision:numb
       if(nativeSpellcheck===null)dom.removeAttribute('spellcheck');
       else dom.setAttribute('spellcheck',nativeSpellcheck);
       clearDecorations();
-      stop();
+      if(started)void stopWriting().catch(()=>{});
     };
   },[editor,enabled,note.id,preferences]);
 

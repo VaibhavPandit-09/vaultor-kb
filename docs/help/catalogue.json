@@ -2118,6 +2118,7 @@
         "Browse, filter and page through saved workspace highlights, then reopen the same results after an exact jump",
         "Inspect the active managed note’s saved highlights and open a verified occurrence",
         "Enable live paragraph checks and manage personal and workspace dictionaries even with live feedback off",
+        "Keep review findings visible while the idle writing worker shuts down",
         "Review a managed note while live feedback is off, highlight the exact finding and apply an undoable suggestion",
         "Ignore a live writing finding in one note or add a spelling word to a personal or workspace dictionary",
         "Review competing saved and protected versions",

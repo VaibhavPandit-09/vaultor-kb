@@ -26,6 +26,9 @@ type CheckResult={
 };
 let epoch=0;
 let writingQueue=Promise.resolve();
+const workerIdleMs=15_000;
+let idleTimer:ReturnType<typeof setTimeout>|undefined;
+let workerUsed=false;
 
 // One native worker serves live and manual checks. Queue shutdown behind a
 // running bounded check and check freshness before starting queued work.
@@ -42,22 +45,33 @@ export async function checkWritingPage(input:{
 },isCurrent:()=>boolean){
   return withWritingWorker(async()=>{
     if(!isCurrent())return null;
+    clearTimeout(idleTimer);
+    workerUsed=true;
     const checkEpoch=++epoch;
-    const result=await invoke<CheckResult>('writing',{request:{
-      op:'check',mode:input.mode??'reviewOnly',note_id:input.noteId,document_revision:input.documentRevision,
-      check_epoch:checkEpoch,content:input.content,dialect:input.dialect,
-      chunk_offset:input.chunkOffset,chunk_limit:input.chunkLimit,
-      check_tables:input.checkTables??true,check_headings:input.checkHeadings??true,
-      disabled_rules:input.disabledRules??[],
-      ...(input.blockPaths&&{block_paths:input.blockPaths}),
-    }});
-    return isCurrent()&&result.noteId===input.noteId&&result.documentRevision===input.documentRevision&&
-      result.checkEpoch===checkEpoch?result:null;
+    try{
+      const result=await invoke<CheckResult>('writing',{request:{
+        op:'check',mode:input.mode??'reviewOnly',note_id:input.noteId,document_revision:input.documentRevision,
+        check_epoch:checkEpoch,content:input.content,dialect:input.dialect,
+        chunk_offset:input.chunkOffset,chunk_limit:input.chunkLimit,
+        check_tables:input.checkTables??true,check_headings:input.checkHeadings??true,
+        disabled_rules:input.disabledRules??[],
+        ...(input.blockPaths&&{block_paths:input.blockPaths}),
+      }});
+      return isCurrent()&&result.noteId===input.noteId&&result.documentRevision===input.documentRevision&&
+        result.checkEpoch===checkEpoch?result:null;
+    }finally{
+      idleTimer=setTimeout(()=>void stopWriting().catch(()=>{}),workerIdleMs);
+    }
   });
 }
 
 export function stopWriting(){
-  return withWritingWorker(()=>invoke('writing',{request:{op:'shutdown'}}));
+  return withWritingWorker(async()=>{
+    clearTimeout(idleTimer);
+    if(!workerUsed)return;
+    await invoke('writing',{request:{op:'shutdown'}});
+    workerUsed=false;
+  });
 }
 
 export type DictionaryScope='workspace'|'personal';
