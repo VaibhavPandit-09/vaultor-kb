@@ -48,7 +48,7 @@ function TransferProgress({transfer, waiting}: {transfer:Transfer; waiting:boole
   </div>;
 }
 
-export default function WindowsUpdates({install}:{install?:(version:string)=>Promise<void>}) {
+export function useWindowsUpdateSession(enabled=true) {
   const [available,setAvailable]=useState(false);
   const [currentVersion,setCurrentVersion]=useState('');
   const [offer,setOffer]=useState<UpdateOffer|null>(null);
@@ -57,10 +57,7 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
   const [error,setError]=useState('');
   const [historyError,setHistoryError]=useState(false);
   const active=useRef<object|null>(null);
-  const notes=installedNotes['./installed-release-notes/'+currentVersion+'.txt'];
-  const transferring=transferPhases.includes(phase);
-  const busy=phase==='checking'||transferring||phase==='installing';
-  const signatureError=error.includes('signature verification failed');
+
 
   async function openHistory() {
     setHistoryError(false);
@@ -69,6 +66,7 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
   }
 
   useEffect(()=>{
+    if (!enabled) return;
     let mounted=true;
     void invoke<[string,boolean]>('next_update_info').then(([current,installed])=>{
       if (!mounted) return;
@@ -76,7 +74,7 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
       setAvailable(installed);
     }).catch(()=>{});
     return ()=>{mounted=false;active.current=null;};
-  },[]);
+  },[enabled]);
 
   async function perform(start:Phase, failure:Phase, task:(isCurrent:()=>boolean)=>Promise<void>) {
     if (active.current) return;
@@ -136,13 +134,30 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
     });
   }
 
-  function apply(version:string) {
+  function apply(version:string, install:(version:string)=>Promise<void>) {
     return perform('installing','installError',async isCurrent=>{
-      await install?.(version);
+      await install(version);
       if (isCurrent()) setPhase('ready');
     });
   }
 
+  return {available,currentVersion,offer,phase,transfer,error,historyError,openHistory,check,download,apply};
+}
+
+type Installer = (version:string)=>Promise<void>;
+type UpdateSession = ReturnType<typeof useWindowsUpdateSession>;
+
+export default function WindowsUpdates({install}:{install?:Installer}) {
+  const session=useWindowsUpdateSession();
+  return <WindowsUpdateControls session={session} install={install}/>;
+}
+
+export function WindowsUpdateControls({session,install}:{session:UpdateSession;install?:Installer}) {
+  const {available,currentVersion,offer,phase,transfer,error,historyError,openHistory,check,download,apply}=session;
+  const notes=installedNotes['./installed-release-notes/'+currentVersion+'.txt'];
+  const transferring=transferPhases.includes(phase);
+  const busy=phase==='checking'||transferring||phase==='installing';
+  const signatureError=error.includes('signature verification failed');
   const canInstall=phase==='ready'||phase==='installing'||phase==='installError';
   const hasAction=Boolean(offer&&!signatureError);
   return <section className="next-installation-controls" aria-label="Windows updates">
@@ -153,7 +168,7 @@ export default function WindowsUpdates({install}:{install?:(version:string)=>Pro
       <div className="next-update-actions">
         <button type="button" className={`library-button next-settings-action${hasAction?'':' library-button-primary'}`} aria-disabled={busy} onClick={()=>{if (!busy) void check();}}>{phase==='checkError'?'Retry update check':'Check for updates'}</button>
         {offer&&hasAction&&<button type="button" className="library-button library-button-primary next-settings-action" aria-disabled={busy}
-          onClick={()=>{if (!busy) void (canInstall?apply(offer.version):download(offer));}}>
+          onClick={()=>{if (!busy) void (canInstall?apply(offer.version,install):download(offer));}}>
           {canInstall?'Update and restart':phase==='downloadError'?'Retry download':'Download update'}
         </button>}
       </div>

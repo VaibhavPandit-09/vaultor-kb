@@ -40,6 +40,7 @@ import NoteOrientation from '../components/NoteOrientation';
 import {BrowseHeading,BrowsePagination} from '../components/BrowsePresentation';
 import WorkspaceBrowser from './WorkspaceBrowser';
 import DesktopSettingsDialog from './DesktopSettingsDialog';
+import {useWindowsUpdateSession,WindowsUpdateControls} from './WindowsUpdates';
 import CommandPalette,{type DesktopCommand} from './CommandPalette';
 import {behaviorKeys,accents,binding,commandDefinitions,defaults,decodeSession,shortcut,type Preferences,type Screen,type WorkspaceSession,type BrowserMemory} from './desktopState';
 import RenameResource from './RenameResource';
@@ -114,6 +115,9 @@ export default function NextApp() {
     setDockedFormatting(value);
   };
   const [screen,setScreen]=useState<Screen>('resources'),[preferences,setPreferences]=useState<Preferences>(defaults),[preferencesReady,setPreferencesReady]=useState(false),[preferencesError,setPreferencesError]=useState(''),[settingsOpen,setSettingsOpen]=useState(false),[filePreview,setFilePreview]=useState<{id:string;title:string;source?:string}>(),[palette,setPalette]=useState(false),[sessionReady,setSessionReady]=useState(false);
+  const [settingsVisited,setSettingsVisited]=useState(false);
+  useEffect(()=>{if(settingsOpen)setSettingsVisited(true);},[settingsOpen]);
+  const windowsUpdateSession=useWindowsUpdateSession(settingsVisited);
   const behaviorWorkspace=useRef('');
   const [paneSizes,setPaneSizes]=useState<Record<string,number>>({});
   const browserMemories=useRef<Partial<Record<Screen,BrowserMemory>>>({});
@@ -975,7 +979,7 @@ export default function NextApp() {
       key={fixtureWorkspace} workspace={fixtureWorkspace} close={()=>setFixtureWorkspace(undefined)} onBlockingChange={setFixtureBlocking}/>}
       {!fixtureAvailable && syncSetupAvailable && snapshot && syncedSidebar && syncedEditor && <SyncedLibraryFixture
         production key={snapshot.path} workspace={snapshot.path} close={()=>setFixtureWorkspace(undefined)} onBlockingChange={setFixtureBlocking}
-        integrated={{setupOpen:fixtureWorkspace===snapshot.path,sidebar:syncedSidebar,editor:syncedEditor,openSetup:()=>setFixtureWorkspace(snapshot.path)}}/>} {settingsOpen&&<DesktopSettingsDialog dockedFormatting={dockedFormatting} setDockedFormatting={toggleDockedFormatting}
+        integrated={{setupOpen:fixtureWorkspace===snapshot.path,sidebar:syncedSidebar,editor:syncedEditor,openSetup:()=>setFixtureWorkspace(snapshot.path)}}/>} {settingsOpen&&<DesktopSettingsDialog initialSection={windowsUpdateSession.offer||windowsUpdateSession.phase==='checking'?'Application and Storage':undefined} dockedFormatting={dockedFormatting} setDockedFormatting={toggleDockedFormatting}
           highlightAliases={snapshot?.settings.highlightAliases} saveHighlightAliases={async(value)=>{
             if(!snapshot)throw Error('Open a workspace to edit highlight names.');
             const path=snapshot.path;
@@ -987,7 +991,8 @@ export default function NextApp() {
               saved=true;
             },false,error=>{failure=error;});
             if(!saved)throw Error(String(failure));
-          }} onInstallUpdate={version=>run(async()=>{await persistSession();await preferencesQueue.current;await invoke('install_next_update',{version});},true,error=>{throw error;})} onHelp={()=>{setHelpTopic('settings-and-keyboard-commands');setHelp(true);}} saving={savingPreferences} value={preferences} save={savePreferences} path={snapshot?.path??''} error={preferencesError} close={()=>setSettingsOpen(false)}/>} {help&&<NextHelp topic={helpTopic} preferences={preferences} close={settingsOpen?()=>setHelp(false):toggleHelp}/>} {form&&createPortal(<AppModal open title={form.id?'Manage collection':'Create collection'} onClose={()=>{if(!operating.current)setForm(null);}}><form className="next-collection-form" onSubmit={e=>{e.preventDefault();if(operating.current)return;setForm({...form,error:undefined});void run(async()=>{
+          }} windowsUpdates={<WindowsUpdateControls session={windowsUpdateSession}
+          install={version=>run(async()=>{await persistSession();await preferencesQueue.current;await invoke('install_next_update',{version});},true,error=>{throw error;})}/>} onHelp={()=>{setHelpTopic('settings-and-keyboard-commands');setHelp(true);}} saving={savingPreferences} value={preferences} save={savePreferences} path={snapshot?.path??''} error={preferencesError} close={()=>setSettingsOpen(false)}/>} {help&&<NextHelp topic={helpTopic} preferences={preferences} close={settingsOpen?()=>setHelp(false):toggleHelp}/>} {form&&createPortal(<AppModal open title={form.id?'Manage collection':'Create collection'} onClose={()=>{if(!operating.current)setForm(null);}}><form className="next-collection-form" onSubmit={e=>{e.preventDefault();if(operating.current)return;setForm({...form,error:undefined});void run(async()=>{
         const id=form.id;
         try{
           if(id)await command({kind:'updateCollection',id,name:form.name,parentId:form.parentId});
