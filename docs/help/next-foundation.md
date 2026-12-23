@@ -330,4 +330,6 @@ Choose **Reconnect account** in the Library sidebar when access expires. Your ca
 
 ### Synced Library on Android
 
+When access expires, **Reconnect account** stays above the folder contents. You can reconnect and reopen your saved edit in the same folder. Choose **Sync now** when you are ready to send it.
+
 Open **Synced Library** from Library after connecting GitHub. Tap folders to browse the selected location and Back to return to the previous folder. Tap Markdown to open the regular note editor. Saved edits remain available offline. Select **Sync now** to send an edit after reconnecting. Read-only Markdown stays readable. Review both versions if the remote file changed.

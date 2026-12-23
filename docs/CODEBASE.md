@@ -535,6 +535,10 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ## Maintenance history
 
+### 2026-12-23 — Android 0.2.10 reconnect candidate
+
+Reconnect stays outside the scrollable folder contents. The regular Synced Library and editor retain the selected folder and queued Markdown when the existing grant is reauthorized. Explicit Sync remains separate. The [Android-only emulator qualification](https://github.com/VaibhavPandit-09/vaultor-kb/actions/runs/51284853906/job/158421167212) exercised this change at 125% text size with simulated provider responses. Code 52 preserves the existing application identity and update verification policy.
+
 ### 2026-12-23 — Windows 0.33.5 reconnect candidate
 
 The Windows Library reconnect action revalidates the selected GitHub grant. Cached notes and pending writes stay scoped to the selected repository and folder, and explicit Sync remains the only publication action. Closing a synced editor restores keyboard focus to the previously opened file row. The Windows file handling and shared cache match the hosted WebView2 qualification on product 7f45371c. Android runtime, new provider gates and updater trust policy are unchanged from the canonical source baseline.

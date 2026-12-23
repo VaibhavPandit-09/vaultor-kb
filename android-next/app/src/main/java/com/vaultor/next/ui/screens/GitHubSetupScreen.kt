@@ -15,10 +15,12 @@ import androidx.compose.ui.text.font.FontFamily
 import com.vaultor.next.ui.theme.LocalVaultorColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -139,6 +141,7 @@ private fun GitHubSetupContent(
     val note = library?.optJSONObject("note")
     val editor = note?.stringOrNull("editor")
     val folder = response?.stringOrNull("folder").orEmpty()
+    var recentPath by remember(lease, repositoryName, branch, folder) { mutableStateOf<String?>(null) }
     var browsingFolder by remember(lease, repositoryName, branch, folder) { mutableStateOf(folder) }
     var choosing by remember(lease, branch) { mutableStateOf(false) }
     var proposed by remember(lease, repositoryName, branch, folder) { mutableStateOf(folder) }
@@ -210,6 +213,7 @@ private fun GitHubSetupContent(
             loadedLocations = null
         }
         if (op == "disconnect") repositories = null
+        if (op == "connect" && branch != null) showConnection = false
         busy = true
         notice = null
         message = null
@@ -218,7 +222,9 @@ private fun GitHubSetupContent(
                 val value = exchange(request)
                 response = value
                 message = value.stringOrNull("message")
+                if (op == "openNote" && message == null) recentPath = argument
                 notice = value.stringOrNull("notice")
+                if (op == "disconnect" && message == null) showConnection = false
                 if (!value.isNull("canCreateRepository")) canCreateRepository = value.optBoolean("canCreateRepository")
                 if (op == "selectBranch" && branch == null && value.stringOrNull("branch") != null && message == null) {
                     firstRefresh = true
@@ -377,211 +383,228 @@ private fun GitHubSetupContent(
             name.substringBefore('/').takeIf { '/' in name }
         }.distinct()
         val files = if (searching) visiblePaths else visiblePaths.filter { '/' !in it.removePrefix(prefix) }
-        LazyColumn(
-            Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "library-header") {
-                TextButton(onClick = { back() }, enabled = !busy) { Text(if (currentFolder == folder && !searching) "Back to Library" else "Back") }
-                Text("Synced Library", style = MaterialTheme.typography.titleLarge)
-                publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                notice?.let { Text(it) }
-                if (branch != null) {
-                    Text(if (folder.isEmpty()) "All folders" else "Folder · $folder")
-                    TextButton(onClick = { proposed = folder; choosing = true }, enabled = !busy && handle != null) {
-                        Text("Folder to sync")
-                    }
-                    OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
-                        label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { send("search", query) }, enabled = !busy) { Text("Search") }
-                    if (!library?.optString("query").isNullOrEmpty()) {
-                        TextButton(onClick = { query = ""; send("search", "") }, enabled = !busy) {
-                            Text("Clear search · " + library?.optString("query").orEmpty())
-                        }
-                    }
-                    TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
-                        Text(if (showConnection) "Hide connection settings" else "Connection settings")
-                    }
-                    TextButton(onClick = { send("pull") }, enabled = !busy && handle != null) { Text("Refresh files") }
-                    if (library?.optBoolean("hasSnapshot") != true) Text("Refresh files to download a copy for offline use.")
-                    else if (paths.isEmpty()) Text("No matching files")
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+            if (branch != null && handle == null && pending == null) {
+                Text("Saved files and edits are still available.", style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { send("connect") }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Reconnect account")
                 }
             }
-            if (pending != null) {
-                item(key = "device-approval") {
-                    Text("Approve this device", style = MaterialTheme.typography.titleMedium)
-                    Text("Copy the code and paste it on GitHub. Vaultor will continue when you approve.")
-                    val colors = LocalVaultorColors.current
-                    Surface(
-                        color = colors.subtleSurface,
-                        contentColor = colors.primaryText,
-                        shape = MaterialTheme.shapes.medium,
-                    ) {
-                        key(pending.getString("id")) {
-                            SelectionContainer {
-                                Text(
-                                    pending.getString("userCode"),
-                                    modifier = Modifier.padding(12.dp),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = colors.primaryText,
-                                )
-                            }
-                        }
-                    }
-                    if (pending.optString("verificationUri") == VERIFICATION_URI) {
-                        Button(onClick = {
-                            val copied = runCatching {
-                                val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
-                                val clip = ClipData.newPlainText("GitHub approval code", pending.getString("userCode"))
-                                clip.description.extras = PersistableBundle().apply {
-                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                                }
-                                clipboard.setPrimaryClip(clip)
-                            }.isSuccess
-                            copiedMessage = if (copied) "Code copied. Paste it on GitHub to continue."
-                                else "Select and copy the code shown above."
-                            openBrowser(VERIFICATION_URI)
-                        }) { Text("Copy code & open GitHub") }
-                    }
-                    Text(copiedMessage ?: "Waiting for approval")
-                    TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
-                }
-            } else if (showConnection || branch == null) {
-                item(key = "storage-setup") {
-                    when {
-                        handle != null -> {
-                            when {
-                                selectedRepo != null && !showConnection -> {
-                                    when {
-                                        catalog == null && message == null -> Text("Checking your library location…")
-                                        destination != null -> {
-                                            Text("Ready to connect", style = MaterialTheme.typography.titleMedium)
-                                            Text("$repositoryName · $destination · All folders")
-                                            if (locations.size > 1) TextButton(onClick = { showLocations = !showLocations }, enabled = !busy) {
-                                                Text(if (showLocations) "Hide sync locations" else "Change sync location")
-                                            }
-                                            Button(onClick = { send("selectBranch", destination) }, enabled = !busy) { Text("Open library") }
-                                        }
-                                        catalog?.optString("visibility") == "PRIVATE" -> {
-                                            Text("This private repository is empty. Vaultor will add a starter note so you can begin syncing.")
-                                            Button(enabled = !busy, onClick = {
-                                                send("prepareEmptyLibrary", catalog?.stringOrNull("repository"))
-                                            }) { Text("Prepare library") }
-                                        }
-                                        catalog != null -> Text("There is no sync location yet. Choose an initialized repository or an empty private repository.")
-                                    }
-                                }
-                                repositories == null && message == null -> Text("Looking for repositories you’ve granted…")
-                                repositories?.isNotEmpty() == true -> Text("Choose a repository for your library")
-                                else -> Text("Choose one repository on GitHub. Vaultor checks access when you return.")
-                            }
-                            if ((installationUrl != null || disposable) && (repositories?.isEmpty() == true || showConnection)) {
-                                val label = if (repositories?.isNotEmpty() == true) "Grant access to another repository"
-                                    else "Choose a repository on GitHub"
-                                Button(onClick = { openBrowser(installationUrl.orEmpty(), checkOnReturn = true) },
-                                    enabled = !busy) { Text(label) }
-                                if (repositories?.isEmpty() == true || showConnection) {
-                                    if (canCreateRepository) {
-                                        OutlinedTextField(newLibraryName, { newLibraryName = it }, label = { Text("Name for your private library") },
-                                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
-                                        Button(onClick = { send("createPrivateRepository", newLibraryName.trim()) },
-                                            enabled = !busy && newLibraryName.isNotBlank()) { Text("Create private library") }
-                                    }
-                                    Text("Create an empty private repository on GitHub. Return here, grant access to that repository, then choose Prepare library.")
-                                    TextButton(onClick = { openBrowser(CREATE_REPOSITORY_URI) }, enabled = !busy) {
-                                        Text("Create a private repository on GitHub")
-                                    }
-                                }
-                                if (showConnection) {
-                                    TextButton(onClick = { openBrowser(MANAGE_INSTALLATIONS_URI, checkOnReturn = true) },
-                                        enabled = !busy) { Text("Manage access on GitHub") }
+            LazyColumn(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "library-header") {
+                    TextButton(onClick = { back() }, enabled = !busy) { Text(if (currentFolder == folder && !searching) "Back to Library" else "Back") }
+                    Text("Synced Library", style = MaterialTheme.typography.titleLarge)
+                    publicWarning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    notice?.let { Text(it) }
+                    if (branch != null) {
+                        OutlinedTextField(query, { query = it }, enabled = !busy, singleLine = true,
+                            label = { Text("Search files offline") }, modifier = Modifier.fillMaxWidth())
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { send("search", query) }, enabled = !busy) { Text("Search") }
+                            if (searching) {
+                                TextButton(onClick = { query = ""; send("search", "") }, enabled = !busy) {
+                                    Text("Clear search · " + library?.optString("query").orEmpty())
                                 }
                             }
-                            if (showConnection || repositories?.isEmpty() == true || message != null) {
-                                TextButton(onClick = { send("listRepositories") }, enabled = !busy) { Text("Check access again") }
-                            }
-                            if (selectedRepo != null && (showConnection || message != null ||
-                                    (catalog != null && catalog?.optJSONArray("branches").strings().isEmpty()))) {
-                                TextButton(onClick = { send("listBranches") }, enabled = !busy) { Text("Check locations again") }
-                            }
-                            if (branch == null) {
+                            if (handle != null) {
+                                TextButton(onClick = { send("pull") }, enabled = !busy) { Text("Refresh files") }
                                 TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
                                     Text(if (showConnection) "Hide connection settings" else "Connection settings")
                                 }
                             }
-                            if (fixture != null) {
-                                TextButton(onClick = {
-                                    writeRemoved = !writeRemoved
-                                    fixture.removeWriteAccess(writeRemoved)
-                                }, enabled = !busy) {
-                                    Text(if (writeRemoved) "Restore write access" else "Remove write access")
-                                }
-                                TextButton(onClick = {
-                                    deletedReview = !deletedReview
-                                    fixture.removeReviewHead(deletedReview)
-                                }, enabled = !busy) {
-                                    Text(if (deletedReview) "Restore fixture branch" else "Simulate deleted review branch")
+                        }
+                        if (handle != null && showConnection) {
+                            Text(if (folder.isEmpty()) "All folders" else "Folder · $folder")
+                            TextButton(onClick = { proposed = folder; choosing = true }, enabled = !busy) {
+                                Text("Folder to sync")
+                            }
+                        }
+                        if (library?.optBoolean("hasSnapshot") != true) Text("Refresh files to download a copy for offline use.")
+                        else if (paths.isEmpty()) Text("No matching files")
+                    }
+                }
+                if (pending != null) {
+                    item(key = "device-approval") {
+                        Text("Approve this device", style = MaterialTheme.typography.titleMedium)
+                        Text("Copy the code and paste it on GitHub. Vaultor will continue when you approve.")
+                        val colors = LocalVaultorColors.current
+                        Surface(
+                            color = colors.subtleSurface,
+                            contentColor = colors.primaryText,
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            key(pending.getString("id")) {
+                                SelectionContainer {
+                                    Text(
+                                        pending.getString("userCode"),
+                                        modifier = Modifier.padding(12.dp),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = colors.primaryText,
+                                    )
                                 }
                             }
                         }
-                        response != null -> {
-                            val expired = auth?.optString("status") == "expired"
-                            if (expired) Text("The approval code expired. Get a new code to continue.")
-                            if (auth?.optString("status") == "revoked") Text("GitHub approval ended. Try connecting again.")
-                            Button(onClick = { send("connect") }, enabled = !busy) { Text(if (expired) "Get a new code" else "Connect GitHub") }
+                        if (pending.optString("verificationUri") == VERIFICATION_URI) {
+                            Button(onClick = {
+                                val copied = runCatching {
+                                    val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+                                    val clip = ClipData.newPlainText("GitHub approval code", pending.getString("userCode"))
+                                    clip.description.extras = PersistableBundle().apply {
+                                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                    }
+                                    clipboard.setPrimaryClip(clip)
+                                }.isSuccess
+                                copiedMessage = if (copied) "Code copied. Paste it on GitHub to continue."
+                                    else "Select and copy the code shown above."
+                                openBrowser(VERIFICATION_URI)
+                            }) { Text("Copy code & open GitHub") }
                         }
-                        busy -> Text("Opening Synced Library…")
+                        Text(copiedMessage ?: "Waiting for approval")
+                        TextButton(onClick = { send("cancel") }, enabled = !busy) { Text("Cancel authorization") }
+                    }
+                } else if (branch == null || (showConnection && handle != null)) {
+                    item(key = "storage-setup") {
+                        when {
+                            handle != null -> {
+                                when {
+                                    selectedRepo != null && !showConnection -> {
+                                        when {
+                                            catalog == null && message == null -> Text("Checking your library location…")
+                                            destination != null -> {
+                                                Text("Ready to connect", style = MaterialTheme.typography.titleMedium)
+                                                Text("$repositoryName · $destination · All folders")
+                                                if (locations.size > 1) TextButton(onClick = { showLocations = !showLocations }, enabled = !busy) {
+                                                    Text(if (showLocations) "Hide sync locations" else "Change sync location")
+                                                }
+                                                Button(onClick = { send("selectBranch", destination) }, enabled = !busy) { Text("Open library") }
+                                            }
+                                            catalog?.optString("visibility") == "PRIVATE" -> {
+                                                Text("This private repository is empty. Vaultor will add a starter note so you can begin syncing.")
+                                                Button(enabled = !busy, onClick = {
+                                                    send("prepareEmptyLibrary", catalog?.stringOrNull("repository"))
+                                                }) { Text("Prepare library") }
+                                            }
+                                            catalog != null -> Text("There is no sync location yet. Choose an initialized repository or an empty private repository.")
+                                        }
+                                    }
+                                    repositories == null && message == null -> Text("Looking for repositories you’ve granted…")
+                                    repositories?.isNotEmpty() == true -> Text("Choose a repository for your library")
+                                    else -> Text("Choose one repository on GitHub. Vaultor checks access when you return.")
+                                }
+                                if ((installationUrl != null || disposable) && (repositories?.isEmpty() == true || showConnection)) {
+                                    val label = if (repositories?.isNotEmpty() == true) "Grant access to another repository"
+                                        else "Choose a repository on GitHub"
+                                    Button(onClick = { openBrowser(installationUrl.orEmpty(), checkOnReturn = true) },
+                                        enabled = !busy) { Text(label) }
+                                    if (repositories?.isEmpty() == true || showConnection) {
+                                        if (canCreateRepository) {
+                                            OutlinedTextField(newLibraryName, { newLibraryName = it }, label = { Text("Name for your private library") },
+                                                modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                                            Button(onClick = { send("createPrivateRepository", newLibraryName.trim()) },
+                                                enabled = !busy && newLibraryName.isNotBlank()) { Text("Create private library") }
+                                        }
+                                        Text("Create an empty private repository on GitHub. Return here, grant access to that repository, then choose Prepare library.")
+                                        TextButton(onClick = { openBrowser(CREATE_REPOSITORY_URI) }, enabled = !busy) {
+                                            Text("Create a private repository on GitHub")
+                                        }
+                                    }
+                                    if (showConnection) {
+                                        TextButton(onClick = { openBrowser(MANAGE_INSTALLATIONS_URI, checkOnReturn = true) },
+                                            enabled = !busy) { Text("Manage access on GitHub") }
+                                    }
+                                }
+                                if (showConnection || repositories?.isEmpty() == true || message != null) {
+                                    TextButton(onClick = { send("listRepositories") }, enabled = !busy) { Text("Check access again") }
+                                }
+                                if (selectedRepo != null && (showConnection || message != null ||
+                                        (catalog != null && catalog?.optJSONArray("branches").strings().isEmpty()))) {
+                                    TextButton(onClick = { send("listBranches") }, enabled = !busy) { Text("Check locations again") }
+                                }
+                                if (branch == null) {
+                                    TextButton(onClick = { showConnection = !showConnection }, enabled = !busy) {
+                                        Text(if (showConnection) "Hide connection settings" else "Connection settings")
+                                    }
+                                }
+                                if (fixture != null) {
+                                    TextButton(onClick = {
+                                        writeRemoved = !writeRemoved
+                                        fixture.removeWriteAccess(writeRemoved)
+                                    }, enabled = !busy) {
+                                        Text(if (writeRemoved) "Restore write access" else "Remove write access")
+                                    }
+                                    TextButton(onClick = {
+                                        deletedReview = !deletedReview
+                                        fixture.removeReviewHead(deletedReview)
+                                    }, enabled = !busy) {
+                                        Text(if (deletedReview) "Restore fixture branch" else "Simulate deleted review branch")
+                                    }
+                                }
+                            }
+                            response != null -> {
+                                val expired = auth?.optString("status") == "expired"
+                                if (expired) Text("The approval code expired. Get a new code to continue.")
+                                if (auth?.optString("status") == "revoked") Text("GitHub approval ended. Try connecting again.")
+                                Button(onClick = { send("connect") }, enabled = !busy) { Text(if (expired) "Get a new code" else "Connect GitHub") }
+                            }
+                            busy -> Text("Opening Synced Library…")
+                        }
+                    }
+                    if (handle != null) {
+                        val choices = if (selectedRepo == null || showConnection) repositories.orEmpty() else emptyList()
+                        items(choices, key = { "repo:" + it.getString("choice") }) { option ->
+                            val label = option.getJSONObject("label")
+                            val choice = option.getString("choice")
+                            val selected = choice == selectedChoice
+                            val visibility = if (label.getBoolean("public")) "Public" else "Private"
+                            Row(Modifier.fillMaxWidth().selectable(selected, enabled = !busy, role = Role.RadioButton,
+                                onClick = { selectedChoice = choice }).padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selected, onClick = null)
+                                Text(label.getString("name") + " · " + visibility)
+                            }
+                        }
+                        if (choices.isNotEmpty()) item(key = "choose-repository") {
+                            Button(onClick = { send("selectRepository", selectedChoice) },
+                                enabled = !busy && choices.any { it.getString("choice") == selectedChoice }) { Text("Use repository") }
+                        }
+                        items(if (showConnection || showLocations) locations else emptyList(), key = { "branch:$it" }) { option ->
+                            TextButton(onClick = {
+                                if (branch == null) { alternateLocation = option; showLocations = false }
+                                else send("selectBranch", option)
+                            }, enabled = !busy) {
+                                Text(if (option == catalog?.stringOrNull("defaultBranch")) "$option (default)" else option)
+                            }
+                        }
+                        if (showConnection) item(key = "disconnect-provider") {
+                            TextButton(onClick = { send("disconnect") }, enabled = !busy) { Text("Disconnect GitHub") }
+                        }
                     }
                 }
-                if (handle != null) {
-                    val choices = if (selectedRepo == null || showConnection) repositories.orEmpty() else emptyList()
-                    items(choices, key = { "repo:" + it.getString("choice") }) { option ->
-                        val label = option.getJSONObject("label")
-                        val choice = option.getString("choice")
-                        val selected = choice == selectedChoice
-                        val visibility = if (label.getBoolean("public")) "Public" else "Private"
-                        Row(Modifier.fillMaxWidth().selectable(selected, enabled = !busy, role = Role.RadioButton,
-                            onClick = { selectedChoice = choice }).padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = selected, onClick = null)
-                            Text(label.getString("name") + " · " + visibility)
+                if (!searching && currentFolder != folder) {
+                    item {
+                        TextButton(onClick = { browsingFolder = currentFolder.substringBeforeLast('/', "") }, enabled = !busy) {
+                            Text("Parent folder")
                         }
-                    }
-                    if (choices.isNotEmpty()) item(key = "choose-repository") {
-                        Button(onClick = { send("selectRepository", selectedChoice) },
-                            enabled = !busy && choices.any { it.getString("choice") == selectedChoice }) { Text("Use repository") }
-                    }
-                    items(if (showConnection || showLocations) locations else emptyList(), key = { "branch:$it" }) { option ->
-                        TextButton(onClick = {
-                            if (branch == null) { alternateLocation = option; showLocations = false }
-                            else send("selectBranch", option)
-                        }, enabled = !busy) {
-                            Text(if (option == catalog?.stringOrNull("defaultBranch")) "$option (default)" else option)
-                        }
-                    }
-                    if (showConnection) item(key = "disconnect-provider") {
-                        TextButton(onClick = { send("disconnect") }, enabled = !busy) { Text("Disconnect GitHub") }
+                        Text(currentFolder)
                     }
                 }
-            }
-            if (!searching && currentFolder != folder) {
-                item {
-                    TextButton(onClick = { browsingFolder = currentFolder.substringBeforeLast('/', "") }, enabled = !busy) {
-                        Text("Parent folder")
-                    }
-                    Text(currentFolder)
-                }
-            }
-            items(subfolders, key = { "folder:$it" }) { name ->
-                TextButton(onClick = { browsingFolder = prefix + name }, enabled = !busy) { Text("$name/") }
-            }
-            items(files, key = { "file:$it" }) { path ->
-                TextButton(onClick = { send("openNote", path) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(if (searching) path else path.removePrefix(prefix))
-                        if (path in queued) Text("Changes waiting to sync", style = MaterialTheme.typography.bodySmall)
+                val folderRows = subfolders.map { prefix + it }
+                val recentInFolder = !searching && recentPath?.let(files::contains) == true
+                val rows = if (recentInFolder) files.sortedBy { it != recentPath } + folderRows else folderRows + files
+                items(rows, key = { it }) { path ->
+                    val isFolder = path in folderRows
+                    TextButton(onClick = {
+                        if (isFolder) browsingFolder = path else send("openNote", path)
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(if (searching) path else path.removePrefix(prefix) + if (isFolder) "/" else "")
+                            if (path in queued) Text("Changes waiting to sync", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
