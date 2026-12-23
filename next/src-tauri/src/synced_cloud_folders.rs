@@ -108,6 +108,10 @@ fn string(value: &Value) -> Result<&str, FolderError> {
         .ok_or(FolderError::InvalidResponse)
 }
 
+fn cacheable_name(name: &str) -> bool {
+    !name.contains(':') && !name.eq_ignore_ascii_case(".git")
+}
+
 /// Decode one server page, rejecting shortcuts, wrong-parent items, and malformed or duplicate
 /// paths before the app can turn the page into a cache snapshot.
 pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<FolderPage, FolderError> {
@@ -147,7 +151,7 @@ pub fn decode_children(location: &LibraryLocation, response: &Value) -> Result<F
         if !folder && !name.to_ascii_lowercase().ends_with(".md") { continue; }
         // Paths rejected by the shared offline store must not reach the
         // download phase. Unsupported files are still omitted above.
-        if name.contains(':') || name.eq_ignore_ascii_case(".git") {
+        if !cacheable_name(name) {
             return Err(FolderError::InvalidResponse);
         }
         if !names.insert(name.to_lowercase()) { return Err(FolderError::AmbiguousName); }
@@ -201,7 +205,7 @@ impl CreateFolder {
     ) -> Result<Self, FolderError> {
         if name.is_empty() || name.len() > 255 || name.trim() != name
             || name.chars().any(char::is_control) || name.contains(['/', '\\'])
-            || matches!(name, "." | "..")
+            || matches!(name, "." | "..") || !cacheable_name(name)
         {
             return Err(FolderError::InvalidLocation);
         }
@@ -214,7 +218,7 @@ impl CreateFolder {
                     "mimeType": "application/vnd.google-apps.folder"})
             }
             (StorageProvider::OneDrive, None) => {
-                if name.contains(['"', '*', ':', '<', '>', '?', '|']) || name.ends_with('.') {
+                if name.contains(['"', '*', '<', '>', '?', '|']) || name.ends_with('.') {
                     return Err(FolderError::InvalidLocation);
                 }
                 json!({"name": name, "folder": {}, "@microsoft.graph.conflictBehavior": "fail"})
@@ -461,6 +465,22 @@ mod tests {
         });
         assert_eq!(result, Err(FolderError::IncompleteListing));
         assert_eq!(requests, 2);
+    }
+
+    #[test]
+    fn folder_create_rejects_names_the_offline_cache_cannot_store() {
+        for (provider, reserved) in [
+            (StorageProvider::GoogleDrive, Some("reserved_1")),
+            (StorageProvider::OneDrive, None),
+        ] {
+            for name in [".git", ".GiT", "Meeting: notes"] {
+                assert!(matches!(
+                    CreateFolder::new(location(provider), name, reserved),
+                    Err(FolderError::InvalidLocation)
+                ));
+            }
+            assert!(CreateFolder::new(location(provider), "Meeting notes", reserved).is_ok());
+        }
     }
 
     #[test]

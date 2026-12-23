@@ -535,7 +535,7 @@ Menus use action-specific labels and move technical identifiers/details behind d
 
 ### 2026-12-23 — Bound cloud folder inventory before cache refresh
 
-Drive and OneDrive stop collecting a folder listing once its supported entries exceed the total cache budget. A partial listing cannot replace the saved tree. Entries with paths the shared cache cannot store fail before note download. Unsupported file types remain omitted. Provider and writeback gates are unchanged.
+Drive and OneDrive stop collecting a folder listing once its supported entries exceed the total cache budget. A partial listing cannot replace the saved tree. Entries with paths the shared cache cannot store fail before note download. The folder-create planner applies those same name restrictions before requesting a new folder. Unsupported file types remain omitted. Provider and writeback gates are unchanged.
 
 ### 2026-12-18 — Exercise shared cloud setup on isolated clients
 
