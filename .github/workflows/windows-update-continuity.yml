@@ -1,0 +1,68 @@
+name: Windows updater continuity qualification
+
+on:
+  push:
+    branches: [codex/windows-update-continuity]
+    paths: [.github/workflows/windows-update-continuity.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-next:
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/windows-update-continuity' && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PRODUCT_SHA: acdb92eb30deb02474380615f85ff7eca99776a5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Build the disposable Windows client
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (Test-Path Env:GH_TOKEN) -or
+              (Test-Path Env:GITHUB_TOKEN) -or (Test-Path Env:TAURI_SIGNING_PRIVATE_KEY)) { throw 'Expected a disposable unsigned hosted build' }
+          git merge-base --is-ancestor $env:PRODUCT_SHA HEAD
+          git diff --exit-code $env:PRODUCT_SHA HEAD -- . ':(exclude).github/workflows/windows-update-continuity.yml'
+          npm.cmd ci --prefix frontend
+          npm.cmd ci --prefix next
+          $base = Get-Content next/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($base.identifier -cne 'com.vaultor.next.experimental' -or $base.bundle.active) { throw 'Expected the unpackaged experimental app' }
+          # The Windows plugin requires its configuration at startup even for an
+          # unpackaged build. Use the established no-endpoint disposable overlay.
+          $overlay = Join-Path $env:RUNNER_TEMP 'synced-cloud-unsigned-overlay.json'
+          @{ plugins = @{ updater = @{ pubkey = ''; endpoints = @() } } } |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $overlay -Encoding utf8
+          Push-Location next
+          try {
+            npm.cmd exec tauri build -- --config $overlay --no-bundle
+          } finally {
+            Pop-Location
+          }
+      - name: Exercise update continuity in WebView2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $fixture = Join-Path $env:RUNNER_TEMP 'synced-cloud-windows'
+          New-Item -ItemType Directory -Path (Join-Path $fixture 'workspace') -Force | Out-Null
+          node next/scripts/qualify-updater-continuity.mjs (Resolve-Path next/src-tauri/target/release) $fixture $env:PRODUCT_SHA
+      - name: Retain synthetic Settings screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-update-continuity
+          path: ${{ runner.temp }}/synced-cloud-windows/*.png
+          retention-days: 2
