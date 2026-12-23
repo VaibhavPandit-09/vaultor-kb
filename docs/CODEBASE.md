@@ -1872,3 +1872,7 @@ The workspace shell owns one updater UI session. Closing Settings or changing it
 #### Heading and quote conversion back to paragraphs
 
 The managed editor’s shared Convert to menu can reverse headings and selected quote blocks. It splits the surrounding quote only at the selected block boundaries, preserves inline marks and explicit breaks, and retains the selection direction. Existing list numbering, confirmation and Undo behavior remain in place. The reconnect renderer test now uses the visible Reconnect account action and checks that pending edits remain local until an explicit action.
+
+#### Qualified managed-note publication with a blank title
+
+Windows journals the exact title input and uses the existing Untitled note display label only when publishing a protected blank-title draft. Autosave can commit the note body while the active title field stays blank. Closing or reopening the note can show the persisted label. Explicit create and rename validation, draft identity, revision checks and transaction boundaries remain in place. Android already retains the blank field while publishing the same label.

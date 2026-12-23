@@ -124,6 +124,23 @@ fn protected_conflict_restart_rebase_and_exact_cleanup() {
 }
 
 #[test]
+fn blank_protected_title_uses_display_fallback_without_losing_body() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut w = Workspace::open(temp.path()).unwrap();
+    let id = create(&mut w);
+    let content = doc("Keep this body when the title is cleared");
+    w.draft(id.clone(), 1, "editor".into(), 2, " ".into(), content.clone()).unwrap();
+    assert_eq!(w.read_draft(id.clone()).unwrap()["title"], " ");
+    let save = w.commit_draft(id.clone(), 1, Proof { token: "editor".into(), sequence: 2 }).unwrap();
+    assert_eq!(save, json!({"revision":2}));
+    let saved = w.execute(Request::Read { id: id.clone() }).unwrap();
+    assert_eq!(saved["title"], "Untitled note");
+    assert_eq!(saved["content"], content);
+    assert_eq!(w.drafts().unwrap(), json!([]));
+    assert!(w.save(id, 2, "".into(), content, None).is_err());
+}
+
+#[test]
 fn proof_only_publication_preserves_exact_draft_on_failure_and_commit() {
     let temp = tempfile::tempdir().unwrap();
     let mut w = Workspace::open(temp.path()).unwrap();

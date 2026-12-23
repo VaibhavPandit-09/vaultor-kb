@@ -158,9 +158,10 @@ impl Workspace {
                     params![id, proof.token, proof.sequence, revision],
                     |r| r.get(0),
                 ).optional().map_err(error)?.ok_or(DRAFT_MISMATCH)?;
-                // The journal already holds the validated document. Keep it in SQLite
-                // until publication and draft cleanup have committed together.
-                (title(&name)?.to_owned(), None, Some(proof))
+                // The journal keeps the exact editor title. Only the published label
+                // needs a fallback, so body autosave can finish while the title is blank.
+                let label = if name.trim().is_empty() { "Untitled note" } else { title(&name)? };
+                (label.to_owned(), None, Some(proof))
             }
         };
         if tx.execute(
