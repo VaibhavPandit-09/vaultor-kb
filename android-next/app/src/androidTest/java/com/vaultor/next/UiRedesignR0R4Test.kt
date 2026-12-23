@@ -530,6 +530,55 @@ class UiRedesignR0R4Test {
     }
 
     @Test
+    fun phoneLibraryReturnRetainsBrowsingPosition() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val mode = InstrumentationRegistry.getArguments().getString("library_return") ?: "retain"
+        LocalWorkspaceGateway(File(context.filesDir, "workspaces")).let { gateway ->
+            try {
+                gateway.openWorkspace(gateway.listLocalWorkspaces().first())
+                repeat(32) { index -> gateway.createNote("Browsing note ${index + 1}", null) }
+            } finally {
+                gateway.close()
+            }
+        }
+        fun capture(name: String) {
+            val directory = File(context.filesDir, "motion-captures").apply { mkdirs() }
+            val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            File(directory, "$mode-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val target = hasText("Browsing note 5")
+            composeRule.waitUntil(15_000) {
+                composeRule.onAllNodesWithText("Browsing note 32").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("library_list").performScrollToNode(target)
+            val prior = composeRule.onNode(target).fetchSemanticsNode().boundsInRoot.top
+            capture("before-open")
+            composeRule.onNode(target).performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodes(hasTestTag("note_title") and target).fetchSemanticsNodes().size == 1
+            }
+            capture("editor")
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            composeRule.onNodeWithTag("root_scene_Library").assertExists()
+            composeRule.waitForIdle()
+            capture("after-back")
+            if (mode == "baseline") {
+                composeRule.onNode(target).assertDoesNotExist()
+            } else {
+                assertEquals(prior, composeRule.onNode(target).fetchSemanticsNode().boundsInRoot.top, 2f)
+                composeRule.onNodeWithText("Highlights").performClick()
+                composeRule.onNodeWithTag("root_scene_Highlights").assertExists()
+                composeRule.onNodeWithText("Library").performClick()
+                composeRule.onNodeWithTag("root_scene_Library").assertExists()
+                assertEquals(prior, composeRule.onNode(target).fetchSemanticsNode().boundsInRoot.top, 2f)
+                capture("after-tabs")
+            }
+        }
+    }
+
+    @Test
     fun editorAndTabScenesMoveAndSnapThroughTheInstalledApp() {
         val prefs = VaultorPreferences(context)
         val overrideBefore = prefs.reducedMotionOverride

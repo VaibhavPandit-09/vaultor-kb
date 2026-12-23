@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.testTag
@@ -117,7 +118,7 @@ fun LibraryScreen(
     onOpenSyncedLibrary: (() -> Unit)? = null,
 ) {
     val c = LocalVaultorColors.current
-    var sortMode by remember { mutableStateOf(LibrarySort.Updated) }
+    var sortMode by rememberSaveable { mutableStateOf(LibrarySort.Updated) }
     var showFilterSheet by remember { mutableStateOf(false) }
 
     var renameTarget by remember { mutableStateOf<NoteSummary?>(null) }

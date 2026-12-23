@@ -1860,3 +1860,7 @@ The Library menu opens the common folders-and-files experience. The Android GitH
 ### Android GitHub sign-in readability
 
 GitHubSetupScreen supplies semantic canvas and primary text colors for Synced Library. The approval code uses a separate subtle surface and selectable monospace text. Selection resets when the authorization request changes. No automatic clipboard writes or authorization state persistence were added.
+
+#### Android Library return position
+
+On compact screens the note editor replaces the Library while the pooled WebView remains exclusive to the editor. The Library restores its scroll position and sort choice when it returns from the editor or another tab. The saved UI state is scoped to the active workspace. The existing native arrival motion, system and Vaultor reduced-motion settings, and semantic haptics remain in use.
