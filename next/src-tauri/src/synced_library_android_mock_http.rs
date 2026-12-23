@@ -88,6 +88,10 @@ impl MockHttp {
                 ("plan.md".into(), plan.into()),
                 ("Journal/plan.md".into(), "# SyntheticJournalBody".into()),
                 ("Journal/other.md".into(), "# Separate note".into()),
+                (
+                    "Journal/Nested/field-notes.md".into(),
+                    "# Field notes\n\nExternal **fixture note**.\n".into(),
+                ),
                 ("Journal-old/plan.md".into(), "# SyntheticJournalBody sibling".into()),
                 (".github/control.md".into(), "# SyntheticJournalBody control".into()),
                 (

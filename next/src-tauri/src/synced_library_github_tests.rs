@@ -540,7 +540,7 @@ fn android_fixture_can_verify_and_read_exact_folder() {
     let head = git.head(&scope).unwrap();
     git.verify_folder().unwrap();
     let notes = git.notes_at(&scope,&head).unwrap();
-    assert_eq!(notes.len(), 2);
+    assert_eq!(notes.len(), 3);
     assert!(notes.iter().all(|note| note.path.starts_with("Journal/")));
 
     let mut root = git.in_folder(None);
