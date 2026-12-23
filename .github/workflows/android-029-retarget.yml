@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/release/android-next' &&
-      github.event.before == '3fe7cbcae4c5a92b7f9b97f4cb9844791f255dce' &&
+      github.event.before == '786d4c13884155728534dd7c2567733bb73b6f11' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -27,9 +27,9 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, subprocess, urllib.request
           repo = 'VaibhavPandit-09/vaultor-kb'
-          source = 'b9582704230312d06a2f59bafa862e5fc0807215'
-          tag = 'android-next-v0.2.9'
-          notes_sha = '9f1b0c9424ff506bb0bc7978ec0b301f2367ca1554cc3c8d613db4c358e5e050'
+          source = '5f795d90e075c01ad2e598f75e0731e8034ddf80'
+          tag = 'android-next-v0.2.10'
+          notes_sha = 'd6a4a5b7a3dfc8d51b35026e4e3deb4e879220f4948df7fcd257302fb0e5ee80'
           def api(path, *options, payload=None):
               return subprocess.check_output(['gh','api',*options,'repos/'+repo+path],input=payload)
           def read(path):
@@ -55,25 +55,29 @@ jobs:
               and not links and branches['total_count']==len(branches['branch_policies'])==1
               and branches['branch_policies'][0]['name']=='release/android-next'
               and branches['branch_policies'][0]['type']=='branch','Signing policy drifted')
-          require(read('/git/ref/heads/master')['object']['sha']=='bbd8554973bf150c2b83c665168e09cd4a3e665e','Master drifted')
+          require(read('/git/ref/heads/master')['object']['sha']=='5a44ef919dfe64e26129063e47caea8dc7642bb8','Master drifted')
           latest = read('/releases/latest')
           require(not latest['draft'] and not latest['prerelease'], 'Expected a current stable release')
           require(not read('/git/matching-refs/tags/'+tag),'Version tag exists')
           headers=['-H','Accept: application/vnd.github.raw+json']
-          baseline=read('/releases/tags/android-next-v0.2.8')
-          require(baseline['id']==488061421 and not baseline['draft'] and not baseline['prerelease']
-              and baseline['target_commitish']=='528f7fe0ed26f7c8d675bf24242849a9fbb53280'
-              and any(a['name']=='vaultor-android-next.apk' and a['size']==93251208
-                  and a['digest']=='sha256:22f0587d9627e69d91040b3c4c2ffd61c1c3c891cdda01d72d7055ffc5c0bd00'
+          baseline=read('/releases/tags/android-next-v0.2.9')
+          require(baseline['id']==488433725 and not baseline['draft'] and not baseline['prerelease']
+              and baseline['target_commitish']=='b9582704230312d06a2f59bafa862e5fc0807215'
+              and any(a['name']=='vaultor-android-next.apk' and a['size']==93312648
+                  and a['digest']=='sha256:029ecaaa627fb0fc11b7d420bdf0c9e747a2eaee42e1a39fdc303d77b52f6fae'
                   for a in baseline['assets']),'Android 0.2.8 baseline drifted')
-          notes=api('/contents/docs/android/releases/0.2.9.md?ref='+source,*headers)
+          notes=api('/contents/docs/android/releases/0.2.10.md?ref='+source,*headers)
           require(hashlib.sha256(notes).hexdigest()==notes_sha,'Candidate notes drifted')
-          release_id = 488433725
+          release_id = 494255695
           prior = read('/releases/'+str(release_id))
-          require(prior['draft'] is True and prior['prerelease'] is False
-              and prior['tag_name']=='untagged-87dfb1b1f4a3be8828ed'
-              and prior['target_commitish']==source and not prior['assets']
-              and prior['body'].encode()==notes,'Expected the same renamed empty draft')
+          require(prior['draft'] is True and prior['prerelease'] is False and prior['tag_name']==tag
+              and prior['target_commitish']=='12846edd361f093c6ff95ebf948bbb772c426b2b'
+              and not prior['assets'] and prior['body'].encode()==notes,'Expected the unchanged empty draft')
+          parents = read('/git/commits/'+source)['parents']
+          require([p['sha'] for p in parents]==[prior['target_commitish']],'Unexpected release source ancestry')
+          files = read('/commits/'+source)['files']
+          require([f['filename'] for f in files]==['next/vaultor-android-jni/Cargo.lock'],
+              'Unexpected release source changes')
           data=json.dumps(dict(tag_name=tag,target_commitish=source,draft=True,prerelease=False)).encode()
           draft=json.loads(api('/releases/'+str(release_id),'-X','PATCH','--input','-',payload=data))
           state=read('/releases/'+str(draft['id']))

@@ -54,7 +54,7 @@ jobs:
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$GITHUB_REF_TYPE" = branch
           test "$GITHUB_REF" = refs/heads/release/android-next
-          expected_source='12846edd361f093c6ff95ebf948bbb772c426b2b'
+          expected_source='5f795d90e075c01ad2e598f75e0731e8034ddf80'
           expected_digest='c5dd4fe7538a42a743133475579b5decf78e671016793aff7facd91237e53840'
           approved_draft='494255695'
           approved_notes='d6a4a5b7a3dfc8d51b35026e4e3deb4e879220f4948df7fcd257302fb0e5ee80'
@@ -87,13 +87,16 @@ jobs:
             gh api "$api/git/trees/$1?recursive=1" | jq -e '
               select(.truncated==false)
               | [.tree[] | select(.type=="blob" and
-                (.path|startswith("android-next/app/src/main/") or startswith("next/vaultor-android-jni/") or
+                (.path|startswith("android-next/app/src/main/") or startswith("next/vaultor-android-jni/src/") or . == "next/vaultor-android-jni/Cargo.toml" or
                   (startswith("next/src-tauri/src/") and (endswith("_tests.rs") or endswith("synced_library_android_mock_http.rs") | not))))
               | [.path,.sha]] | sort'
           }
           compare_android_runtime 636308af0e453dfbe657aa2a18ad7d1c06790c5d > "$RUNNER_TEMP/qualified-runtime.json"
           compare_android_runtime "$expected_source" > "$RUNNER_TEMP/release-runtime.json"
           diff -u "$RUNNER_TEMP/qualified-runtime.json" "$RUNNER_TEMP/release-runtime.json"
+          gh api "$api/commits/$expected_source" |
+            jq -e '[.files[].filename] == ["next/vaultor-android-jni/Cargo.lock"]
+              and .parents[0].sha == "12846edd361f093c6ff95ebf948bbb772c426b2b"' >/dev/null
           # Avoid GitHub implicitly creating an unprotected environment on job evaluation.
           environment="$api/environments/Vaultor_Android_Release"
           gh api "$environment" |
@@ -484,7 +487,7 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test -z "${GH_TOKEN-}${GITHUB_TOKEN-}${VAULTOR_ANDROID_KEYSTORE_B64-}${VAULTOR_ANDROID_KEYSTORE_PASSWORD-}"
-          test "$SOURCE_SHA" = 12846edd361f093c6ff95ebf948bbb772c426b2b
+          test "$SOURCE_SHA" = 5f795d90e075c01ad2e598f75e0731e8034ddf80
           umask 077
           out="$RUNNER_TEMP/signing-input"
           apk="$out/unsigned.apk"
@@ -671,7 +674,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF_TYPE" = branch
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$SOURCE_SHA" = 12846edd361f093c6ff95ebf948bbb772c426b2b
+          test "$SOURCE_SHA" = 5f795d90e075c01ad2e598f75e0731e8034ddf80
           [[ "$EXPECTED_SIGNER" =~ ^[a-f0-9]{64}$ ]]
           out="$RUNNER_TEMP/signing-input"
           apk="$out/verified.apk"
