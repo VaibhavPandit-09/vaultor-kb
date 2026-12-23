@@ -1930,3 +1930,5 @@ Windows experimental builds can discover native cloud connectors from publisher 
 The desktop build, nine focused renderer assertions, eight focused Rust tests and bundled Help validation passed. The new disposable native entry assertions stop at each provider's sign-in prompt.
 
 The Android entry test exposed that OneDrive received the Android catalogue key where its native grant store requires the durable workspace UUID. The Library now passes the Rust workspace identity already bound to the active lease.
+
+The Android cloud sign-in prompts share a fixed, safe-area **Back to Library** action. It remains reachable during account checks and matches system Back. Cancelling initial provider approval returns to the original Library activity and leaves any saved cache and drafts intact. Cancelling approval from an already-open library keeps that library visible. Google drops the exiting session's in-memory grant on the IO dispatcher without delaying the foreground return.

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import com.vaultor.next.BuildConfig
 import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.ui.screens.CloudLibraryFixtureScreen
+import com.vaultor.next.ui.screens.CloudSetupFrame
 import java.util.UUID
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +102,10 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                             showConnection = false
                             if (showFiles) "Account reconnected. Refresh files when you’re ready." else ""
                         }
-                        OneDriveAuthStatus.CANCELLED -> "Sign-in cancelled."
+                        OneDriveAuthStatus.CANCELLED -> {
+                            if (!showFiles) finish()
+                            "Sign-in cancelled."
+                        }
                         OneDriveAuthStatus.RECONNECT -> "Consent expired or was revoked. Reconnect to the same account."
                         OneDriveAuthStatus.WRONG_ACCOUNT -> "Return with the originally connected account."
                         OneDriveAuthStatus.UNAVAILABLE -> "Microsoft sign-in is unavailable. Saved edits remain on this device."
@@ -125,25 +128,26 @@ internal class OneDriveQualificationActivity : ComponentActivity() {
                             reconnect = { runConnection { it.connect(this@OneDriveQualificationActivity, true) } },
                             reconnecting = busy, connectionNotice = status,
                         )
-                    } else Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BackHandler(enabled = busy || showConnection) { if (!busy) showConnection = false }
-                        Text(if (destinationReady && !showConnection) "Library destination" else "Connect to OneDrive",
-                            style = MaterialTheme.typography.titleLarge)
-                        if (busy) Text("Checking connection…")
-                        if (status.isNotEmpty()) Text(status)
-                        if (destinationReady && !showConnection) {
-                            Text("Personal OneDrive app folder")
-                            Text("Sync is unavailable. Local edits are kept on this device.")
-                            Button(enabled = !busy, onClick = { showFiles = true }) { Text("Open library") }
-                            TextButton(enabled = !busy, onClick = { showConnection = true }) { Text("Connection settings") }
-                        } else {
-                            Button(enabled = !busy, onClick = {
-                                runConnection { it.connect(this@OneDriveQualificationActivity, showConnection) }
-                            }) { Text("Sign in with Microsoft") }
-                            if (showConnection) TextButton(enabled = !busy, onClick = { showConnection = false }) { Text("Back to destination") }
+                    } else CloudSetupFrame(onExit = ::finish) {
+                        BackHandler(onBack = ::finish)
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (destinationReady && !showConnection) "Library destination" else "Connect to OneDrive",
+                                style = MaterialTheme.typography.titleLarge)
+                            if (busy) Text("Checking connection…")
+                            if (status.isNotEmpty()) Text(status)
+                            if (destinationReady && !showConnection) {
+                                Text("Personal OneDrive app folder")
+                                Text("Sync is unavailable. Local edits are kept on this device.")
+                                Button(enabled = !busy, onClick = { showFiles = true }) { Text("Open library") }
+                                TextButton(enabled = !busy, onClick = { showConnection = true }) { Text("Connection settings") }
+                            } else {
+                                Button(enabled = !busy, onClick = {
+                                    runConnection { it.connect(this@OneDriveQualificationActivity, showConnection) }
+                                }) { Text("Sign in with Microsoft") }
+                                if (showConnection) TextButton(enabled = !busy, onClick = { showConnection = false }) { Text("Back to destination") }
+                            }
                         }
-                        TextButton(enabled = !busy, onClick = { finish() }) { Text("Back to Library") }
                     }
                 }
             }

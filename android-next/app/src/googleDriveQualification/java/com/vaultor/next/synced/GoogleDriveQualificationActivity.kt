@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -37,11 +36,13 @@ import com.google.android.gms.common.api.Scope
 import com.vaultor.next.BuildConfig
 import com.vaultor.next.nativebridge.VaultorRust
 import com.vaultor.next.ui.screens.CloudLibraryFixtureScreen
+import com.vaultor.next.ui.screens.CloudSetupFrame
 import java.io.File
 import java.net.Proxy
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,9 +101,10 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
     private var connectionNotice by mutableStateOf("")
 
     private val approval = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (isFinishing) return@registerForActivityResult
         if (result.resultCode != Activity.RESULT_OK || !consent) {
             busy = false
-            reportConnection("Google Drive sign-in cancelled.")
+            if (opened) reportConnection("Google Drive sign-in cancelled.") else finish()
         } else {
             runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(result.data) }
                 .onSuccess(::accept)
@@ -137,9 +139,9 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
                         reconnect = { consent = true; connect() }, reconnecting = busy, connectionNotice = connectionNotice,
                         reconnectDisclosure = "Google grants access across your Drive. Vaultor opens files only inside the folder you chose.",
                     )
-                } else {
-                    BackHandler { if (!busy) close() }
-                    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+                } else CloudSetupFrame(onExit = ::finish) {
+                    BackHandler(onBack = ::finish)
+                    LazyColumn(Modifier.fillMaxSize().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { Text(if (trail.isEmpty()) "Connect to Google Drive" else "Choose a folder", style = MaterialTheme.typography.titleLarge) }
                         if (trail.isEmpty()) item {
@@ -209,6 +211,7 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE_SCOPE))).build()
         Identity.getAuthorizationClient(this).authorize(request)
             .addOnSuccessListener(this) { result ->
+                if (isFinishing) return@addOnSuccessListener
                 val resolution = result.pendingIntent
                 if (result.hasResolution() && resolution != null) {
                     runCatching { approval.launch(IntentSenderRequest.Builder(resolution.intentSender).build()) }
@@ -283,13 +286,15 @@ internal class GoogleDriveQualificationActivity : ComponentActivity() {
         }
 
     private fun close() {
-        if (busy) return
-        launchDriveOperation {
-            try {
-                request(JSONObject().put("op", "disconnect"))
-            } finally {
-                finish()
+        if (!busy) finish()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && lease != 0L) {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { request(JSONObject().put("op", "disconnect")) }
             }
         }
+        super.onDestroy()
     }
 }

@@ -73,7 +73,13 @@ pub extern "system" fn Java_com_vaultor_next_nativebridge_VaultorRust_nativeGoog
         let session = Uuid::parse_str(&get_string(&mut env, session)?).map_err(|_| "Invalid Drive session.")?;
         let action: Action = serde_json::from_str(&get_string(&mut env, request)?)
             .map_err(|_| "Unknown Drive action.")?;
-        let mut slot = SESSION.try_lock().map_err(|_| "Wait for the current library operation.")?;
+        // The Activity runs teardown off the UI thread. Wait out a bounded in-flight
+        // provider read so an exiting session cannot leave its grant in memory.
+        let mut slot = if matches!(&action, Action::Disconnect) {
+            SESSION.lock().map_err(|_| "Drive session unavailable.")?
+        } else {
+            SESSION.try_lock().map_err(|_| "Wait for the current library operation.")?
+        };
         let applies = slot.as_ref().is_some_and(|(known, owner, _)| *known == lease && *owner == session);
         let path = PathBuf::from(get_string(&mut env, database)?);
         let value = match action {

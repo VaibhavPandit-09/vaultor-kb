@@ -6,6 +6,7 @@ import android.app.Activity
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +61,19 @@ internal fun availableCloudStorage(context: Context): List<SyncedStorage> {
         if (BuildConfig.GOOGLE_DRIVE_QUALIFICATION &&
             runCatching { VaultorRust.nativeGoogleDriveAvailable() }.getOrDefault(false)) add(SyncedStorage.GoogleDrive)
         if (BuildConfig.ONEDRIVE_QUALIFICATION_CLIENT.isNotEmpty()) add(SyncedStorage.OneDrive)
+    }
+}
+
+@Composable
+internal fun CloudSetupFrame(onExit: () -> Unit, content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            TextButton(onClick = onExit, modifier = Modifier
+                .padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag("cloud-setup-exit")) {
+                Text("Back to Library")
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) { content() }
+        }
     }
 }
 

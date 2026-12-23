@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -87,15 +88,12 @@ class CloudLibraryFixtureTest {
                     compose.waitUntil(20_000) { device.hasObject(By.text(signIn)) }
                     check(!device.hasObject(By.text("Connect test account")))
                     stage = "return to setup without authorization"
-                    if (provider == "OneDrive") {
-                        tap("Back to Library")
-                    } else {
-                        check(device.pressBack())
-                    }
+                    tap("Back to Library")
                     try {
                         compose.waitUntil(20_000) { scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED }
                         showCloudLabel("Choose where to sync")
                         showCloudLabel("Continue")
+                        compose.onNodeWithText(provider).assertIsSelected()
                     } catch (failure: Throwable) {
                         val visible = listOf(signIn, "Back to Library", "Choose where to sync", "Continue")
                             .filter { device.hasObject(By.text(it)) }
