@@ -1,4 +1,4 @@
-name: Stage unpublished Android 0.2.9 draft
+name: Stage unpublished Android 0.2.10 draft
 on:
   push:
     branches: [release/android-next]
@@ -9,7 +9,7 @@ jobs:
     if: >-
       github.repository == 'VaibhavPandit-09/vaultor-kb' &&
       github.ref == 'refs/heads/release/android-next' &&
-      github.event.before == '283bf7421960f18f6e6ece332faa09a3996f025e' &&
+      github.event.before == '1e07c190b10a64d5ffdcd36882158622163bb46b' &&
       github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -27,9 +27,9 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, subprocess, urllib.request
           repo = 'VaibhavPandit-09/vaultor-kb'
-          source = 'ab106672481b8fb253384495400f22a8b941dfee'
-          tag = 'android-next-v0.2.9'
-          notes_sha = '9f1b0c9424ff506bb0bc7978ec0b301f2367ca1554cc3c8d613db4c358e5e050'
+          source = '12846edd361f093c6ff95ebf948bbb772c426b2b'
+          tag = 'android-next-v0.2.10'
+          notes_sha = 'd6a4a5b7a3dfc8d51b35026e4e3deb4e879220f4948df7fcd257302fb0e5ee80'
           def api(path, *options, payload=None):
               return subprocess.check_output(['gh','api',*options,'repos/'+repo+path],input=payload)
           def read(path):
@@ -55,23 +55,23 @@ jobs:
               and not links and branches['total_count']==len(branches['branch_policies'])==1
               and branches['branch_policies'][0]['name']=='release/android-next'
               and branches['branch_policies'][0]['type']=='branch','Signing policy drifted')
-          require(read('/git/ref/heads/master')['object']['sha']=='bbd8554973bf150c2b83c665168e09cd4a3e665e','Master drifted')
+          require(read('/git/ref/heads/master')['object']['sha']=='5a44ef919dfe64e26129063e47caea8dc7642bb8','Master drifted')
           latest = read('/releases/latest')
           require(not latest['draft'] and not latest['prerelease'], 'Expected a current stable release')
           require(not read('/git/matching-refs/tags/'+tag),'Version tag exists')
           headers=['-H','Accept: application/vnd.github.raw+json']
-          baseline=read('/releases/tags/android-next-v0.2.8')
-          require(baseline['id']==488061421 and not baseline['draft'] and not baseline['prerelease']
-              and baseline['target_commitish']=='528f7fe0ed26f7c8d675bf24242849a9fbb53280'
-              and any(a['name']=='vaultor-android-next.apk' and a['size']==93251208
-                  and a['digest']=='sha256:22f0587d9627e69d91040b3c4c2ffd61c1c3c891cdda01d72d7055ffc5c0bd00'
-                  for a in baseline['assets']),'Android 0.2.8 baseline drifted')
-          notes=api('/contents/docs/android/releases/0.2.9.md?ref='+source,*headers)
+          baseline=read('/releases/tags/android-next-v0.2.9')
+          require(baseline['id']==488433725 and not baseline['draft'] and not baseline['prerelease']
+              and baseline['target_commitish']=='b9582704230312d06a2f59bafa862e5fc0807215'
+              and any(a['name']=='vaultor-android-next.apk' and a['size']==93312648
+                  and a['digest']=='sha256:029ecaaa627fb0fc11b7d420bdf0c9e747a2eaee42e1a39fdc303d77b52f6fae'
+                  for a in baseline['assets']),'Android 0.2.9 baseline drifted')
+          notes=api('/contents/docs/android/releases/0.2.10.md?ref='+source,*headers)
           require(hashlib.sha256(notes).hexdigest()==notes_sha,'Candidate notes drifted')
           inventory=json.loads(api('/releases?per_page=100','--paginate','--slurp'))
           matches=[r for page in inventory for r in page if r['tag_name']==tag]
           require(not matches,'A candidate release already exists')
-          data=json.dumps(dict(tag_name=tag,target_commitish=source,name='Vaultor Android 0.2.9',
+          data=json.dumps(dict(tag_name=tag,target_commitish=source,name='Vaultor Android 0.2.10',
               body=notes.decode(),draft=True,prerelease=False)).encode()
           draft=json.loads(api('/releases','-X','POST','--input','-',payload=data))
           state=read('/releases/'+str(draft['id']))
