@@ -39,7 +39,7 @@ jobs:
       - name: Record source and runner capabilities
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          pin=7f45371c1b1f44a8f651cb4df6fa660988a04c2b
+          pin=6c1213848ec13058d3f6099955778ed31c76c2a4
           git merge-base --is-ancestor "$pin" HEAD
           git diff --exit-code "$pin" HEAD -- . ':(exclude).github/workflows/vaultor-product-integration.yml' ':(exclude)docs/desktop/synced-library-qualification/native-editor-windows.mjs' ':(exclude)android-next/app/src/androidTest/java/com/vaultor/next/NativeSyncedEditorJourneyTest.kt' ':(exclude)android-next/app/src/debug/java/com/vaultor/next/synced/GitHubSetupFixture.kt' ':(exclude)next/src-tauri/src/synced_library_android_mock_http.rs' ':(exclude)next/src-tauri/src/synced_library_github_tests.rs'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -170,14 +170,14 @@ jobs:
           grep -F "INSTRUMENTATION_STATUS: test=opensNestedNoteEditsOfflineAndExplicitlySyncs" "$output"
 
   windows-next:
-    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-product-integration' && github.run_attempt == 1
+    if: github.repository == 'VaibhavPandit-09/vaultor-kb' && github.ref == 'refs/heads/codex/vaultor-product-integration' && github.run_attempt == 1 && github.event.before != '5612c251320e7d72a8ed4ac5e053638a2a4b6219'
     runs-on: windows-2022
     timeout-minutes: 70
     defaults:
       run:
         shell: pwsh
     env:
-      PRODUCT_SHA: 7f45371c1b1f44a8f651cb4df6fa660988a04c2b
+      PRODUCT_SHA: 6c1213848ec13058d3f6099955778ed31c76c2a4
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

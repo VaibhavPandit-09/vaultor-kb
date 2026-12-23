@@ -92,7 +92,11 @@ class NativeSyncedEditorJourneyTest {
                     node("field-notes.md", scroll = true)
                     tap("Connection settings", scroll = true)
                     tap("Disconnect GitHub", scroll = true)
-                    tap("Reconnect account", scroll = true)
+                    stage = "disconnect acknowledged and reconnect visible without scrolling"
+                    device.waitForIdle()
+                    node("Saved files and edits are still available.")
+                    check(!device.hasObject(By.text("Disconnect GitHub"))) { "Disconnect controls stayed visible" }
+                    tap("Reconnect account")
                     tap("Copy code & open GitHub", scroll = true)
                     node("Refresh files", scroll = true)
                     tap("field-notes.md", scroll = true)
