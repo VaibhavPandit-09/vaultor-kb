@@ -138,11 +138,15 @@ it('recovers a Synced Library draft and resolves it without implicitly syncing',
   expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',expect.objectContaining({
    request:expect.objectContaining({op:'saveDocument',session:'editor'}),
   }));
-  fireEvent.click(sidebar.getByRole('button',{name:'Connection settings'}));
-  const dialog=within(screen.getByRole('dialog',{name:'Synced Library'}));
-  fireEvent.click(dialog.getByRole('button',{name:'Connect GitHub'}));
-  await dialog.findByText(/Connected. Refresh files/);
+  fireEvent.click(sidebar.getByRole('button',{name:'Reconnect account'}));
+  const dialog=within(await screen.findByRole('dialog',{name:'Synced Library'}));
+  await waitFor(()=>expect(nativeInvoke).toHaveBeenCalledWith('synced_library_setup',expect.objectContaining({
+   request:expect.objectContaining({op:'connect'}),
+  })));
+  await waitFor(()=>expect((dialog.getByRole('button',{name:'Close modal'}) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(dialog.getByRole('button',{name:'Close modal'}));
+  expect(await pane.findByText(/Changes waiting to sync/)).toBeTruthy();
+  expect(nativeInvoke.mock.calls.some(([,args])=>args?.request?.op==='pullBranch')).toBe(false);
   fireEvent.click(sidebar.getByRole('button',{name:'Refresh files'}));
   await screen.findByText(/online file changed/);
   fireEvent.click(screen.getByText('Review conflicting changes'));
