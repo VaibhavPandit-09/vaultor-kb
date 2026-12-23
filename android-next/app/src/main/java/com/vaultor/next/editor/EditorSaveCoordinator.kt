@@ -93,12 +93,16 @@ class EditorSaveCoordinator(
         debounceJob?.cancel()
         debounceJob = appScope.launch {
             delay(650)
+            // Only the delay is replaceable. Once saving begins, consume the
+            // receipt before a later edit or Back uses the committed revision.
+            debounceJob = null
             flushInternal(explicitUserAction = false)
         }
     }
 
     fun requestImmediateFlush(explicitUserAction: Boolean = true): Job {
         debounceJob?.cancel()
+        debounceJob = null
         return appScope.launch {
             flushInternal(explicitUserAction = explicitUserAction)
         }
